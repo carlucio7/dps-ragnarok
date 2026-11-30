@@ -75,6 +75,7 @@ class CardPreview(tk.Canvas):
         p = self.p = object.__new__(Fake)
         p.dpi = app.dpi
         p._s = app.cfg["scale"] * app.dpi
+        p.hunt_view = None                                    # a prévia nunca está na Caça de MVPs
         p.root = win.top
         p.cfg = dict(app.cfg)
         p.make_fonts()
@@ -742,7 +743,9 @@ class CardsTab:
         tr = list(cards.tracked(cfg))
         example = not tr
         if pick is not None and not cards.is_tracked(cfg, *pick):
-            tr.insert(0, dict(kind=pick[0], id=pick[1], where=cards.default_where(*pick)))
+            # ainda fora da lista: como ele entraria (a Transformação Grand Pere entra como cartão)
+            tr.insert(0, dict(kind=pick[0], id=pick[1], where=cards.default_where(*pick),
+                              show=cards.FIRST_CHOICE.get(tuple(pick), {}).get("show", "counter")))
         elif pick is not None:
             e = cards.entry(*pick)
             ids = set(e["ids"]) if e else {pick[1]}
@@ -755,10 +758,16 @@ class CardsTab:
             area = t["kind"] == "area"
             total = None if area else (t.get("secs") or 0) * 1000 or 20000 + 10000 * (i % 3)
             lft = None if area else min(total, left[i % len(left)])
-            rows.append(dict(key="%s:%d" % (t["kind"], t["id"]), name=cards.name_of(t), where=t["where"],
+            name, mob = cards.name_of(t), BETEL if t["where"] == "target" else None
+            if t["kind"] == "status" and t["id"] == meter.TRANSFORM_EFST:
+                # o exemplo da transformação é a do Grand Pere (Carta Jitterbug): 5 s, com o desenho dele
+                name, mob = meter.transform_name(meter.PIANO_MOB), meter.PIANO_MOB
+                total = (t.get("secs") or 0) * 1000 or meter.TRANSFORM_MS[meter.PIANO_MOB]
+                lft = min(total, 3200)
+            rows.append(dict(key="%s:%d" % (t["kind"], t["id"]), name=name, where=t["where"],
                              target="Betelgeuse" if t["where"] == "target" else None,
                              left=lft, total=total, off=(total - lft) if total else i * 7000,
-                             since=42000, boss=False, mob=BETEL if t["where"] == "target" else None,
+                             since=42000, boss=False, mob=mob,
                              show=t.get("show", "counter")))
         if pick is not None:
             rows = rows[:1]                        # um efeito escolhido: a prévia mostra só ele, no modo dele
@@ -821,7 +830,10 @@ class CardsTab:
                                     _("Prévia: os efeitos acompanhados"))
         else:
             e = cards.entry(*pick)
-            self.pv_title.configure(text=_("Prévia: %s") % (cards.short_name(e["name"]) if e else pick[1]))
+            name = cards.short_name(e["name"]) if e else pick[1]
+            if tuple(pick) == ("status", meter.TRANSFORM_EFST):
+                name = meter.transform_name(meter.PIANO_MOB)        # o exemplo da prévia é a do Grand Pere
+            self.pv_title.configure(text=_("Prévia: %s") % name)
         self.show_modes(pick)
         self.preview.show(("trackers", None), rows, pinned, fx, extra_pin=extra)
 
@@ -835,7 +847,9 @@ class CardsTab:
             on = mode == cur
             b.configure(bg=c["accent"] if on else c["btn"], fg="#ffffff" if on else c["fg"],
                         cursor="hand2" if pick else "arrow")
-        shown = self.mode_hover or cur or "counter"
+        # fora da lista: o modo em que ele entraria (a Transformação Grand Pere entra como cartão, cards.FIRST_CHOICE)
+        first = cards.FIRST_CHOICE.get(tuple(pick), {}).get("show") if pick else None
+        shown = self.mode_hover or cur or first or "counter"
         text = _(MODE_TEXT[shown])
         if not pick:
             text += " " + _("Escolha um efeito para trocar o modo dele.")
@@ -1163,8 +1177,9 @@ class CardsTab:
     def play_selected(self):
         row = self.t_mine.selected()
         if row is not None:
-            import dpsmeter
-            dpsmeter.play_sound(cards.voice(row["t"]), self.cfg().get("tracker_volume", 40))
+            # o módulo que está rodando: no exe o programa é o __main__, e um "import dpsmeter" carregava outra cópia,
+            # sem a pasta de sons da pessoa (um som da pasta tocava o sino no lugar)
+            self.mod().play_sound(cards.voice(row["t"]), self.cfg().get("tracker_volume", 40))
 
     def show_selected(self):
         row = self.t_mine.selected()

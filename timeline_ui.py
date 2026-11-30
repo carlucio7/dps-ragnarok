@@ -29,7 +29,7 @@ TIME_STEPS = (100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 12000
 CURVES = [("group", _("DPS do grupo")), ("hp", _("HP do chefe (estimado)")), ("taken", _("Dano recebido pelo grupo"))]
 MIN_VIEW_MS = 1000
 # ordem na lista de eventos do mesmo instante (a mesma de quando os golpes vinham junto com o resto)
-ROW_ORDER = {"hit": 1, "mobhit": 1, "pskill": 2, "mobskill": 2, "status": 3, "area": 3}
+ROW_ORDER = {"hit": 1, "mobhit": 1, "pskill": 2, "mobskill": 2, "status": 3, "area": 3, "transform": 3}
 # lista de eventos: cada golpe no chefe com a cor da força (% do HP que ele tirou) no fundo da linha ("row") ou na
 # cor do texto ("text"; "off" tira a cor)
 STRENGTH_STYLE = "row"
@@ -41,6 +41,8 @@ CURVE_BAND = 3
 CURVE_LEX_BAND = 1
 DOT_LANES = ("strong", "lex")
 DOT_R = (2.6, 2.6, 3.3, 4.2)                # raio da bolinha na curva por força
+DEATH_ROWS = 5                              # mortes ao mesmo tempo: até 5 listras na faixa
+TF_RING_R = 6.6                             # anel do golpe dado transformado (por fora do anel da Lex, de 4,8)
 # fundo da linha por força: (cor misturada ao fundo do painel, quanto dela); o texto continua na cor de sempre
 ROW_TINT = {"dark": (("#94a3b8", 0.20), ("#fde047", 0.24), ("#fb923c", 0.30), ("#f43f5e", 0.38)),
             "light": (("#64748b", 0.28), ("#ef4444", 0.22), ("#ef4444", 0.40), ("#ef4444", 0.60))}
@@ -77,6 +79,11 @@ def _secs(ms):
     return dec("%.1f s" % (ms / 1000.0))
 
 
+def _tenth(t):
+    """t arredondado ao décimo de segundo (when() corta): o começo, o fim e a duração da janela batem entre si."""
+    return int((t + 50) // 100) * 100
+
+
 def since(starts, t, short=False):
     """Quanto tempo depois do começo da fase (e da luta) `t` aconteceu. starts: [(quando, "Fase N" ou None)]."""
     if not starts:
@@ -92,6 +99,56 @@ def since(starts, t, short=False):
     if label:
         return _("%s depois do começo da %s") % (_secs(t - at), label)
     return _("%s de luta") % _secs(t - fight)
+
+
+def lane_weight(lane):
+    """Altura da faixa em faixas normais: a de mortes cresce com o número de mortos ao mesmo tempo (até DEATH_ROWS)."""
+    rows = min(lane.get("rows") or 1, DEATH_ROWS) if lane.get("bars") is not None else 1
+    return 1.0 if rows <= 2 else min(2.5, rows / 2.0)
+
+
+def lane_labels(items, xs, width, x_end, pad, lead=0):
+    """Os nomes escritos na faixa das skills do chefe: [(x, texto, importante?)]. Os importantes ("prio": Ganbantein,
+    Fúria, Quebra Aleatória que quebrou) saem sempre; colados um no outro viram um rótulo só, sem repetir o nome
+    ("Ganbantein · Quebra Aleatória"; a rajada de cinco Ganbantein vira um). Os outros só quando cabem antes da próxima
+    marca e sem encostar num importante. Antes, só cabendo: no betelwipeeee o Ganbantein que apagou o Vulcão e a
+    Insígnia 0,5 s antes do Firmamento ficou sem nome, porque a Quebra Aleatória veio 0,9 s depois."""
+    groups = []
+    for x, e in zip(xs, items):
+        if not e.get("prio"):
+            continue
+        # junta só o que cai embaixo do primeiro nome do grupo (sem ir emendando: no betelwipeeee a Fúria, 9 s depois,
+        # virava parte do rótulo da Remover Equipamento Sombrio); o rótulo seguinte começa depois do anterior
+        if groups and x <= groups[-1]["absorb"]:
+            if e["what"] not in groups[-1]["names"]:
+                groups[-1]["names"].append(e["what"])
+        else:
+            groups.append(dict(x=x, names=[e["what"]], absorb=x + width(e["what"]) + pad))
+    # x devolvido = onde o texto começa (`lead` depois da marca); um não encosta no outro, e perto do fim do gráfico
+    # os últimos recuam juntos até caber
+    prio, last = [], None
+    for g in groups:
+        text = " · ".join(g["names"])
+        x = g["x"] + lead if last is None else max(g["x"] + lead, last)
+        last = x + width(text) + pad
+        prio.append([x, text])
+    limit = x_end
+    for p in reversed(prio):
+        w = width(p[1])
+        if p[0] + w <= limit:
+            break
+        p[0] = limit - w
+        limit = p[0] - pad
+    out = [(x, text, True) for x, text in prio]
+    taken = [(min(g["x"], x), x + width(text) + pad) for g, (x, text) in zip(groups, prio)]
+    for k, (x, e) in enumerate(zip(xs, items)):
+        if e.get("prio"):
+            continue
+        nxt = xs[k + 1] if k + 1 < len(xs) else x_end
+        end = x + width(e["what"]) + pad
+        if nxt - x > end - x and not any(a < end and x < b for a, b in taken):
+            out.append((x + lead, e["what"], False))
+    return sorted(out)
 
 
 class TimelineChart(tk.Canvas):
@@ -110,6 +167,7 @@ class TimelineChart(tk.Canvas):
         self.smooth = 3000
         self.focus = None             # instante destacado (evento clicado na lista)
         self.dots = []                # faixas (golpes fortes, Lex) com os eventos-chave da curva de HP (CURVE_BAND)
+        self.windows = []             # janelas da troca de fase (timeline.phase_windows)
         self.hover = None
         self.drag = None
         self.layout = None
@@ -124,13 +182,14 @@ class TimelineChart(tk.Canvas):
 
     # ------------------------------------------------------------ dados
 
-    def set(self, full, curves, lanes, marks, smooth, keep_view=False, starts=(), dots=()):
+    def set(self, full, curves, lanes, marks, smooth, keep_view=False, starts=(), dots=(), windows=()):
         if not keep_view or self.full != full or self.view is None:
             self.view = full
         self.full = full
         self.curves, self.lanes, self.marks, self.smooth = curves, lanes, marks, smooth
         self.starts = list(starts)
         self.dots = list(dots)
+        self.windows = list(windows)
         self.redraw()
 
     def curve_marks(self, a, b):
@@ -182,12 +241,19 @@ class TimelineChart(tk.Canvas):
         x0, x1 = label_w, W - (44 * d if pct else 14 * d)
         y0 = 8 * d + legend
         axis = 24 * d
-        n = len(self.lanes)
+        # a faixa de mortes cresce com o número de mortos ao mesmo tempo (uma listra por morte, cada uma visível)
+        weights = [lane_weight(l) for l in self.lanes]
+        n = sum(weights)
         room = H - axis - y0 - PLOT_MIN * d - 8 * d
         lane_h = max(LANE_MIN * d, min(LANE_H * d, room / n)) if n else 0
         y1 = H - axis - n * lane_h - (8 * d if n else 0)
         y1 = max(y0 + 40 * d, y1)
-        return dict(x0=x0, x1=x1, y0=y0, y1=y1, lanes_y=y1 + 8 * d, lane_h=lane_h, H=H, W=W, d=d, pct=pct,
+        ys, y = [], y1 + 8 * d
+        for wgt in weights:
+            ys.append(y)
+            y += wgt * lane_h
+        return dict(x0=x0, x1=x1, y0=y0, y1=y1, lanes_y=y1 + 8 * d, lane_h=lane_h, lane_ys=ys,
+                    lane_hs=[wgt * lane_h for wgt in weights], lanes_end=y, H=H, W=W, d=d, pct=pct,
                     legend=legend)
 
     def x_of(self, t):
@@ -247,6 +313,13 @@ class TimelineChart(tk.Canvas):
             frac = v if axis == "pct" else v / ymax
             return y1 - frac * (y1 - y0)
 
+        # janela da troca de fase: uma faixa translúcida no fundo, o ciclo de 2 s que terminou na conferência do
+        # servidor (a batida do relógio do chefe) que encerrou a fase
+        wins = [(max(x0, self.x_of(w["start"])), min(x1, self.x_of(w["end"]))) for w in self.windows
+                if w["end"] >= a and w["start"] <= b]
+        for sx, ex in wins:
+            self.create_rectangle(sx, y0, max(sx + 2, ex), y1, fill=_mix(c["panel"], tl.WINDOW_COLOR, 0.22),
+                                  outline="")
         # grade, eixo do DPS (esquerda) e do HP (direita)
         for i in range(int(ymax // step) + 1):
             y = yv(i * step, "dps")
@@ -257,7 +330,7 @@ class TimelineChart(tk.Canvas):
                 self.create_text(x1 + 6 * d, yv(p / 100.0, "pct"), text="%d%%" % p, anchor="w", fill=c["muted"],
                                  font=f["small"])
         # eixo do tempo (com décimos quando o trecho é curto)
-        bottom = L["lanes_y"] + len(self.lanes) * L["lane_h"]
+        bottom = L["lanes_end"]
         tick = next((s for s in TIME_STEPS if s >= (b - a) / max(2, (x1 - x0) / (78 * d))), TIME_STEPS[-1])
         t = a - a % tick + (tick if a % tick else 0)
         while t <= b:
@@ -267,14 +340,18 @@ class TimelineChart(tk.Canvas):
                              font=f["small"])
             t += tick
         # faixas
-        lh = L["lane_h"]
         for i, lane in enumerate(self.lanes):
-            ly = L["lanes_y"] + i * lh
+            ly, lh = L["lane_ys"][i], L["lane_hs"][i]
             color = lane["color"] or c["fg"]
             self.create_rectangle(x0, ly + 1.5 * d, x1, ly + lh - 1.5 * d, fill=c["track"], outline="")
+            for sx, ex in wins:                         # a janela atravessa as faixas também
+                self.create_rectangle(sx, ly + 1.5 * d, max(sx + 2, ex), ly + lh - 1.5 * d,
+                                      fill=_mix(c["track"], tl.WINDOW_COLOR, 0.22), outline="")
             self.create_text(x0 - 6 * d, ly + lh / 2, text=lane["name"], anchor="e", fill=ink(self.win, color),
                              font=f["small"])
-            if lane["kind"] == "span":
+            if lane["kind"] == "span" and lane.get("bars") is not None:
+                self._bars(lane, ly, lh, a, b)
+            elif lane["kind"] == "span":
                 for item in lane["items"]:
                     s, e = item[0], item[1]
                     if e < a or s > b:
@@ -285,6 +362,11 @@ class TimelineChart(tk.Canvas):
                     # valor do trecho (redução do Alívio), quando cabe
                     if len(item) > 2 and ex - sx > f["small"].measure(item[2]) + 6 * d:
                         self.create_text((sx + ex) / 2, ly + lh / 2, text=item[2], fill=c["bg"], font=f["small"])
+                # área apagada por um monstro (o Ganbantein): um ✕ no fim do trecho
+                for t_cut, _why in lane.get("cuts", ()):
+                    if a <= t_cut <= b:
+                        self.create_text(self.x_of(t_cut), ly + lh / 2, text="✕", font=f["small"],
+                                         fill=ink(self.win, tl.EVENT_COLORS["reflect"]))
             else:
                 self._points(lane, ly, lh, a, b)
         # marcas de fase e clímax (rótulos que se encostariam descem uma linha)
@@ -322,6 +404,14 @@ class TimelineChart(tk.Canvas):
             self.create_rectangle(lx, 6 * d, lx + 10 * d, 16 * d, fill=cv["color"], outline="")
             self.create_text(lx + 15 * d, 11 * d, text=cv["name"], anchor="w", fill=c["fg"], font=f["small"])
             lx += w
+        if self.windows:
+            text = _("Janela de dano")
+            w = f["small"].measure(text) + 30 * d
+            if lx + w <= x1:
+                self.create_rectangle(lx, 6 * d, lx + 10 * d, 16 * d, fill=_mix(c["panel"], tl.WINDOW_COLOR, 0.55),
+                                      outline="")
+                self.create_text(lx + 15 * d, 11 * d, text=text, anchor="w", fill=c["fg"], font=f["small"])
+                lx += w
         if self.dots and hp_line is not None:
             self._dots_legend(lx, x1)
         if self.focus is not None and a <= self.focus <= b:
@@ -349,7 +439,7 @@ class TimelineChart(tk.Canvas):
             span = xs[i] - xs[i - 1]
             return ys[i - 1] + (ys[i] - ys[i - 1]) * ((x - xs[i - 1]) / span if span else 0.0)
         bands = strength_colors(self.win)
-        dots, rings = [], []
+        dots, rings, tf_rings = [], [], []
         for e, t in self.curve_marks(a, b):
             x = self.x_of(t)
             y = y_at(x)
@@ -360,23 +450,32 @@ class TimelineChart(tk.Canvas):
             dots.append((band, x, y, col, DOT_R[band] * d))
             if lex:
                 rings.append((x, y))
+            if e.get("tf"):
+                tf_rings.append((x, y))
         for _b, x, y, col, r in sorted(dots, key=lambda p: p[0]):     # os mais fortes por cima
             self.create_oval(x - r, y - r, x + r, y + r, fill=col, outline=c["panel"], width=max(1, d))
         lex, r = ink(self.win, tl.EVENT_COLORS["lex"]), 4.8 * d
         for x, y in rings:                          # por cima de tudo: o anel fica em volta do golpe dobrado
             self.create_oval(x - r, y - r, x + r, y + r, outline=lex, width=max(1, 1.6 * d))
+        tfc, r = ink(self.win, tl.TRANSFORM_COLOR), TF_RING_R * d
+        for x, y in tf_rings:                       # golpe dado transformado: um anel maior, por fora do da Lex
+            self.create_oval(x - r, y - r, x + r, y + r, outline=tfc, width=max(1, 1.8 * d))
 
     def _dots_legend(self, lx, x1):
         """Legenda dos eventos-chave da curva de HP, depois da das curvas: golpe acima de 5% (bolinha) e Lex Aeterna
         que dobrou golpe forte (anel), só os que a luta tem."""
         c, f, d = self.win.c, self.win.f, self._z()
         names = {l["key"]: l["name"] for l in self.dots}
-        kinds = {e["kind"] for e, _t in self.curve_marks(*self.full)}
+        marks = self.curve_marks(*self.full)
+        kinds = {e["kind"] for e, _t in marks}
+        tfs = {e["tf"] for e, _t in marks if e.get("tf")}
         items = []
         if "strong" in kinds:
             items.append(("strong", _("Golpes acima de %s do HP") % dec("%g%%" % (tl.STRENGTH_LIMITS[2] * 100))))
         if "lex" in kinds:
             items.append(("lex", _("%s que dobrou golpe forte") % names["lex"]))
+        if tfs:
+            items.append(("tf", _("Golpe dado transformado")))
         for key, text in items:
             w = f["small"].measure(text) + 30 * d
             if lx + w > x1:
@@ -386,12 +485,42 @@ class TimelineChart(tk.Canvas):
                 r = 4.5 * d
                 self.create_oval(cx - r, cy - r, cx + r, cy + r, outline=ink(self.win, tl.EVENT_COLORS["lex"]),
                                  width=max(1, 1.6 * d))
+            elif key == "tf":
+                r = 5.2 * d
+                self.create_oval(cx - r, cy - r, cx + r, cy + r, outline=ink(self.win, tl.TRANSFORM_COLOR),
+                                 width=max(1, 1.8 * d))
             else:
                 r = DOT_R[3] * d
                 self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=strength_colors(self.win)[3], outline=c["panel"],
                                  width=max(1, d))
             self.create_text(lx + 15 * d, 11 * d, text=text, anchor="w", fill=c["fg"], font=f["small"])
             lx += w
+
+    def _bars(self, lane, ly, lh, a, b):
+        """Mortes: uma listra fina por morte, na cor do jogador, da morte até a volta; as que acontecem ao mesmo tempo
+        ficam uma embaixo da outra (até DEATH_ROWS; a partir daí dividem a última). As linhas são escolhidas com a
+        luta toda, para não mudarem ao aproximar."""
+        d = self._z()
+        x0, x1 = self.layout["x0"], self.layout["x1"]
+        top, bot = ly + 3 * d, ly + lh - 3 * d
+        ends, placed = [], []
+        for s, e, aid in lane["bars"]:
+            r = next((i for i, end in enumerate(ends) if end <= s), None)
+            if r is None:
+                r = len(ends)
+                ends.append(e)
+            else:
+                ends[r] = e
+            placed.append((s, e, aid, r))
+        rows = max(1, min(len(ends), DEATH_ROWS))
+        h = (bot - top) / rows
+        for s, e, aid, r in placed:
+            if e < a or s > b:
+                continue
+            y = top + min(r, rows - 1) * h
+            sx, ex = max(x0, self.x_of(s)), min(x1, self.x_of(e))
+            self.create_rectangle(sx, y + 0.5, max(sx + 2, ex), y + max(1.5, h - 1), fill=self.win.color_of(aid),
+                                  outline="")
 
     def _points(self, lane, ly, lh, a, b):
         c, f, d = self.win.c, self.win.f, self._z()
@@ -419,6 +548,10 @@ class TimelineChart(tk.Canvas):
                 if e.get("pct") is not None:                    # golpe forte: na cor da força dele
                     col = bands[tl.strength(e["pct"])]
                 self.create_oval(x - r, mid - r, x + r, mid + r, fill=col, outline=color, width=max(1, d))
+                if e.get("tf"):                                 # dado transformado: o anel dele em volta
+                    k = r * 1.7
+                    self.create_oval(x - k, mid - k, x + k, mid + k, outline=ink(self.win, tl.TRANSFORM_COLOR),
+                                     width=max(1, 1.5 * d))
             elif e["kind"] == "lex":
                 # Lex que dobrou um golpe: cheia, na cor de quem lançou; a que não dobrou nada: só o contorno
                 col = self.win.color_of(e["aid"]) if e["aid"] is not None else color
@@ -428,11 +561,23 @@ class TimelineChart(tk.Canvas):
                     self.create_oval(x - r * 0.8, mid - r * 0.8, x + r * 0.8, mid + r * 0.8, outline=col,
                                      width=max(1, 1.5 * d))
             else:
-                self.create_line(x, ly + 3.5 * d, x, ly + lh - 3.5 * d, fill=color, width=max(1, 2 * d))
-                # o nome da skill do chefe, só quando cabe antes da próxima
-                nxt = xs[k + 1] if k + 1 < len(xs) else self.layout["x1"]
-                if nxt - x > f["small"].measure(e["what"]) + 10 * d:
-                    self.create_text(x + 3 * d, mid, text=e["what"], anchor="w", fill=c["muted"], font=f["small"])
+                self.create_line(x, ly + 3.5 * d, x, ly + lh - 3.5 * d, fill=color,
+                                 width=max(1, (3 if e.get("prio") else 2) * d))
+        # o nome das skills do chefe: os importantes sempre (Ganbantein, Fúria, Quebra que quebrou), os outros quando
+        # cabem antes da próxima marca sem encostar num importante
+        ticks = [(k, e) for k, e in enumerate(items) if e["kind"] not in (
+            "death", "res", "reflect", "strong", "claw", "elo", "lex")]
+        if not ticks or lane.get("nolabels"):
+            return
+        x1 = self.layout["x1"]
+        for x, text, prio in lane_labels([e for _k, e in ticks], [xs[k] for k, _e in ticks],
+                                         f["small"].measure, x1 - 2 * d, 10 * d, lead=3 * d):
+            w = f["small"].measure(text)
+            tx = max(self.layout["x0"], x)
+            if prio:
+                self.create_rectangle(tx - 2 * d, ly + 2.5 * d, tx + w + 2 * d, ly + lh - 2.5 * d, fill=c["track"],
+                                      outline="")
+            self.create_text(tx, mid, text=text, anchor="w", fill=c["fg"] if prio else c["muted"], font=f["small"])
 
     # ------------------------------------------------------------ mouse
 
@@ -446,7 +591,7 @@ class TimelineChart(tk.Canvas):
         if not L["x0"] <= x <= L["x1"]:
             return
         t = self.t_of(x)
-        bottom = L["lanes_y"] + len(self.lanes) * L["lane_h"]
+        bottom = L["lanes_end"]
         self.create_line(x, L["y0"], x, bottom, fill=c["muted"], tags="hover")
         lines = [(when(t), c["muted"])]
         rel = since(self.starts, t)
@@ -459,12 +604,41 @@ class TimelineChart(tk.Canvas):
                 txt = "%d%%" % round(v * 100) if cv["axis"] == "pct" else full(round(v)) + "/s"
                 lines.append(("%s: %s" % (cv["name"], txt), ink(self.win, cv["color"])))
         tol = max(100, (self.view[1] - self.view[0]) * 10 * d / max(1, L["x1"] - L["x0"]))
+        for w in self.windows:                          # dentro da janela da troca de fase: até quando o dano conta
+            if w["start"] <= t <= w["end"]:
+                col = ink(self.win, tl.WINDOW_COLOR)
+                we = _tenth(w["end"])                   # o ciclo inteiro: o começo é o fim menos o período
+                ws = we - int(round((w["end"] - w["start"]) / 100.0)) * 100
+                lines.append(("▮ %s · %s" % (_("Janela de dano"), w["name"]), col))
+                lines.append(("    " + _("de %s a %s (entre duas conferências do servidor, a cada 2 s)")
+                              % (when(ws), when(we)), col))
+                lim = round(100 * w["limit"]) if w["limit"] else None
+                if w.get("at") is not None:             # onde passou do limite (ou nasceu) e quanto faltava
+                    wa = _tenth(w["at"])
+                    parts = ([_("vida %s") % dec("%.1f%%" % (100 * w["hp"]))] if w.get("hp") is not None else []) \
+                        + ([_("limite %d%%") % lim] if lim is not None else [])
+                    at = when(wa) + (" (%s)" % ", ".join(parts) if parts else "")
+                    text = (_("nasceu às %s, %s antes da conferência") if w["how"] == "nasceu"
+                            else _("limite passado às %s, %s antes da conferência"))
+                    lines.append(("    " + text % (at, _secs(we - wa)), col))
+                elif lim is not None:                   # a vida estimada não mostra onde: só que foi nesse ciclo
+                    lines.append(("    " + _("o limite de %d%% foi passado nesse intervalo") % lim, col))
+                if w.get("died") is not None:
+                    lines.append(("    " + _("chefe morto às %s") % when(_tenth(w["died"])), col))
         for lane in self.lanes:
             if lane["kind"] == "span":
                 hit = next((item for item in lane["items"] if item[0] <= t <= item[1]), None)
+                if hit is not None and lane.get("bars") is not None:     # mortes: só quem estava morto
+                    lines.append(("● " + hit[3], ink(self.win, lane["color"] or c["fg"])))
+                    hit = None
                 if hit is not None:
                     text = "● " + lane["name"] + ((" " + hit[2]) if len(hit) > 2 else "")
                     lines.append((text, ink(self.win, lane["color"] or c["fg"])))
+                    if len(hit) > 3 and hit[3]:                 # quem a Redenção protegia naquele trecho
+                        lines.append(("    " + hit[3], ink(self.win, lane["color"] or c["fg"])))
+                for t_cut, why in lane.get("cuts", ()):         # a área que o Ganbantein apagou
+                    if abs(t_cut - t) <= tol:
+                        lines.append(("✕ %s: %s" % (lane["name"], why), ink(self.win, tl.EVENT_COLORS["reflect"])))
         near = [e for lane in self.lanes if lane["kind"] == "point" for e in lane["items"] if abs(e["t"] - t) <= tol]
         if self.dots:                               # os eventos-chave da curva de HP também aparecem aqui
             seen = {id(e) for e in near}
@@ -691,7 +865,7 @@ class TimelineTab:
             if not d["dmg"].get(aid):
                 mark += _(" (sem dano)")
             check(aid, c.name_of(aid) + mark, win.color_of(aid), False, self.players_on)
-        spans = [l for l in d["lanes"] if l["kind"] == "span" and not l.get("area")]
+        spans = [l for l in d["lanes"] if l["kind"] == "span" and not l.get("area") and not l.get("player")]
         if spans:
             head(_("No chefe"))
             for lane in spans:
@@ -700,6 +874,12 @@ class TimelineTab:
         if areas:
             head(_("Áreas no chão"))
             for lane in areas:
+                check(lane["key"], lane["name"], lane["color"], lane["on"], self.on)
+        # nos jogadores: a transformação de carta de cada um (Grand Pere) e a Redenção de cada Guardião Real
+        mine = [l for l in d["lanes"] if l["kind"] == "span" and l.get("player")]
+        if mine:
+            head(_("Nos jogadores"))
+            for lane in mine:
                 check(lane["key"], lane["name"], lane["color"], lane["on"], self.on)
         points = [l for l in d["lanes"] if l["kind"] == "point"]
         if points:
@@ -716,6 +896,8 @@ class TimelineTab:
                       anchor="w", justify="left", wraplength=int(205 * win.dpi)).pack(fill="x", padx=8, pady=(2, 0))
         head(_("Marcações de fase"))
         check("marks", _("Fases e clímax"), col["fg"], True, self.on)
+        if d.get("windows"):
+            check("window", _("Janela de dano"), tl.WINDOW_COLOR, True, self.on)
 
     def toggle(self, key, value, store):
         if isinstance(store, dict):
@@ -761,10 +943,11 @@ class TimelineTab:
             dots = [l for l in lanes if l["key"] in DOT_LANES]
             lanes = [l for l in lanes if l["key"] not in DOT_LANES]
         marks = d["marks"] if self.on.get("marks", True) else []
+        windows = (d.get("windows") or []) if self.on.get("window", True) else []
         smooth = next((ms for ms, lb in SMOOTH if lb == self.smooth_var.get()), 3000)
         self._filled = False
         self.chart.set((d["t0"], d["t1"]), curves, lanes, marks, smooth, keep_view=keep_view, starts=d["starts"],
-                       dots=dots)
+                       dots=dots, windows=windows)
         if not self._filled:                      # o gráfico já encheu a lista ao avisar o trecho visível: uma vez basta
             self.fill_events()
         self.fill_phases()

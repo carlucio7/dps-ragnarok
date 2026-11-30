@@ -9,6 +9,7 @@ Os dados saem daqui prontos para a aba "Linha do tempo" (analysis_ui), que sobre
   - golpes: dano de cada jogador no chefe, dano recebido e HP estimado do chefe, para as curvas.
 """
 
+import bisect
 import collections
 
 import analysis as an
@@ -48,8 +49,154 @@ AREA_COLORS = {285: "#fb923c", 286: "#38bdf8", 287: "#bef264", 288: "#94a3b8", 4
                2466: "#3b82f6", 2467: "#059669", 2468: "#d6a38f"}    # as mesmas do gráfico de dano creditado
 AREA_OFF = {288}              # Proteger Terreno não muda o dano: fica na lista, desligado
 CHANGE_COLORS = {"bossel": "#f472b6", "bosssize": "#22d3ee"}
+# a Transformação Grand Pere da Carta Jitterbug (e as outras transformações de carta): a faixa de cada jogador e o
+# anel em volta dos golpes dados transformado, na curva de HP
+TRANSFORM_COLOR = "#2dd4bf"
 FORM_JOIN_MS = 300            # Mudar Propriedade junto com a troca de forma: vale para a forma nova
 SIZE_PT = {"S": _("pequeno"), "M": _("médio"), "L": _("grande")}
+# skills do chefe na Linha do tempo (o usuário, 2026-11-25): o Ganbantein, que apaga as áreas do chão, tem a faixa
+# própria ("Ganbantein talvez deveria sua própria linha"); a fúria do Betelgeuse e a Quebra Aleatória (NPC_RANDOMBREAK:
+# quebra equipamento de quem o chefe está atacando) que quebrou alguma coisa ganham o nome escrito mesmo com a faixa
+# cheia. A Quebra que não quebrou fica só na lista ("a quebra só deve aparece se de fato conseguir quebrar algum
+# equipamento"); a Remover Equipamento Sombrio (NPC_STRIP_SHADOW) é skill comum da faixa, sem destaque ("A remoção
+# sombria polui"), com o que tirou no detalhe. Os dois efeitos chegam para todos à vista: o aviso de equipamento
+# quebrado (0x02bb) e o status de sem equipamento sombrio (1330–1336) no alvo.
+GANBANTEIN, RANDOM_BREAK, STRIP_SHADOW = 483, 777, 778
+GANB_COLOR = "#fb7185"
+FURY_BOSSES = {20994}         # Betelgeuse: a sala anuncia quando ele sai da área selada (meter.FURY_KEY)
+EFFECT_MS = 500               # o efeito chega junto com o uso da skill (no mesmo instante nos replays)
+REVESTIR = (54, 55, 56, 57)   # Revestir Arma, Escudo, Armadura e Capacete (a proteção química): nada quebra
+NO_SHADOW = range(1330, 1337)  # sem equipamento sombrio (um status por peça)
+SHADOW_GUARD = 1247           # Proteção Shadow: nada é tirado
+
+
+# janela da troca de fase do Betelgeuse (o usuário, 2026-11-25: "Quanto tempo o time tem para dar dano depois o chefe
+# atinge o limite de hp da fase?"). Ele tem um relógio de 2 s: lança Invencibilidade (685, alguém morto) ou
+# "Invencibilidade (desativar)" (686) a cada 2,00–2,02 s, no mesmo compasso em todas as fases. A fase acaba na batida
+# seguinte ao limite: em 37 de 46 trocas o último golpe com dano entrou até 0,3 s antes dela, e depois nada (a fase
+# seguinte nasce 10,8 s depois). Como na batida anterior a fase não acabou, o limite foi passado dentro do último
+# ciclo. Os limites são do usuário: 90% da vida na fase 1 ("perdeu os 10%") e 60% na fase 2 ("o phase da fase 2
+# para 3 seja em 60%"); nas gravações, 35 de 40 fases 1 e 14 de 19 fases 2 passaram do limite dentro do último
+# ciclo (ou nasceram abaixo dele), e as outras têm a vida estimada. Dano até a batida conta, e pode até matar
+# (betel-24-11: o Chute Meia-Lua 0,7 s depois do Firmamento).
+CLOCK_SKILLS = (685, 686)
+CLOCK_MS = 2010               # período do relógio quando a luta não dá para medir (2,00–2,02 s nos replays)
+PHASE_LIMITS = {1: 0.90, 2: 0.60}   # vida que encerra a fase: 90% na 1 (perdeu 10%) e 60% na 2 (o usuário)
+WINDOW_COLOR = "#bfdbfe"      # azul bem claro (o usuário: "Tente um azul claro, branco ou algo próximo")
+DEATH_COLOR = "#f87171"
+
+
+def clock(c, aids):
+    """(batidas vistas do relógio de 2 s do chefe, período em ms) ou None sem batidas suficientes."""
+    beats = sorted({u[0] for u in c.uses if u[4] in CLOCK_SKILLS and u[2] in aids})
+    gaps = sorted(b - a for a, b in zip(beats, beats[1:]) if 1900 <= b - a <= 2100)
+    if len(beats) < 2:
+        return None
+    return beats, gaps[len(gaps) // 2] if gaps else CLOCK_MS
+
+
+def next_beat(beats, period, t):
+    """A primeira batida em t ou depois: a vista, ou a conta a partir da vista mais próxima antes de t."""
+    seen = [b for b in beats if t <= b < t + period + 100]
+    if seen:
+        return seen[0]
+    prev = [b for b in beats if b < t]
+    base = prev[-1] if prev else beats[0]
+    if base > t:                                   # t antes da primeira batida vista: volta de período em período
+        while base - period >= t:
+            base -= period
+        return base
+    k = -(-(t - base) // period)
+    return base + k * period
+
+
+def phase_windows(c, x, hp_points=None):
+    """Janela da troca de fase em cada fase que acabou trocando (ou com o chefe morto dentro dela): [dict(start, end,
+    at, hp, n, name, how, limit, kill, died, aid)]. end = a batida do relógio (a conferência do servidor) que encerrou
+    a fase; start = a batida anterior: a faixa é o ciclo inteiro, sempre do mesmo tamanho. at = quando a vida do chefe
+    (a curva de HP da aba, `hp_points`; sem ela, o dano somado) ficou abaixo do limite da fase (how "limite": 90% na
+    fase 1, 60% na fase 2) ou quando a fase nasceu já abaixo dele (how "nasceu": a fase 2 que acaba na primeira
+    batida), com a vida nesse momento em hp; None quando o limite não dá para achar no ciclo (how "ciclo")."""
+    aids = {p["aid"] for p in x.phases}
+    ck = clock(c, aids)
+    if ck is None:
+        return []
+    beats, period = ck
+    fight = sorted((h.t, h.dmg) for h in x.hits if h.dmg > 0)
+    times = [t for t, _v in hp_points] if hp_points else []
+
+    def hp_at(t):
+        """A vida do chefe (fração) em t: a curva da aba, ou 1 - o dano somado sobre a vida máxima."""
+        if times:
+            return hp_points[max(0, bisect.bisect_right(times, t) - 1)][1]
+        if x.hp:
+            return max(0.0, 1.0 - sum(dmg for t2, dmg in fight if t2 <= t) / float(x.hp))
+        return None
+
+    out = []
+    for i, p in enumerate(x.phases):
+        hits = [h.t for h in x.hits if h.dst_raw == p["aid"] and h.dmg > 0]
+        if not hits:
+            continue
+        last = max(hits)
+        died = c.deaths.get(p["aid"])
+        kill = died is not None and 0 <= died - last < 2000
+        if i + 1 == len(x.phases) and not (kill and p["n"] < 3):
+            continue                       # a última fase: morreu de vez, ou a luta acabou sem troca
+        end = next_beat(beats, period, last)
+        cycle = end - period
+        start, how = cycle, "ciclo"
+        if p["appear"] > cycle:
+            start, how = p["appear"], "nasceu"
+        lim = PHASE_LIMITS.get(p["n"])
+        cross = None
+        if lim is not None and hp_points:
+            cross = next((t for t, v in hp_points if t >= p["appear"] - 1000 and v < lim), None)
+        elif lim is not None and x.hp:
+            acc = 0
+            for t, dmg in fight:
+                acc += dmg
+                if acc >= (1.0 - lim) * x.hp:
+                    cross = t
+                    break
+        if cross is not None and start < cross <= end:
+            start, how = cross, "limite"
+        if kill and start >= last:
+            continue                       # o golpe que passou do limite foi o que matou: não houve janela
+        # a faixa é o ciclo inteiro que terminou na conferência do servidor, sempre do mesmo tamanho, com os golpes
+        # fortes em qualquer ponto dela (o usuário, 2026-11-26: "Vamos testar mover a janela de dano para o momento da
+        # conferência do servidor"; antes, a faixa ia do limite até a conferência e tinha de 0 a 2 s)
+        out.append(dict(start=cycle, end=end, at=start if how != "ciclo" else None, n=p["n"], how=how, limit=lim,
+                        kill=kill, died=died if kill else None, name=_("Fase %d") % p["n"], aid=p["aid"],
+                        hp=hp_at(start) if how != "ciclo" else None))
+    return out
+
+
+def broken_parts(c, aid, t):
+    """As peças de `aid` que o jogo avisou que quebraram perto de t (o aviso chega para todos à vista)."""
+    parts = [label for t2, a, pos in getattr(c, "broken", ()) if a == aid and abs(t2 - t) <= EFFECT_MS
+             for bit, label in meter.EQUIP_SLOTS if pos & bit]
+    return [_(p) for p in dict.fromkeys(parts)]
+
+
+def _has(c, aid, ids, t):
+    return any(ef in ids and s <= t <= e for _a, ef, s, e in c.statuses(aid))
+
+
+def boss_effect(c, u, tgt):
+    """O que a Quebra Aleatória ou a Remover Equipamento Sombrio fez no alvo: (pegou?, texto do detalhe)."""
+    if u[4] == RANDOM_BREAK:
+        parts = broken_parts(c, tgt, u[0])
+        if parts:
+            return True, _("quebrou: %s") % ", ".join(parts)
+        return False, _("nada quebrou (com Revestir)") if _has(c, tgt, REVESTIR, u[0]) else _("nada quebrou")
+    # a duração que o jogo mandou (15 s nos replays): o trecho visto acaba antes se o alvo morre
+    lens = [c.status_len.get((tgt, ef, s)) or (e - s) for _a, ef, s, e in c.statuses(tgt)
+            if ef in NO_SHADOW and abs(s - u[0]) <= EFFECT_MS]
+    if lens:
+        return True, _("tirou equipamento sombrio por %s") % dd._secs(max(lens))
+    return False, (_("nada tirou (com Proteção Shadow)") if _has(c, tgt, (SHADOW_GUARD,), u[0])
+                   else _("nada tirou"))
 
 
 def strength(pct):
@@ -133,40 +280,63 @@ def build(c, key, rng=None):
     # golpes no chefe (curvas por jogador e HP) e dano recebido pelos jogadores
     out = [(h.t, h.src, h.dmg) for h in x.hits]
     taken = [(h.t, h.dst, h.dmg) for h in c.hits if not h.out and t0 <= h.t <= t1 and h.dst in pset]
-    # HP estimado: começa cheio, perde o dano visto e regenera (fração do HP por segundo) até encher. Alguns chefes
-    # só regeneram numa forma e perdem vida sem pacote de dano (an.BOSS_MODEL: Aquila em sobrecarga / quebra de defesa)
+    # HP estimado: começa cheio, perde o dano visto e regenera até encher. Sem modelo, `regen` é a fração do HP por
+    # segundo (Betelgeuse); com modelo (an.BOSS_MODEL: o Aquila, medido pelo Sentido), é o fator do modelo para a
+    # dificuldade (1 = o medido), e a regeneração cresce na sobrecarga
     e = c.entities.get(key)
     mob = e.job if e is not None else 0
     model = an.BOSS_MODEL.get(mob) if x.hp_table else None
-    regen = (an.boss_regen(model, mob, x.hp) if model else an.BOSS_REGEN.get(mob, 0)) if x.hp_table else 0
-    wins = an.regen_windows(c, x.boss_aids, model, x.start, x.end) if model else None
-    hidden = an.hidden_losses(c, x.boss_aids, model, x.start, x.end) if model else []
+    regen = (an.boss_scale(model, mob, x.hp) if model else an.BOSS_REGEN.get(mob, 0)) if x.hp_table else 0
+    wins = an.overload_windows(c, x.boss_aids, model, 0, x.end) if model else None
 
-    steps = sorted([(t, d, 0.0) for t, _a, d in out] + [(t, 0, model["hidden"]) for t in hidden] + [(x.end, 0, 0.0)])
+    steps = sorted([(t, d, 0.0) for t, _a, d in out] + [(x.end, 0, 0.0)])
+    stop = x.end if x.killed else x.end + PAD_MS
     # chefe que cura parte de cada golpe pouco depois (an.BOSS_HEAL: Amdarais): a cura entra como dano negativo
     heal = an.BOSS_HEAL.get(mob) if x.hp_table else None
     if heal:
-        stop = x.end if x.killed else x.end + PAD_MS
         steps = sorted(steps + [(t + heal["delay_ms"], -heal["frac"] * d, 0.0) for t, _a, d in out
                                 if t + heal["delay_ms"] <= stop])
+    # curas que o pacote mostrou no chefe (Curar com o valor curado: a Juncea se cura até o cheio)
+    steps = sorted(steps + [(t, -v, 0.0) for t, v in an.mob_heals(c, x.boss_aids, x.start, stop)])
     # vida atual mandada pelo servidor (os adversários da arena noturna a mandam quando se movem): cada leitura acerta a
     # curva no valor de verdade, com as curas que o dano sozinho não mostra (o Bruto se cura 2,5% de cada vez)
     reads = [(t, None, hp / float(x.hp)) for a in x.boss_aids for t, hp in getattr(c, "hp_seen", {}).get(a, ())
              if x.hp and t0 <= t <= t1]
+    # Sentido usado por alguém do grupo: o HP que o servidor mandou acerta a curva naquele instante
+    sense_all = an.sense_reads(c, key)
+    sense = [(t, hp) for t, hp in sense_all if t0 <= t <= t1]
+    sense_steps = [(t, None, min(1.0, hp / float(x.hp))) for t, hp in sense if x.hp]
     if reads:
         steps = sorted(steps + reads, key=lambda s: s[0])
+    # gravação começada com a luta em andamento: a última leitura do Sentido antes do 1º golpe diz de onde a curva
+    # parte (com a regeneração até ali), e não do cheio
+    midway = an.caught_midway(c, key)
+    before = [(t, hp) for t, hp in sense_all if t <= x.start] if x.hp and midway else []
+    # o relógio da regeneração do chefe com modelo é o nascimento dele: visto nascer, contam os tiques de verdade (e a
+    # curva ganha um ponto por tique, sem degraus)
+    born = getattr(c, "_born", {}).get(key) if model and not midway else None
+    step_ms = model["tick_ms"] if born is not None else HP_STEP_MS
 
-    def curve(rate, floor=0.0):
-        """(pontos da curva, valor sem piso depois do último golpe) com a regeneração `rate` por segundo."""
-        def gained(a, b):                  # regeneração entre a e b (só dentro das janelas, se houver)
-            if wins is None:
-                return rate * (b - a) / 1000.0
-            return rate * sum(max(0, min(b, e2) - max(a, s2)) for s2, e2 in wins) / 1000.0
-        pts, frac, last, raw = [(x.start, 1.0)], 1.0, x.start, 1.0
-        for t, d, lost in steps:
-            while rate and t - last > HP_STEP_MS and frac < 1.0:
-                frac = min(1.0, frac + gained(last, last + HP_STEP_MS))
-                last += HP_STEP_MS
+    def curve(rate, floor=0.0, st=None):
+        """(pontos da curva, valor sem piso depois do último golpe) com a regeneração `rate` (fração do HP por
+        segundo, ou o fator do modelo)."""
+        st = steps if st is None else st
+        def gained(a, b):                  # regeneração entre a e b
+            if model:
+                return rate * an.model_gain(model, wins, a, b, born)
+            return rate * (b - a) / 1000.0
+        frac = 1.0
+        if before:
+            frac = min(1.0, before[-1][1] / float(x.hp) + gained(before[-1][0], x.start))
+        pts, last, raw = [(x.start, frac)], x.start, frac
+        for t, d, lost in st:
+            while rate and frac < 1.0:
+                # sem golpes, um ponto por segundo; com o relógio do chefe, um ponto logo depois de cada tique
+                nxt = last + step_ms if born is None else born + ((last - born) // step_ms + 1) * step_ms
+                if nxt >= t:
+                    break
+                frac = min(1.0, frac + gained(last, nxt))
+                last = nxt
                 pts.append((last, frac))
             if d is None:                  # leitura do servidor: vale o valor dele
                 raw = frac = min(1.0, lost)
@@ -178,8 +348,10 @@ def build(c, key, rng=None):
         return pts, raw
 
     fitted = None
-    if model and regen and x.killed and x.hp and out and not an.caught_midway(c, key):
-        # ele morreu no último golpe: a regeneração desta luta é a que faz a curva fechar ali (dentro de HP_FIT)
+    # ele morreu no último golpe: se o modelo já fecha ali (a vida acaba dentro do último golpe), fica o modelo; senão
+    # a regeneração desta luta é a que faz a curva fechar no meio do último golpe (dentro de HP_FIT)
+    if model and regen and x.killed and x.hp and out and not midway and \
+            not -out[-1][2] / x.hp <= curve(regen, -1e9)[1] <= 0.0:
         target = -0.5 * out[-1][2] / x.hp
         lo, hi = HP_FIT[0] * regen, HP_FIT[1] * regen
         for _i in range(30):
@@ -189,20 +361,54 @@ def build(c, key, rng=None):
             else:
                 hi = mid
         fitted = (lo + hi) / 2.0
+    # Sentido com o chefe já ferido: a regeneração desta luta é a que leva a curva até o HP lido (sem salto ali). O
+    # chefe com modelo medido (Aquila) fica com o modelo: as leituras só acertam a curva onde caem
+    hurt = next(((t, v) for t, _d, v in sense_steps if v < 1.0 and t > x.start), None)
+    if hurt is not None and fitted is None and not model and not an.caught_midway(c, key):
+        base = [s for s in steps if s[0] <= hurt[0]] + [(hurt[0], 0, 0.0)]
+        lo, hi = 0.0, max(5 * regen, 0.01)
+        if curve(lo, -1e9, base)[1] <= hurt[1]:
+            for _i in range(30):
+                mid = (lo + hi) / 2.0
+                if curve(mid, -1e9, base)[1] < hurt[1]:
+                    lo = mid
+                else:
+                    hi = mid
+            fitted = (lo + hi) / 2.0
+        else:
+            fitted = 0.0                   # houve dano que o replay não mostrou: a leitura acerta a curva ali
+    if sense_steps:
+        steps = sorted(steps + sense_steps, key=lambda s: s[0])
     hp = curve(fitted if fitted is not None else regen, HP_FLOOR if model else 0.0)[0]
     if x.killed:
         hp.append((x.end, 0.0))
+
+    windows = phase_windows(c, x, hp)
+    # o chefe de cada fase só some na batida que encerra a fase: os status que o medidor fechou no último evento dele,
+    # sem o "acabou" do servidor, vão até essa batida (o usuário, 2026-11-26: "Os debuffs não estão durante até o fim
+    # da janela de dano"; no betelwipeeee a Garra, o Pólen e o Cometa acabavam às 03:38,2, na Quebra Aleatória, e a
+    # fase só acabou na batida das 03:38,6)
+    cut = {w["aid"]: w["end"] for w in windows if not w["kill"]}
+    closed = getattr(c, "_died_with", {})
+
+    def st_end(a, ef, s, e):
+        end = cut.get(a)
+        if end is None or closed.get((a, ef)) != s or not end - 2 * CLOCK_MS <= e < end:
+            return e
+        ln = c.status_len.get((a, ef, s))
+        return max(e, min(end, s + ln)) if ln else end
 
     lanes = []
     # status no chefe: as regras do Dedo Duro + a Dor Máxima
     rules = [dd.Rule([dd.MAX_PAIN])] + dd.BOSS_DEBUFFS
     for i, rule in enumerate(rules):
-        spans = [(max(s, t0), min(e, t1)) for s, e in dd._merge(x.boss_spans(rule.ids)) if e >= t0 and s <= t1]
+        raw = [(s, st_end(a, ef, s, e)) for a in x.boss_aids for ef, s, e in x.st.get(a, ()) if ef in rule.ids]
+        spans = [(max(s, t0), min(e, t1)) for s, e in dd._merge(raw) if e >= t0 and s <= t1]
         if spans:
             color = LANE_COLORS.get(rule.first, an_palette(i))
             lanes.append(_lane("st%d" % rule.first, rule.name, "span", color, rule.first in DEFAULT_ON, spans))
     # Alívio do chefe: um trecho por nível, com a redução de dano (as Almas vivas sobem o nível)
-    relief = sorted((max(s, t0), min(e, t1), "-%d%%" % c.status_val.get((a, RELIEVE, s), 0))
+    relief = sorted((max(s, t0), min(st_end(a, ef, s, e), t1), "-%d%%" % c.status_val.get((a, RELIEVE, s), 0))
                     for a, ef, s, e in c.statuses() if a in x.boss_aids and ef == RELIEVE and e >= t0 and s <= t1)
     if relief:
         lanes.insert(0, _lane("st%d" % RELIEVE, _("Alívio (redução de dano)"), "span", "#94a3b8", True, relief))
@@ -211,6 +417,7 @@ def build(c, key, rng=None):
     # áreas no chão (Vulcão, Insígnias, Proteger Terreno, Prisão de Teia): uma faixa por skill, com os trechos em
     # que havia alguma no chão; cada começo e fim vai para a lista de eventos com quem pôs e o que a apagou
     area_spans, area_events = collections.defaultdict(list), []
+    area_cuts = collections.defaultdict(list)       # skill -> [(fim, por quê)] das áreas que um monstro apagou
     for a in c.areas:
         name = meter.skill_name(a["skill"])
         for s, e in c.area_spans(a):
@@ -219,18 +426,84 @@ def build(c, key, rng=None):
             area_spans[a["skill"]].append((max(s, t0), min(e, t1)))
             who = c.resolve(a["src"])
             base = dict(kind="area", lane="ar%d" % a["skill"], aid=who, who=c.name_of(who), value=None)
-            if s >= t0:
+            if s >= t0 and s > 0:                  # em t = 0 ela veio na foto do começo: não começou ali
                 area_events.append(dict(base, t=s, what=_("No chão: %s começou") % name,
                                         detail=_("nível %d") % a["level"]))
             if e <= t1 and e < c.now:
                 cause = an.area_end_cause(c, a, e)
+                # a que veio na foto do começo (t = 0) já estava no chão antes: a conta e - s seria só o pedaço gravado
+                lasted = (_("já estava no chão quando a gravação começou") if s <= 0
+                          else _("durou %s") % dd._secs(e - s))
                 area_events.append(dict(base, t=e, what=_("No chão: %s acabou") % name,
-                                        detail=_("durou %s") % dd._secs(e - s) + (" · " + cause if cause else "")))
+                                        detail=lasted + (" · " + cause if cause else "")))
+                u = an.area_eraser(c, a, e) if cause else None
+                if u is not None and not c.is_friendly(u[2]):
+                    area_cuts[a["skill"]].append((e, cause))    # o ✕ no fim do trecho, na faixa da área
     for skill, spans in sorted(area_spans.items()):
         lane = _lane("ar%d" % skill, meter.skill_name(skill), "span", AREA_COLORS.get(skill, "#94a3b8"),
                      skill not in AREA_OFF, [tuple(sp) for sp in dd._merge(spans)])
         lane["area"] = True
+        lane["cuts"] = sorted(area_cuts.get(skill, []))
         lanes.append(lane)
+    # Redenção (Devotion): uma faixa por Guardião Real com quantos ele protegia (até 5); cada vínculo vai para a lista
+    dev_events, dev_name = [], meter.skill_name(dd.DEVOTION_SKILL)
+    for rg, targets in sorted(c.devotion_links(t0, t1).items() if hasattr(c, "devotion_links") else []):
+        lane_key = "dv%d" % rg
+        for a, spans in targets.items():
+            for s, e in spans:
+                base = dict(kind="devotion", lane=lane_key, aid=a, who=c.name_of(a), value=None)
+                dev_events.append(dict(base, t=s, what=_("%s: protegido por %s") % (dev_name, c.name_of(rg)), detail=""))
+                if e < min(t1, c.now):
+                    dev_events.append(dict(base, t=e, what=_("%s: saiu") % dev_name,
+                                           detail=devotion_end(c, rg, a, e) + " · " + _("durou %s") % dd._secs(e - s)))
+        # cada trecho com quantos e quem ele protegia: o mouse em cima da faixa mostra os nomes
+        items = [(s, e, "%d/%d" % (len(who), meter.DEVOTION_MAX),
+                  _("Protegidos: %s") % ", ".join(sorted((c.name_of(a) for a in who), key=str.lower)))
+                 for s, e, who in devotion_spans(targets, t1)]
+        if items:
+            lane = _lane(lane_key, _("%s de %s") % (dev_name, c.name_of(rg)), "span", "#60a5fa", True, items)
+            lane.update(own_events=True, player=True)
+            lanes.append(lane)
+    # a Transformação Grand Pere da Carta Jitterbug (o "piano") e as outras transformações de carta de cada jogador:
+    # uma faixa por jogador, com o começo e o fim na lista de eventos; os golpes dados transformado ganham a marca
+    tf = {}
+    for a, spans in c.transform_spans().items():
+        spans = [sp for sp in spans if sp[1] >= t0 and sp[0] <= t1]
+        if a in pset and spans:
+            tf[a] = spans
+    tf_starts = {a: [s for s, _e, _m in spans] for a, spans in tf.items()}
+    tf_events = []
+    for a in ([c.me] if c.me in tf else []) + [p for p in players if p in tf and p != c.me]:
+        spans = tf[a]
+        mobs = {m for _s, _e, m in spans}
+        # o nome curto, como o usuário pediu: um monstro só (o normal) dá "Grand Pere"; de outro jogador, "Grand Pere
+        # de Aria"; mais de um monstro: "Transformação", com o monstro em cada trecho
+        one = len(mobs) == 1
+        items = [(max(s, t0), min(e, t1)) + (() if one else ("(%s)" % (meter.transform_mob_name(m) or "?"),))
+                 for s, e, m in spans]
+        what = (meter.transform_mob_name(next(iter(mobs))) if one else None) or _("Transformação")
+        name = what if a == c.me else _("%s de %s") % (what, c.name_of(a))
+        lane = _lane("tf%d" % a, name, "span", TRANSFORM_COLOR, True, items)
+        lane.update(own_events=True, player=True)
+        lanes.append(lane)
+        for s, e, m in spans:
+            base = dict(kind="transform", lane=lane["key"], aid=a, who=c.name_of(a), value=None)
+            if s >= t0:
+                tf_events.append(dict(base, t=s, what=_("Transformação começou"),
+                                      detail=meter.transform_mob_name(m) or ""))
+            if e <= t1 and e < c.now:        # acabou (no tempo ou numa morte): sem dizer que "morreu"
+                tf_events.append(dict(base, t=e, what=_("Transformação acabou"), detail=_("durou %s") % dd._secs(e - s)))
+
+    def tf_at(h):
+        """O monstro da transformação de quem deu o golpe `h` naquele instante (o Grand Pere), ou None. Só os golpes
+        do próprio jogador: o de uma invocação dele não leva o bônus."""
+        if h.raw != h.src:
+            return None
+        spans = tf.get(h.raw)
+        if not spans:
+            return None
+        i = bisect.bisect_right(tf_starts[h.raw], h.t) - 1
+        return spans[i][2] if i >= 0 and spans[i][0] <= h.t <= spans[i][1] else None
 
     events = []
 
@@ -253,12 +526,31 @@ def build(c, key, rng=None):
             k = (u[0] // 300, u[4])
             if k not in seen:
                 seen.add(k)
-                # skill jogada numa célula (Ganbantein, Chuva de Meteoros): em cima de quem caiu
+                # skill jogada numa célula (Ganbantein, Chuva de Meteoros): em cima de quem caiu; numa pessoa: em quem
                 on = an.ground_use_on(c, u, pset) if u[3] == 0 else []
-                ev(u[0], "boss", "boss", None, meter.skill_name(u[4]),
-                   _("em cima de %s") % ", ".join(c.name_of(a) for a in on) if on else "")
-                if on:
-                    events[-1]["target"] = on[0]
+                tgt = on[0] if on else (u[3] if u[3] and u[3] not in x.boss_aids and u[3] != key else None)
+                detail = (_("em cima de %s") % ", ".join(c.name_of(a) for a in on) if on
+                          else _("em %s") % c.name_of(tgt) if tgt is not None else "")
+                prio = False
+                if u[4] in (RANDOM_BREAK, STRIP_SHADOW) and tgt is not None:
+                    hit, what = boss_effect(c, u, tgt)
+                    if u[4] == RANDOM_BREAK and not hit:
+                        continue              # não quebrou: só na lista das skills dos monstros, com o porquê
+                    detail += " · " + what
+                    prio = u[4] == RANDOM_BREAK
+                ev(u[0], "boss", "ganb" if u[4] == GANBANTEIN else "boss", None, meter.skill_name(u[4]), detail)
+                if tgt is not None:
+                    events[-1]["target"] = tgt
+                if prio:
+                    events[-1]["prio"] = True
+    # fúria do Betelgeuse: a sala avisa quando ele sai de cima da área selada
+    boss_ent = c.entities.get(key)
+    if boss_ent is not None and boss_ent.job in FURY_BOSSES:
+        for t in getattr(c, "boss_fury", ()):
+            if t0 <= t <= t1:
+                ev(t, "boss", "boss", None, _("Fúria"),
+                   _("saiu de cima da área selada e liberou todo o poder por um breve período"))
+                events[-1]["prio"] = True
     # dano devolvido pela Dor Máxima: um ponto por onda, com o total e quantos jogadores levaram
     back = sorted((h for h in c.hits if not h.out and h.src == key and h.skill in dd.REFLECT_SKILLS
                    and t0 <= h.t <= t1), key=lambda h: h.t)
@@ -304,9 +596,13 @@ def build(c, key, rng=None):
     limit = dd.STRONG_HIT * x.hp
     for h in x.hits:
         if limit and h.dmg >= limit:
+            mob_tf = tf_at(h)
             ev(h.t, "strong", "strong", h.src, meter.skill_name(h.skill),
-               an._full(h.dmg) + " · " + of_hp(h.dmg / x.hp), value=h.dmg)
+               an._full(h.dmg) + " · " + of_hp(h.dmg / x.hp) + (" · " + meter.transform_tag(mob_tf) if mob_tf else ""),
+               value=h.dmg)
             events[-1]["pct"] = h.dmg / x.hp      # fração do HP do chefe que o golpe tirou (cor pela força)
+            if mob_tf:
+                events[-1]["tf"] = mob_tf         # dado transformado: anel em volta do golpe na curva de HP
     for u in c.uses:
         if t0 <= u[0] <= t1 and u[4] == dd.ELO_SKILL and u[2] in pset:
             ev(u[0], "elo", "elo", u[2], _("usou %s") % meter.skill_name(dd.ELO_SKILL))
@@ -344,10 +640,15 @@ def build(c, key, rng=None):
                         detail += " · " + _("golpe forte")
                     if pct is not None:
                         detail += " · " + of_hp(pct)
+                    mob_tf = tf_at(h)
+                    if mob_tf:
+                        detail += " · " + meter.transform_tag(mob_tf)          # "transformado em Grand Pere"
                     out_.append(dict(t=h.t, kind="hit", lane="hits", aid=h.src, who=name(h.src), what=what,
                                      detail=detail, value=h.dmg, target=h.dst_raw))
                     if pct is not None:
                         out_[-1]["pct"] = pct
+                    if mob_tf:
+                        out_[-1]["tf"] = mob_tf
                 elif not h.out:
                     out_.append(dict(t=h.t, kind="mobhit", lane="mobhits", aid=None, who=name(h.raw), what=what,
                                      detail=detail, value=h.dmg, mob=True, target=h.dst))
@@ -383,6 +684,8 @@ def build(c, key, rng=None):
                 on = an.ground_use_on(c, u, pset) if u[3] == 0 else []
                 if on:
                     tgt = _("em cima de %s") % ", ".join(c.name_of(a) for a in on)
+                if u[4] in (RANDOM_BREAK, STRIP_SHADOW) and u[3]:
+                    tgt += " · " + boss_effect(c, u, u[3])[1]        # quebrou / tirou, ou por que não
                 ev(u[0], "mobskill", "mobskills", None, _("usou %s") % meter.skill_name(u[4]), tgt.strip())
                 events[-1].update(who=c.name_of(u[2]), mob=True, target=on[0] if on else u[3])
     for u in c.casts:
@@ -402,8 +705,33 @@ def build(c, key, rng=None):
     events.sort(key=lambda e: e["t"])
 
     used = {e["lane"] for e in events} | hit_lanes
-    for k, name, color in (("deaths", _("Mortes"), None),            # None: cor do texto do tema
-                           ("boss", _("Skills do chefe"), EVENT_COLORS["boss"]),
+    # mortes: uma faixa contínua de cada morte até a volta; com mais de um morto, o número no trecho e os nomes no
+    # mouse (o usuário, 2026-11-25: "a morte de um jogador como uma faixa continua e não apenas um ponto"). Cada morte
+    # e ressurreição continua na lista de eventos
+    dead_links = {}
+    for a in pset:
+        sp = [(s, min(b, t1)) for s, b in x.dead_at(a) if s <= t1 and b >= t0]
+        if sp:
+            dead_links[a] = sp
+    if dead_links:
+        items = [(s, e, "", _("Mortos: %s") % ", ".join(sorted((c.name_of(a) for a in who), key=str.lower)))
+                 for s, e, who in devotion_spans(dead_links, t1) if e > s]
+        lanes.append(_lane("deaths", _("Mortes"), "span", DEATH_COLOR, True, items))
+        lanes[-1]["player"] = True                # no painel, junto do que acontece nos jogadores
+        lanes[-1]["own_events"] = True            # cada morte e volta já está na lista (não vira "No chefe: ...")
+        # o desenho: uma listra por morte, na cor do jogador (o 2º desenho, 2026-11-26: "Tente um design diferente
+        # para a faixa de mortes"); os trechos acima só servem para o mouse dizer quem estava morto
+        lanes[-1]["bars"] = bars = sorted((s, e, a) for a, sp in dead_links.items() for s, e in sp if e > s)
+        ends = []
+        for s, e, _a in bars:                     # quantas listras: o máximo de mortos ao mesmo tempo
+            r = next((i for i, end in enumerate(ends) if end <= s), None)
+            if r is None:
+                ends.append(e)
+            else:
+                ends[r] = e
+        lanes[-1]["rows"] = len(ends)
+    for k, name, color in (("boss", _("Skills do chefe"), EVENT_COLORS["boss"]),
+                           ("ganb", meter.skill_name(GANBANTEIN), GANB_COLOR),
                            ("reflect", _("Dano refletido"), EVENT_COLORS["reflect"]),
                            ("claw", _("Usos da %s") % meter.skill_name(5001), EVENT_COLORS["claw"]),
                            ("lex", meter.skill_name(contrib.LEX_SKILLS[0]), EVENT_COLORS["lex"]),
@@ -412,6 +740,8 @@ def build(c, key, rng=None):
         if k in used:
             lanes.append(_lane(k, name, "point", color, k != "elo",
                                [e for e in events if e["lane"] == k]))
+            if k == "ganb":
+                lanes[-1]["nolabels"] = True       # a faixa já diz o nome: só as marcas (em quem caiu, no mouse)
     # só na lista (são muitos para o gráfico). As skills dos jogadores começam ligadas: a lista segue os jogadores
     # marcados (quem gravou, de início), então dá para ver cada skill usada, inclusive as novas como Poder Esmagador
     # "dano" = cada golpe que acertou ou errou; "outras skills" = o que foi usado sem causar dano (buffs, curas,
@@ -439,14 +769,46 @@ def build(c, key, rng=None):
                 events=events, hit_events=hit_events,
                 marks=sorted(marks), players=order, party=set(x.party), dmg=dmg,
                 names={a: c.name_of(a) for a in order}, starts=starts, phase_dmg=dd.phase_damage(x),
-                lane_events=status_events(c, lanes) + area_events)
+                lane_events=status_events(c, lanes) + area_events + dev_events + tf_events,
+                windows=windows)
+
+
+def devotion_spans(links, t1):
+    """[(início, fim, [protegidos])] de um Guardião Real a partir dos vínculos {protegido: [(início, fim)]}: um trecho
+    para cada vez que a lista de protegidos muda."""
+    edges = sorted({t for sp in links.values() for s, e in sp for t in (s, min(e, t1))})
+    out = []
+    for s, e in zip(edges, edges[1:]):
+        who = sorted(a for a, sp in links.items() if any(ss <= s and e <= ee for ss, ee in sp))
+        if not who:
+            continue
+        if out and out[-1][1] == s and out[-1][2] == who:
+            out[-1] = (out[-1][0], e, who)
+        else:
+            out.append((s, e, who))
+    return out
+
+
+def devotion_end(c, rg, a, t):
+    """Por que o vínculo da Redenção de `rg` em `a` acabou em t."""
+    if any(x == a and abs(td - t) <= 300 for td, x in c.death_log):
+        return _("morreu")
+    if any(x == rg and abs(td - t) <= 300 for td, x in c.death_log):
+        return _("o Guardião Real morreu")
+    if any(abs(tm - t) <= 1000 for tm, _m in c.map_log):
+        return _("troca de mapa")
+    dist = max((d for tt, tg, d in c.devotion.get(rg, ()) if tt <= t), default=0)
+    pa, pr = c.pos_at(a, t), c.pos_at(rg, t)
+    if dist and pa and pr and max(abs(pa[0] - pr[0]), abs(pa[1] - pr[1])) > dist:
+        return _("ficou longe demais (mais de %d células)") % dist
+    return _("acabou ou foi refeito")
 
 
 def status_events(c, lanes):
     """Começo e fim de cada trecho das faixas de status, para a lista de eventos."""
     out = []
     for lane in lanes:
-        if lane["kind"] != "span" or lane.get("area"):
+        if lane["kind"] != "span" or lane.get("area") or lane.get("own_events"):
             continue
         for item in lane["items"]:
             s, e = item[0], item[1]

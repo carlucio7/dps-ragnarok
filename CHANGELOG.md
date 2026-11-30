@@ -2,6 +2,25 @@
 
 Português · [English](#english) · [Español](#español)
 
+## 2.0.0
+
+Novas abas de Produtividade, Caça de MVPs e Histórico, XP em grupo e gargalos nos testes.
+
+- Produtividade: poções, elixires e pratos criados por minuto, falhas, lucro e a Bancada de Poções com receitas e preços. O widget ganha um modo de produção, e o resumo da sessão, cartões de produção.
+- Caça de MVPs: o minimapa mostra onde o MVP pode estar e onde você já olhou, o Espelho Convexo entra na conta e a tumba guarda a hora da morte para contar a volta do MVP.
+- Histórico: suas sessões de farm, caça e produção ficam guardadas, com todos os itens e monstros. Selecione várias com Ctrl para ver a soma.
+- Testes: a parte Gargalos mostra para onde foi o tempo entre as skills (animação, pós-conjuração, ASPD, recarga ou sem atacar), os combos com as voltas completas, a ASPD e o FPS. Testes só com skills, como Lex Aeterna no boneco, também contam, e "Limpar todos" apaga os testes.
+- XP em grupo: com a divisão igual, contam todos os membros no mapa, inclusive quem só recebe, e o Milagre de quem mata vale para o grupo todo. O widget mostra o cenário (leech, grupo junto ou matando longe) e você pode corrigir quantos recebem.
+- XP: quando a faixa "Ajude a calibrar" pedir, digite o % da sua barra de XP e a estimativa se acerta na hora.
+- XP: bônus de equipamento por refino, nível e grau e os de conjunto entram na conta, e as cartas de tubarão, de um evento que já acabou, não contam mais.
+- Aba Dano (antes Grupo): jogadores de outros grupos aparecem embaixo, em vermelho.
+- Alvos: cada monstro com quantas vezes você matou. Clique para ver o desenho, raça, tamanho, propriedade, nível e XP base, e favorite ou fixe o monstro.
+- Resumo: MVP e saque, com quem ficou com cada um e por quê.
+- Lutas contra chefe: a vida pelo Sentido, a cura da Juncea, a regeneração medida do Aquila e o Betelgeuse de 675 pontos com HP selado. O Dedo Duro filtra por fase e cobra Lex Aeterna no Betelgeuse e a Redenção, e a Linha do tempo mostra o Grand Pere, quem estava redentado, o Ganbantein e a janela de troca de fase.
+- Jogadores: perfil com o nível, a guilda e o grupo de cada um.
+- Novos cartões: "Dia comum de trabalho" no farm e vários de produção. "Podem ir" e "Quero um aumento" valem também para grupos pequenos.
+- Por padrão, só o Milagre toca som.
+
 ## 1.14.0
 
 Novos cartões de classe no resumo da sessão, aviso de cura do chefe e melhorias na calibração de XP.
@@ -306,6 +325,25 @@ Primeira versão pública.
 
 ## English
 
+### 2.0.0
+
+New Productivity, MVP hunt and History tabs, party XP and bottlenecks in tests.
+
+- Productivity: potions, elixirs and dishes made per minute, failures, profit and the Potion Bench with recipes and prices. The widget gets a production mode, and the session summary gets production cards.
+- MVP hunt: the minimap shows where the MVP may be and where you already looked, the Convex Mirror counts, and the tomb keeps the time of death to count down the MVP's return.
+- History: your farm, hunt and production sessions are saved with every item and monster. Select several with Ctrl to see the total.
+- Tests: the Bottlenecks part shows where the time between skills went (animation, after-cast delay, ASPD, cooldown or not attacking), the combos with complete rounds, ASPD and FPS. Skill-only tests, like Lex Aeterna on the dummy, count too, and "Clear all" removes the tests.
+- Party XP: with even share, every member on the map counts, including those who only receive, and the killer's Miracle counts for the whole party. The widget shows the scenario (leech, party together or killing far away) and you can fix how many receive.
+- XP: when the "Help calibrate" band asks, type the % of your XP bar and the estimate corrects itself right away.
+- XP: equipment bonuses by refine, level and grade and set bonuses now count, and the shark cards, from an event that is over, no longer count.
+- Damage tab (formerly Party): players from other parties show below, in red.
+- Targets: each monster with how many times you killed it. Click to see its sprite, race, size, property, level and base XP, and favorite or pin it.
+- Summary: MVP and loot, with who got each and why.
+- Boss fights: HP from Sense, Juncea's healing, Aquila's measured regeneration and Betelgeuse at 675 points with sealed HP. The Snitch filters by phase and checks Lex Aeterna on Betelgeuse and Devotion, and the Timeline shows Grand Pere, who was under Devotion, Ganbantein and the phase change window.
+- Players: profile with each one's level, guild and party.
+- New cards: "An ordinary workday" for farming and several production cards. "Good to go" and "I want a raise" also work for small parties.
+- By default, only the Miracle plays a sound.
+
 ### 1.14.0
 
 New class cards in the session summary, boss healing alert and XP calibration improvements.
@@ -609,6 +647,25 @@ First public version.
 ---
 
 ## Español
+
+### 2.0.0
+
+Nuevas pestañas de Productividad, Caza de MVPs e Historial, XP en grupo y cuellos de botella en las pruebas.
+
+- Productividad: pociones, elixires y platos creados por minuto, fallas, ganancia y la Mesa de Pociones con recetas y precios. El widget gana un modo de producción, y el resumen de la sesión, tarjetas de producción.
+- Caza de MVPs: el minimapa muestra dónde puede estar el MVP y dónde ya miraste, el Espejo Convexo cuenta y la tumba guarda la hora de la muerte para contar la vuelta del MVP.
+- Historial: tus sesiones de farm, caza y producción quedan guardadas, con todos los objetos y monstruos. Selecciona varias con Ctrl para ver la suma.
+- Pruebas: la parte Cuellos de botella muestra adónde fue el tiempo entre las habilidades (animación, retraso posterior, ASPD, recarga o sin atacar), los combos con las vueltas completas, la ASPD y los FPS. Las pruebas solo con habilidades, como Lex Aeterna en el muñeco, también cuentan, y "Borrar todas" elimina las pruebas.
+- XP en grupo: con la división igual cuentan todos los miembros en el mapa, incluso quien solo recibe, y el Milagro de quien mata vale para todo el grupo. El widget muestra el escenario (leech, grupo junto o matando lejos) y puedes corregir cuántos reciben.
+- XP: cuando la franja "Ayuda a calibrar" lo pida, escribe el % de tu barra de XP y la estimación se corrige en el acto.
+- XP: los bonos de equipo por refinamiento, nivel y grado y los de conjunto entran en la cuenta, y las cartas de tiburón, de un evento que ya terminó, ya no cuentan.
+- Pestaña Daño (antes Grupo): los jugadores de otros grupos aparecen abajo, en rojo.
+- Objetivos: cada monstruo con cuántas veces lo mataste. Haz clic para ver su dibujo, raza, tamaño, propiedad, nivel y XP base, y márcalo como favorito o fíjalo.
+- Resumen: MVP y botín, con quién se quedó con cada uno y por qué.
+- Peleas contra jefes: la vida por Sentido, la curación de Juncea, la regeneración medida de Aquila y Betelgeuse de 675 puntos con HP sellado. El Soplón filtra por fase y exige Lex Aeterna en Betelgeuse y la Devoción, y la Línea de tiempo muestra a Gran Pere, quién estaba con Devoción, el Ganbantein y la ventana de cambio de fase.
+- Jugadores: perfil con el nivel, el gremio y el grupo de cada uno.
+- Nuevas tarjetas: "Un día común de trabajo" en el farm y varias de producción. "Ya pueden ir" y "Quiero un aumento" valen también para grupos pequeños.
+- Por defecto, solo el Milagro suena.
 
 ### 1.14.0
 

@@ -243,7 +243,7 @@ def buff_cover(c, who=None, fights=None):
         mine = {u[4] for u in mine_uses}
         cands = [e for e in wanted if contrib._apply_skills(e) & mine]
         members = [a for a in x.party if a != who and x.dmg.get(a, 0) > 0]
-        if not cands or len(members) < 3:
+        if not cands or len(members) < HL_SMALL_MIN:
             continue
         given = sum(1 for u in c.uses if u[2] == who and x.start <= u[0] <= x.end and u[3] in x.party)
         per = []
@@ -281,7 +281,7 @@ def buff_cover(c, who=None, fights=None):
             for e, u in ups:
                 if e in used:
                     by_buff[e].append(u)
-        if len(covers) < 3:
+        if len(covers) < HL_SMALL_MIN:
             continue
         row = dict(fight=f, members=len(covers), buffs=buffs, cover=sum(covers) / len(covers), worst=min(covers),
                    given=given, per_buff={e: sum(v) / len(v) for e, v in by_buff.items()})
@@ -293,7 +293,8 @@ def buff_cover(c, who=None, fights=None):
 def buff_rounds(c, who=None):
     """As rodadas de buff de `who` (o "Podem ir" na caçada): cada vez que ele lançou ROUND_KINDS buffs de grupo
     diferentes ou mais (ROUND_BUFFS) em ROUND_MS, sem contar os que outro sacerdote pôs no grupo (own_cast).
-    dict(n, skills ([skill] dele, a mais usada primeiro), first, last) ou None sem rodada."""
+    dict(n, skills ([skill] dele, a mais usada primeiro), first, last, streak (ms: o maior trecho de rodadas seguidas,
+    a até HL_ROUND_GAP_MS uma da outra)) ou None sem rodada."""
     who = c.me if who is None else who
     idx = _cast_index(c)
     ev = sorted((u[0], u[4]) for u in c.uses if u[2] == who and u[4] in ROUND_BUFFS
@@ -314,8 +315,14 @@ def buff_rounds(c, who=None):
             i += 1
     if not starts:
         return None
+    streak, s0 = 0, starts[0]
+    for a, b in zip(starts, starts[1:] + [None]):
+        if b is None or b - a > HL_ROUND_GAP_MS:      # o grupo ficou sem buff: o trecho seguido acaba aqui
+            streak = max(streak, a - s0)
+            s0 = b
     count = collections.Counter(sk for _t, sk in ev)
-    return dict(n=len(starts), skills=[sk for sk, _n in count.most_common(8)], first=starts[0], last=starts[-1])
+    return dict(n=len(starts), skills=[sk for sk, _n in count.most_common(8)], first=starts[0], last=starts[-1],
+                streak=streak)
 
 
 def support_credit(c, who=None, fights=None):
@@ -552,7 +559,15 @@ HL_BUFF_WORST = 0.75          # ...e a do menos coberto...
 HL_BUFF_KINDS = 3             # ...com pelo menos estes buffs diferentes...
 HL_BUFF_MEMBERS = 4           # ...em pelo menos estes aliados que bateram no chefe (14 de 103)
 HL_ROUNDS = 40                # "Podem ir" na caçada: rodadas de buff (uma hora de grupo bem buffado; 9 de 14 caçadas)
-HL_ROUND_PARTY = 2            # ...num grupo com pelo menos estes outros
+# Grupos pequenos (o usuário, teste70: "O Podem ir e o Quero um aumento são muito rigorosos e exigem grupos grandes.
+# Talvez seja melhor flexibilizá-los para grupos pequenos um pouco"): no grupo de 3 do 0205 o Cardeal buffou o grupo
+# todo a cada ~3 min, quando os buffs acabavam (14 rodadas em 41 min), e as 40 rodadas eram 2 h; nos grupos grandes as
+# rodadas vêm mais seguidas (os buffs de um alvo só, um aliado de cada vez). Então a caçada vale também pelo tempo com
+# o grupo buffado, e a luta de chefe e a ressurreição pedem, num grupo menor que o limite, um por aliado (a partir de 2)
+HL_ROUND_PARTY = 1            # ...num grupo com pelo menos estes outros (era 2)
+HL_ROUND_STREAK_MS = 30 * 60000   # ...ou o grupo buffado por isto seguido: uma rodada a cada HL_ROUND_GAP_MS ou menos
+HL_ROUND_GAP_MS = 5 * 60000
+HL_SMALL_MIN = 2              # num grupo menor que o limite: todos os aliados, a partir deste número
 HL_KS = 20                    # "Bem servido": KS na gravação (11 de 311)...
 HL_LATE_SHARE = 0.20          # ...ou o MVP com os outros tendo dado isto do dano antes do primeiro golpe dele
 # "Sem mim era Wipe": a parte do dano da luta que os efeitos renderam, pelo efeito que mais rendeu (o Pólen do Magus
@@ -561,6 +576,14 @@ HL_LATE_SHARE = 0.20          # ...ou o MVP com os outros tendo dado isto do dan
 CREDIT_MIN = {1183: 0.30, 1142: 0.30, 730: 0.22, 22: 0.20, 1402: 0.15, -2465: 0.12, -2466: 0.12, -2467: 0.12,
               -2468: 0.12, -285: 0.12, -286: 0.12, -287: 0.12}
 CREDIT_DEFAULT = 0.20
+
+
+def small_need(c, limit):
+    """O limite de um cartão de grupo para o grupo de quem grava: `limit`; num grupo menor que ele, um por aliado do
+    grupo, a partir de HL_SMALL_MIN (o usuário, teste70: "flexibilizá-los para grupos pequenos um pouco"). Fora de
+    grupo, o limite."""
+    others = len(set(c.party) - {c.me})
+    return max(HL_SMALL_MIN, min(limit, others)) if others else limit
 
 
 def _able(c, skills):
@@ -589,7 +612,7 @@ def found(c, want):
             out["aoe"] = mk
     if "revive" in want:
         n, allies = revived(c)
-        if n >= HL_REVIVE:
+        if n >= small_need(c, HL_REVIVE):
             out["revive"] = dict(n=n, allies=allies)
     if "redeemer" in want:
         ab = absorbed(c)
@@ -617,13 +640,13 @@ def found(c, want):
     if "buffed" in want and fights and _able(c, _buff_skills()):
         bc = buff_cover(c, None, fights)
         if bc and bc["cover"] >= HL_BUFF_COVER and bc["worst"] >= HL_BUFF_WORST and \
-                len(bc["buffs"]) >= HL_BUFF_KINDS and bc["members"] >= HL_BUFF_MEMBERS:
+                len(bc["buffs"]) >= HL_BUFF_KINDS and bc["members"] >= small_need(c, HL_BUFF_MEMBERS):
             out["buffed"] = bc
     if "buffed" in want and "buffed" not in out and _able(c, ROUND_BUFFS):
         others = len(set(c.party) - {c.me})
         if others >= HL_ROUND_PARTY:
             rr = buff_rounds(c)
-            if rr and rr["n"] >= HL_ROUNDS:
+            if rr and (rr["n"] >= HL_ROUNDS or rr["streak"] >= HL_ROUND_STREAK_MS):
                 out["buffed"] = dict(rr, farm=True, members=others)
     if fights and ("credit" in want or "lex" in out) and _able(c, _credit_skills()):
         sc = support_credit(c, None, fights)

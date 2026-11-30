@@ -14,12 +14,15 @@ Um widget que mostra o seu DPS e o ranking do grupo em tempo real, lendo a grava
 
 - **Widget:** DPS ao vivo, ranking do grupo, skills, alvos, drops e XP. Fixe até duas informações para ver em qualquer aba. Ele avisa quando o chefe muda (propriedade, tamanho, Dor Máxima, defesa, dano que vira cura), mostra o que te matou, resume a luta quando o chefe morre e a sessão quando a gravação para, com destaques de cada classe.
 - **Cartões e efeitos:** ligue ou desligue cada cartão do widget e acompanhe qualquer buff, debuff ou efeito de chão (Garra Sombria, Cometa, Pólen...) com o tempo que falta, com prévia ao vivo e sons seus (.wav ou .mp3).
-- **Análise completa:** resumo, jogadores, equipamento com os ícones dos itens, monstros animados, drops, XP, buffs, mortes, testes de build lado a lado e visuais.
+- **Análise completa:** resumo (com MVP e saque), jogadores, equipamento com os ícones dos itens, monstros animados, drops, XP, buffs, mortes, testes de build lado a lado com os gargalos de cada um e visuais.
 - **Linha do tempo:** cada luta contra chefe com DPS, HP do chefe, a força de cada golpe, Lex Aeterna, debuffs, mortes e skills.
 - **Dedo Duro:** o que faltou nas lutas contra chefe (buffs, debuffs, Garra Sombria, Oposição, Vulcão e Insígnia, mortes).
-- **XP:** estimativa por minuto e por hora, tempo até o próximo nível com as missões entregues, progresso das caças, comparação entre gravações e um simulador de bônus e de outros mapas. O modo automático se corrige com a XP exata, e o relatório de aprendizado mostra o que o programa aprendeu.
+- **XP:** estimativa por minuto e por hora, tempo até o próximo nível com as missões entregues, progresso das caças, comparação entre gravações e um simulador de bônus e de outros mapas. O modo automático se corrige com a XP exata, e o relatório de aprendizado mostra o que o programa aprendeu. Em grupo, conta a divisão igual com todos os membros no mapa, e você pode digitar o % da sua barra de XP para calibrar na hora.
 - **Copiar imagem:** o widget e a análise viram imagem pronta para colar no Discord, com a opção de esconder os nomes.
 - **Drops:** coloridos por tipo, com favoritos e itens ocultos. Marque um item para ouvir um som quando ele cair e ver onde caiu, com o /navi a um clique.
+- **Produtividade:** poções, elixires e pratos criados por minuto, falhas, lucro e a Bancada de Poções com receitas e preços, e um modo de produção no widget.
+- **Caça de MVPs:** o minimapa mostra onde o MVP pode estar e onde você já olhou, e a tumba guarda a hora da morte para contar a volta dele.
+- **Histórico:** as sessões de farm, caça e produção ficam guardadas. Selecione várias para ver a soma.
 
 ### Como usar
 
@@ -46,12 +49,15 @@ A widget that shows your DPS and the party ranking in real time by reading the g
 
 - **Widget:** live DPS, party ranking, skills, targets, drops and XP. Pin up to two pieces of info to see on any tab. It warns when the boss changes (property, size, Max Pain, defense, damage that heals it), shows what killed you, sums up the fight when the boss dies and the session when the recording stops, with highlights for each class.
 - **Cards and effects:** turn each widget card on or off and track any buff, debuff or ground effect (Dark Claw, Magic Poison, All Bloom...) with the time left, with a live preview and your own sounds (.wav or .mp3).
-- **Full analysis:** summary, players, equipment with item icons, animated monsters, drops, XP, buffs, deaths, build tests side by side and costumes.
+- **Full analysis:** summary (with MVP and loot), players, equipment with item icons, animated monsters, drops, XP, buffs, deaths, build tests side by side with each one's bottlenecks and costumes.
 - **Timeline:** each boss fight with DPS, boss HP, the strength of each hit, Lex Aeterna, debuffs, deaths and skills.
 - **Snitch:** what was missing in boss fights (buffs, debuffs, Dark Claw, Opposition, Volcano and Insignia, deaths).
-- **XP:** estimate per minute and per hour, time to the next level with turned-in quests, hunt progress, comparison between recordings and a simulator for other bonuses and maps. The automatic mode corrects itself with the exact XP, and the learning report shows what the program learned.
+- **XP:** estimate per minute and per hour, time to the next level with turned-in quests, hunt progress, comparison between recordings and a simulator for other bonuses and maps. The automatic mode corrects itself with the exact XP, and the learning report shows what the program learned. In a party it counts even share with every member on the map, and you can type the % of your XP bar to calibrate right away.
 - **Copy image:** the widget and the analysis become an image ready to paste on Discord, with the option to hide names.
 - **Drops:** colored by type, with favorites and hidden items. Mark an item to hear a sound when it drops and see where it fell, with the /navi one click away.
+- **Productivity:** potions, elixirs and dishes made per minute, failures, profit and the Potion Bench with recipes and prices, plus a production mode in the widget.
+- **MVP hunt:** the minimap shows where the MVP may be and where you already looked, and the tomb keeps the time of death to count down its return.
+- **History:** farm, hunt and production sessions are saved. Select several to see the total.
 
 **How to use:** download the `.zip`, extract it and open `ReplayMaster.exe`. Start recording a replay in the game. Right-click the widget for options.
 
@@ -65,12 +71,15 @@ Un widget que muestra tu DPS y el ranking del grupo en tiempo real, leyendo la g
 
 - **Widget:** DPS en vivo, ranking del grupo, habilidades, objetivos, drops y XP. Fija hasta dos datos para verlos en cualquier pestaña. Avisa cuando el jefe cambia (propiedad, tamaño, Dolor Máximo, defensa, daño que lo cura), muestra qué te mató, resume la pelea cuando el jefe muere y la sesión cuando se detiene la grabación, con destacados de cada clase.
 - **Tarjetas y efectos:** activa o desactiva cada tarjeta del widget y sigue cualquier buff, debuff o efecto de suelo (Garra Tenebrosa, Veneno mágico, Polen...) con el tiempo que falta, con vista previa en vivo y tus propios sonidos (.wav o .mp3).
-- **Análisis completo:** resumen, jugadores, equipo con los íconos de los objetos, monstruos animados, drops, XP, buffs, muertes, pruebas de build lado a lado y visuales.
+- **Análisis completo:** resumen (con MVP y botín), jugadores, equipo con los íconos de los objetos, monstruos animados, drops, XP, buffs, muertes, pruebas de build lado a lado con los cuellos de botella de cada una y visuales.
 - **Línea de tiempo:** cada pelea contra jefe con DPS, HP del jefe, la fuerza de cada golpe, Lex Aeterna, debuffs, muertes y habilidades.
 - **Soplón:** qué faltó en las peleas contra jefes (buffs, debuffs, Garra Tenebrosa, Oposición, Volcán e Insignia, muertes).
-- **XP:** estimación por minuto y por hora, tiempo hasta el próximo nivel con las misiones entregadas, progreso de las cazas, comparación entre grabaciones y un simulador de bonos y de otros mapas. El modo automático se corrige con la XP exacta, y el informe de aprendizaje muestra lo que el programa aprendió.
+- **XP:** estimación por minuto y por hora, tiempo hasta el próximo nivel con las misiones entregadas, progreso de las cazas, comparación entre grabaciones y un simulador de bonos y de otros mapas. El modo automático se corrige con la XP exacta, y el informe de aprendizaje muestra lo que el programa aprendió. En grupo cuenta la división igual con todos los miembros en el mapa, y puedes escribir el % de tu barra de XP para calibrar en el acto.
 - **Copiar imagen:** el widget y el análisis se convierten en una imagen lista para pegar en Discord, con la opción de ocultar los nombres.
 - **Drops:** con colores por tipo, favoritos y objetos ocultos. Marca un objeto para oír un sonido cuando caiga y ver dónde cayó, con el /navi a un clic.
+- **Productividad:** pociones, elixires y platos creados por minuto, fallas, ganancia y la Mesa de Pociones con recetas y precios, y un modo de producción en el widget.
+- **Caza de MVPs:** el minimapa muestra dónde puede estar el MVP y dónde ya miraste, y la tumba guarda la hora de la muerte para contar su vuelta.
+- **Historial:** las sesiones de farm, caza y producción quedan guardadas. Selecciona varias para ver la suma.
 
 **Cómo usar:** descarga el `.zip`, extráelo y abre `ReplayMaster.exe`. Empieza a grabar un replay en el juego. Clic derecho en el widget para las opciones.
 

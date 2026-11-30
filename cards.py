@@ -32,6 +32,9 @@ SYSTEM = [
      "Por 30 s o dano físico, mágico ou especial vira cura no chefe (o Atroce do Laboratório)", None),
     ("summary", "Resumo da luta contra chefe", "No fim da luta: tempo, sua parte do dano e o Dedo Duro", "fight_summary"),
     ("session", "Resumo da sessão", "Quando a gravação para: as informações que você escolher", "session_card"),
+    ("prod", "Sessão de produção",
+     "Ao criar com Preparar Poção, Culinária Avançada, Farmacologia Avançada ou Manipular Poção, e ao abrir um replay "
+     "com essas criações: perguntar se quer o modo produção do widget (configure na aba Produtividade)", "prod_ask"),
     ("follow", "Gravação nova com um replay aberto",
      "Com um replay aberto à mão, quando o jogo começa a gravar outro: seguir a gravação nova ou ficar no aberto",
      None),
@@ -50,6 +53,11 @@ MECH_KEY = {"maxpain_on": "maxpain", "maxpain_off": "maxpain", "defense": "defen
 GROUPS = ["Debuff no alvo", "Buff de grupo", "Buff de classe e outros", "Consumível", "Efeito de chão"]
 KIND_GROUP = {"Grupo/suporte": "Buff de grupo", "Consumível": "Consumível"}
 SUGGESTED = [730, 1142, 1183, 22, 1402]       # Garra Sombria, Cometa, Pólen, Lex Aeterna, Avanço Sísmico
+# como um efeito entra na lista quando a pessoa não escolheu: a Transformação Grand Pere da Carta Jitterbug dura 5 s
+# e vale ser vista na hora (cartão com o desenho do monstro e som ao começar: é quando soltar a skill forte)
+FIRST_CHOICE = {("status", meter.TRANSFORM_EFST): dict(show="card", sound="start")}
+# palavras a mais na busca (não aparecem): os jogadores chamam a Transformação Grand Pere de "piano"
+SEARCH_EXTRA = {meter.TRANSFORM_EFST: "piano carta jitterbug pere"}
 NO_TIMER = (9999,)            # "falta 9999 ms": o jogo não diz quanto falta
 OVERDUE_MS = 1500             # contador vencido há mais que isso sem o fim ter chegado (alvo fora da tela): some
 FLASH_S = 3.0                 # o "acabou" fica esse tempo
@@ -146,7 +154,7 @@ def catalog():
         row = merged.get((name, group))
         if row is None:
             merged[(name, group)] = dict(kind="status", id=efst, ids=[efst], name=name, group=group,
-                                         norm=itemping.norm(name))
+                                         norm=itemping.norm(name + " " + SEARCH_EXTRA.get(efst, "")))
         else:
             row["ids"].append(efst)
             if efst in SUGGESTED:
@@ -162,7 +170,7 @@ def catalog():
 
 def _named(efst):
     """O status tem nome de verdade (na base em português ou no jogo instalado), não só o código interno?"""
-    if efst in meter.MOB_DEBUFFS or meter._pt_has_name(efst):
+    if efst in meter.MOB_DEBUFFS or efst == meter.TRANSFORM_EFST or meter._pt_has_name(efst):
         return True
     name = clientdata.NAMES.game_name("status", efst)
     return bool(name) and "%" not in name and not name.isupper()
@@ -292,10 +300,11 @@ def track(cfg, kind, ident, on=True, where=None, show=None, sound=_KEEP, before=
     if not on:
         new = [t for t in cur if not same(t)]
     else:
+        first = {} if old else FIRST_CHOICE.get((kind, e["id"] if e else ident), {})
         item = dict(kind=kind, id=(e["id"] if e else ident),
                     where=where or old.get("where") or default_where(kind, ident),
-                    show=show if show in ("counter", "card") else old.get("show", "counter"),
-                    sound=(sound if sound in SOUNDS else None) if sound is not _KEEP else old.get("sound"),
+                    show=show if show in ("counter", "card") else old.get("show", first.get("show", "counter")),
+                    sound=(sound if sound in SOUNDS else None) if sound is not _KEEP else old.get("sound", first.get("sound")),
                     before=_int(before, 1, MAX_BEFORE_S, DEFAULT_BEFORE) if before is not None
                     else old.get("before", DEFAULT_BEFORE),
                     snd=snd if sndlib.valid(snd) else old.get("snd", sndlib.DEFAULT),
@@ -361,7 +370,12 @@ def live(c, trackers):
             if e is not None and e.kind == "mob":
                 log = c.sprite_log.get(aid)
                 mob = log[-1][1] if log else e.job
-            row = dict(key="status:%d" % t["id"], name=name_of(t), where=t["where"],
+            name = name_of(t)
+            if efst == meter.TRANSFORM_EFST:
+                # transformado: o nome é o do monstro ("Transformação Grand Pere") e o cartão desenha o monstro
+                val = c.status_val.get((aid, efst, start))
+                name, mob = meter.transform_name(val), val or mob
+            row = dict(key="status:%d" % t["id"], name=name, where=t["where"],
                        target=None if mine else c.name_of(aid), left=rem, total=(total or left) if rem is not None else None,
                        since=c.now - start, boss=boss, mob=mob)
             old = best.get(row["key"])

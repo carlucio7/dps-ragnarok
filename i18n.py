@@ -1214,6 +1214,8 @@ CATALOG = {
     "%d jogadores atingidos, maior: %s": ("%d players hit, biggest: %s", "%d jugadores alcanzados, mayor: %s"),
     "%s começou": ("%s started", "%s empezó"),
     "durou %s": ("lasted %s", "duró %s"),
+    "já estava no chão quando a gravação começou": ("was already on the ground when the recording started",
+                                                    "ya estaba en el suelo cuando empezó la grabación"),
     "sem média": ("no average", "sin promedio"),
     "média de 1 s": ("1 s average", "promedio de 1 s"),
     "média de 3 s": ("3 s average", "promedio de 3 s"),
@@ -3503,12 +3505,15 @@ CATALOG.update({
         "Went over %s Lex Aeterna per second in a boss fight (10 s peak)",
         "Superó %s Lex Aeterna por segundo en una pelea de jefe (pico de 10 s)"),
     "Podem ir": ("Good to go", "Ya pueden ir"),
-    "Numa luta de chefe, %d ou mais aliados com os seus buffs em %d%% da luta, em média; ou, numa caçada em grupo, "
-    "%d rodadas de buff ou mais (%d buffs diferentes em 30 s)": (
-        "In a boss fight, %d or more allies with your buffs for %d%% of the fight, on average; or, hunting in a "
-        "party, %d buff rounds or more (%d different buffs within 30 s)",
-        "En una pelea de jefe, %d o más aliados con tus buffs en el %d%% de la pelea, en promedio; o, cazando en "
-        "grupo, %d rondas de buffs o más (%d buffs distintos en 30 s)"),
+    "Numa luta de chefe, %d ou mais aliados (num grupo menor, todos, a partir de %d) com os seus buffs em %d%% da "
+    "luta, em média; ou, numa caçada em grupo, o grupo buffado por %d min seguidos (uma rodada de %d buffs diferentes "
+    "a cada %d min) ou %d rodadas de buff ao todo": (
+        "In a boss fight, %d or more allies (in a smaller party, all of them, from %d) with your buffs for %d%% of the "
+        "fight, on average; or, hunting in a party, the party kept buffed for %d min in a row (a round of %d "
+        "different buffs every %d min) or %d buff rounds in all",
+        "En una pelea de jefe, %d o más aliados (en un grupo menor, todos, desde %d) con tus buffs en el %d%% de la "
+        "pelea, en promedio; o, cazando en grupo, el grupo con buffs durante %d min seguidos (una ronda de %d buffs "
+        "distintos cada %d min) o %d rondas de buffs en total"),
     "Sem mim era Wipe": ("Without me it's a wipe", "Sin mí era wipe"),
     "Os seus efeitos no chefe (Lex, Pólen, Garra Sombria, Avanço Sísmico, áreas...) renderam boa parte do dano do "
     "grupo numa luta": (
@@ -3521,9 +3526,9 @@ CATALOG.update({
         "Took down %d or more monsters with the same skill within 1 s",
         "Derribó %d monstruos o más con la misma habilidad en 1 s"),
     "Quero um aumento": ("I want a raise", "Quiero un aumento"),
-    "Trouxe aliados de volta com Ressuscitar %d vezes ou mais": (
-        "Brought allies back with Resurrection %d times or more",
-        "Trajo aliados de vuelta con Resurrección %d veces o más"),
+    "Trouxe aliados de volta com Ressuscitar %d vezes ou mais (num grupo menor, uma por aliado, a partir de %d)": (
+        "Brought allies back with Resurrection %d times or more (in a smaller party, once per ally, from %d)",
+        "Trajo aliados de vuelta con Resurrección %d veces o más (en un grupo menor, una por aliado, desde %d)"),
     "Bem servido": ("Don't mind if I do", "Bien servido"),
     "Ficou com um MVP chegando depois (os outros já tinham dado %d%% do dano), ou deu %d KS ou mais: matou monstros "
     "que outro jogador começou": (
@@ -3617,4 +3622,1636 @@ CATALOG.update({
         "For 30 s physical, magic or special damage heals the boss (Atroce in the Laboratory)",
         "Por 30 s el daño físico, mágico o especial cura al jefe (el Atroce del Laboratorio)"),
     "%d s (o efeito todo)": ("%d s (the whole effect)", "%d s (todo el efecto)"),
+})
+
+# Sentido, Redenção, perfil dos jogadores e XP de MVP (2026-11-24)
+CATALOG.update({
+    'online': ('online', 'en línea'),
+    'offline': ('offline', 'desconectado'),
+    'masculino': ('male', 'masculino'),
+    'feminino': ('female', 'femenino'),
+    'líder do grupo': ('party leader', 'líder del grupo'),
+    'protegeu %d jogador(es) na gravação': ('protected %d player(s) in the recording', 'protegió a %d jugador(es) en la grabación'),
+    'Protegido pela %s': ('Protected by %s', 'Protegido por %s'),
+    'clã nº %d': ('guild #%d', 'clan n.º %d'),
+    'desenho %d': ('sprite %d', 'dibujo %d'),
+    'no mínimo o HP que o Sentido mostrou': ('at least the HP that Sense showed', 'como mínimo el HP que mostró Sentido'),
+    'no mínimo este nível: o Sentido mostrou %s de HP': ('at least this level: Sense showed %s HP', 'como mínimo este nivel: Sentido mostró %s de HP'),
+    'pelo Sentido: %s de HP com %s de dano visto': ('by Sense: %s HP with %s damage seen', 'por Sentido: %s de HP con %s de daño visto'),
+    'pelo Sentido: o jogo mostrou %s de HP com o chefe cheio': ('by Sense: the game showed %s HP with the boss at full', 'por Sentido: el juego mostró %s de HP con el jefe lleno'),
+    'Perfil': ('Profile', 'Perfil'),
+    'Nv.': ('Lv.', 'Nv.'),
+    'Valor': ('Value', 'Valor'),
+    '; mais tempo de fora: %s': ('; longest left out: %s', '; más tiempo fuera: %s'),
+    '; morreu sem proteção com vaga livre: %s': ('; died unprotected while a slot was free: %s', '; murió sin protección con un lugar libre: %s'),
+    '%s com vaga sobrando': ('%s with a free slot', '%s con lugar libre'),
+    '%s: mais membros que vagas': ('%s: more members than slots', '%s: más miembros que lugares'),
+    '%d membros podiam ser protegidos e cada Guardião Real protege até 5 (%d vagas): quem ficou de fora com as vagas cheias não é erro': ('%d members could be protected and each Royal Guard protects up to 5 (%d slots): being left out while the slots are full is not a mistake', '%d miembros podían ser protegidos y cada Guardia Real protege hasta 5 (%d lugares): quedar fuera con los lugares llenos no es un error'),
+    'nenhum vínculo da %s durante a luta (protege até 5 membros do grupo)': ('no %s link during the fight (it protects up to 5 party members)', 'ningún vínculo de %s durante la pelea (protege hasta 5 miembros del grupo)'),
+    'tempo vivo com a %s de algum Guardião Real (até 5 por Guardião)': ("time alive under some Royal Guard's %s (up to 5 per Guard)", 'tiempo vivo con %s de algún Guardia Real (hasta 5 por Guardia)'),
+    '%s de luta (%s) com vaga livre e membro vivo, sem proteção e ao alcance; em média %s vaga(s) vazia(s) nesse tempo': ('%s of the fight (%s) with a free slot and a living member unprotected and in range; on average %s empty slot(s) in that time', '%s de pelea (%s) con lugar libre y un miembro vivo, sin protección y al alcance; en promedio %s lugar(es) vacío(s) en ese tiempo'),
+    'XP de MVP': ('MVP XP', 'XP de MVP'),
+    '%d MVP(s)': ('%d MVP(s)', '%d MVP(s)'),
+    'acabou ou foi refeito': ('ended or was recast', 'terminó o se volvió a lanzar'),
+    'o Guardião Real morreu': ('the Royal Guard died', 'el Guardia Real murió'),
+    'troca de mapa': ('map change', 'cambio de mapa'),
+    'ficou longe demais (mais de %d células)': ('too far away (more than %d cells)', 'se alejó demasiado (más de %d celdas)'),
+    '%s de %s': ('%s of %s', '%s de %s'),
+    '%s: protegido por %s': ('%s: protected by %s', '%s: protegido por %s'),
+    '%s: saiu': ('%s: ended', '%s: terminó'),
+    'Nível de base': ('Base level', 'Nivel base'),
+    'Sexo': ('Sex', 'Sexo'),
+    'Clã': ('Guild', 'Clan'),
+    'Cargo no clã': ('Guild position', 'Cargo en el clan'),
+    'No grupo': ('In the party', 'En el grupo'),
+    'Mapa': ('Map', 'Mapa'),
+    'Chapéu de cima': ('Upper headgear', 'Sombrero superior'),
+    'Chapéu do meio': ('Middle headgear', 'Sombrero del medio'),
+    'Chapéu de baixo': ('Lower headgear', 'Sombrero inferior'),
+})
+
+CATALOG.update({
+    '1º': ('1st', '1.º'),
+    '2º': ('2nd', '2.º'),
+    '3º': ('3rd', '3.º'),
+    'qualquer um': ('anyone', 'cualquiera'),
+    'vez do %s': ("%s's turn", 'turno del %s'),
+    'vez de qualquer um': ("anyone's turn", 'turno de cualquiera'),
+    'vez do %s, se o grupo divide os itens': ("%s's turn, if the party shares items",
+                                              'turno del %s, si el grupo reparte los objetos'),
+    'pegou antes da vez': ('picked up before their turn', 'lo recogió antes de su turno'),
+    'ninguém à vista': ('no one in sight', 'nadie a la vista'),
+    'ficou no chão': ('left on the ground', 'quedó en el suelo'),
+    'morto': ('dead', 'muerto'),
+    'vivo': ('alive', 'vivo'),
+    'MVP e saque': ('MVP and loot', 'MVP y botín'),
+    'MVP e saque — %s': ('MVP and loot — %s', 'MVP y botín — %s'),
+    'Conta do MVP': ('MVP score', 'Cuenta del MVP'),
+    'Na hora': ('At the kill', 'En el momento'),
+    'Bônus do 1º': ('First-hit bonus', 'Bono del 1.º'),
+    'Conta do saque': ('Loot score', 'Cuenta del botín'),
+    'Saque': ('Loot', 'Botín'),
+    'Item do chefe': ('Boss item', 'Objeto del jefe'),
+    'Depois de': ('After', 'Después de'),
+    'De quem era a vez': ('Whose turn it was', 'De quién era el turno'),
+    'o chefe da luta escolhida não morreu no recorte': ('the boss of the chosen fight did not die in the range',
+                                                        'el jefe de la pelea elegida no murió en el recorte'),
+    'MVP: %s, com a maior conta de dano causado + dano recebido dos ataques normais do chefe (%s) entre quem estava '
+    'vivo quando ele morreu.': (
+        "MVP: %s, with the highest damage dealt + damage taken from the boss's normal attacks (%s) among those alive "
+        "when it died.",
+        'MVP: %s, con la mayor cuenta de daño causado + daño recibido de los ataques normales del jefe (%s) entre '
+        'quienes estaban vivos cuando murió.'),
+    '%s tinha a maior conta (%s), mas estava morto na hora: quem está morto não ganha MVP.': (
+        '%s had the highest score (%s) but was dead at the kill: the dead do not get MVP.',
+        '%s tenía la mayor cuenta (%s), pero estaba muerto en el momento: quien está muerto no gana el MVP.'),
+    'A conta que deu o MVP foi a do homúnculo ou do mascote de %s (eles têm conta própria).': (
+        "The score that won MVP was %s's homunculus or pet (they have their own score).",
+        'La cuenta que dio el MVP fue la del homúnculo o la mascota de %s (tienen cuenta propia).'),
+    'O anúncio de MVP não veio no replay.': ('The MVP announcement is not in the replay.',
+                                             'El anuncio de MVP no vino en el replay.'),
+    'O jogo confirmou: o anúncio de MVP foi para %s.': ('The game confirmed it: the MVP announcement went to %s.',
+                                                        'El juego lo confirmó: el anuncio de MVP fue para %s.'),
+    'O jogo anunciou %s como MVP: a conta daqui não bate (dano fora da tela, ou alguém que saiu do mapa ou estava '
+    'morto sem o replay mostrar).': (
+        'The game announced %s as MVP: the count here does not match (damage off screen, or someone who left the map '
+        'or was dead without the replay showing it).',
+        'El juego anunció a %s como MVP: la cuenta de aquí no coincide (daño fuera de la pantalla, o alguien que salió '
+        'del mapa o estaba muerto sin que el replay lo muestre).'),
+    'Prêmio de MVP direto na sua bolsa: %s.': ('MVP prize straight into your bag: %s.',
+                                               'Premio de MVP directo a tu bolsa: %s.'),
+    '%s não é MVP: não há prêmio de MVP, só a vez de pegar os itens.': (
+        '%s is not an MVP: there is no MVP prize, only the turns to pick up the items.',
+        '%s no es MVP: no hay premio de MVP, solo los turnos para recoger los objetos.'),
+    'Conta só o dano na forma que morreu: o jogo decide pelo registro do monstro que morreu, e cada fase é um monstro '
+    'novo.': (
+        'Only damage on the form that died counts: the game decides by the log of the monster that died, and each '
+        'phase is a new monster.',
+        'Solo cuenta el daño en la forma que murió: el juego decide por el registro del monstruo que murió, y cada fase '
+        'es un monstruo nuevo.'),
+    '%s foi o primeiro a bater ou a apanhar do chefe: ganhou 30%% do dano total (+%s) na conta do saque (não na do '
+    'MVP).': (
+        '%s was the first to hit or be hit by the boss: got 30%% of the total damage (+%s) in the loot score (not in '
+        'the MVP one).',
+        '%s fue el primero en golpear o recibir golpes del jefe: ganó el 30%% del daño total (+%s) en la cuenta del '
+        'botín (no en la del MVP).'),
+    'Quem começou foi %s, mas estava morto na hora: o bônus passou para o próximo da lista.': (
+        '%s started the fight but was dead at the kill: the bonus went to the next one in the list.',
+        'Quien empezó fue %s, pero estaba muerto en el momento: el bono pasó al siguiente de la lista.'),
+    'O grupo divide os itens: quem é do grupo de um dos três pega na vez dele.': (
+        "The party shares items: anyone in the party of one of the three picks up on that player's turn.",
+        'El grupo reparte los objetos: quien es del grupo de uno de los tres recoge en su turno.'),
+    'O replay não trouxe se o grupo divide os itens: quem pegou cedo só podia se dividisse (quem é do grupo de um dos '
+    'três pega na vez dele).': (
+        "The replay did not say whether the party shares items: whoever picked up early could only do so if it did "
+        "(anyone in the party of one of the three picks up on that player's turn).",
+        'El replay no trajo si el grupo reparte los objetos: quien recogió temprano solo podía si lo hacía (quien es '
+        'del grupo de uno de los tres recoge en su turno).'),
+    'Algum item foi pego antes da vez de quem pegou: o dano de alguém pode ter ficado fora da tela.': (
+        "An item was picked up before the picker's turn: someone's damage may have been off screen.",
+        'Algún objeto se recogió antes del turno de quien lo recogió: el daño de alguien puede haber quedado fuera de '
+        'la pantalla.'),
+})
+
+CATALOG.update({
+    'Gargalos': ('Bottlenecks', 'Cuellos de botella'),
+    'o que mais segura': ('what holds back the most', 'lo que más frena'),
+    'A: %s': ('A: %s', 'A: %s'),
+    'B: %s': ('B: %s', 'B: %s'),
+    'Esperando recarga': ('Waiting for cooldown', 'Esperando la recarga'),
+    'Animação (ASPD)': ('Animation (ASPD)', 'Animación (ASPD)'),
+    'Intervalo fixo (animação ou macro)': ('Fixed gap (animation or macro)', 'Intervalo fijo (animación o macro)'),
+    'Acima do seu melhor (você ou a macro)': ('Above your best (you or the macro)',
+                                              'Por encima de tu mejor (tú o la macro)'),
+    'Lag (rede)': ('Lag (network)', 'Lag (red)'),
+    'Processamento (FPS e travadas)': ('Processing (FPS and freezes)', 'Procesamiento (FPS y congelamientos)'),
+    'Ações por segundo (o servidor aceita até 7)': ('Actions per second (the server accepts up to 7)',
+                                                    'Acciones por segundo (el servidor acepta hasta 7)'),
+    '%s · acima do seu melhor': ('%s · above your best', '%s · por encima de tu mejor'),
+    'FPS (média)': ('FPS (average)', 'FPS (promedio)'),
+    'FPS no pior segundo': ('FPS in the worst second', 'FPS en el peor segundo'),
+    'Travadas do jogo (0,3 s ou mais)': ('Game freezes (0.3 s or more)', 'Congelamientos del juego (0,3 s o más)'),
+    'Maior travada': ('Longest freeze', 'Mayor congelamiento'),
+})
+
+CATALOG.update({
+    'Limpar todos': ('Clear all', 'Borrar todas'),
+    'Limpar todos os testes': ('Clear all tests', 'Borrar todas las pruebas'),
+    'Apagar os %d testes salvos? Não dá para desfazer.': ('Delete the %d saved tests? This cannot be undone.',
+                                                          '¿Borrar las %d pruebas guardadas? No se puede deshacer.'),
+})
+
+CATALOG.update({
+    'Animação de ataque (ASPD)': ('Attack animation (ASPD)', 'Animación de ataque (ASPD)'),
+    'Animação da skill (não depende da ASPD)': ('Skill animation (ASPD does not change it)',
+                                                'Animación de la habilidad (no depende del ASPD)'),
+    'Transformado (Jitterbug e outras)': ('Transformed (Jitterbug and others)', 'Transformado (Jitterbug y otras)'),
+    'pós-conjuração': ('after-cast delay', 'retraso posterior'),
+    'recarga': ('cooldown', 'recarga'),
+    'ASPD': ('ASPD', 'ASPD'),
+    'animação': ('animation', 'animación'),
+    'transformado': ('transformed', 'transformado'),
+    'lag': ('lag', 'lag'),
+    'processamento': ('processing', 'procesamiento'),
+    'você': ('you', 'tú'),
+    '%s (repetida)': ('%s (repeated)', '%s (repetida)'),
+    'Tentativas fora de ordem (o jogo recusou)': ('Out-of-order attempts (refused by the game)',
+                                                  'Intentos fuera de orden (el juego los rechazó)'),
+    'Tempo perdido com combo fora de ordem': ('Time lost to out-of-order combos',
+                                              'Tiempo perdido por combos fuera de orden'),
+    'Tempo transformado (Jitterbug e outras)': ('Time transformed (Jitterbug and others)',
+                                                'Tiempo transformado (Jitterbug y otras)'),
+    '%s (fora: %s)': ('%s (outside: %s)', '%s (fuera: %s)'),
+    'Ações por segundo transformado': ('Actions per second while transformed',
+                                       'Acciones por segundo transformado'),
+    'Dano por segundo transformado': ('Damage per second while transformed', 'Daño por segundo transformado'),
+    'Combo: %s': ('Combo: %s', 'Combo: %s'),
+    'Voltas': ('Rounds', 'Vueltas'),
+    'Tempo por volta': ('Time per round', 'Tiempo por vuelta'),
+    'Melhor volta': ('Best round', 'Mejor vuelta'),
+    'Dano por segundo nas voltas': ('Damage per second in the rounds', 'Daño por segundo en las vueltas'),
+    'Espera para a macro (o mais rápido que o jogo aceitou + 0,03 s)': (
+        'Macro wait (the fastest the game accepted + 0.03 s)',
+        'Espera para la macro (lo más rápido que el juego aceptó + 0,03 s)'),
+})
+
+CATALOG.update({
+    'Fora de ordem (o jogo recusou)': ('Out of order (refused by the game)', 'Fuera de orden (el juego lo rechazó)'),
+    'Tempo perdido fora de ordem': ('Time lost out of order', 'Tiempo perdido fuera de orden'),
+    'Tempo transformado': ('Time transformed', 'Tiempo transformado'),
+    'conjuração': ('casting', 'lanzamiento'),
+})
+
+# aba Testes: voltas completas, recusas depois de golpe perdido, esperas pela ASPD mais baixa, ping, ASPD (teste8)
+CATALOG.update({
+    'Animação da skill': ('Skill animation', 'Animación de la habilidad'),
+    'Voltas completas': ('Complete rounds', 'Vueltas completas'),
+    '%d de %d (%s)': ('%d of %d (%s)', '%d de %d (%s)'),
+    'Passos perdidos': ('Lost steps', 'Pasos perdidos'),
+    'Dano perdido': ('Damage lost', 'Daño perdido'),
+    'Mínimo do jogo por volta': ('Game minimum per round', 'Mínimo del juego por vuelta'),
+    'Folga sobre o mínimo': ('Margin over the minimum', 'Margen sobre el mínimo'),
+    'Espera para a macro (o mínimo do jogo com a ASPD mais baixa do teste + 0,03 s)': (
+        "Macro wait (the game's minimum at the test's lowest ASPD + 0.03 s)",
+        'Espera para la macro (el mínimo del juego con la ASPD más baja de la prueba + 0,03 s)'),
+    'Volta com essas esperas': ('Round with these waits', 'Vuelta con estas esperas'),
+    'ASPD usada (a mais baixa do teste)': ("ASPD used (the test's lowest)", 'ASPD usada (la más baja de la prueba)'),
+    'Ping estimado': ('Estimated ping', 'Ping estimado'),
+    'Recusadas depois de um golpe perdido': ('Refused after a lost command', 'Rechazadas tras un golpe perdido'),
+    'A ASPD dos dois testes é diferente (A %s, B %s): tempos, esperas e dano não são comparáveis.': (
+        'The two tests have different ASPD (A %s, B %s): times, waits and damage are not comparable.',
+        'La ASPD de las dos pruebas es distinta (A %s, B %s): tiempos, esperas y daño no son comparables.'),
+    'A ASPD mudou durante o teste %s (%s): compare com cuidado; as esperas para a macro usam a mais baixa.': (
+        'ASPD changed during test %s (%s): compare with care; the macro waits use the lowest.',
+        'La ASPD cambió durante la prueba %s (%s): compara con cuidado; las esperas para la macro usan la más baja.'),
+    'Teste %s: golpes perdidos com as voltas no mínimo do jogo. A macro está mais rápida que o jogo e os comandos se '
+    'acumulam; use as esperas para a macro abaixo.': (
+        'Test %s: hits lost with the rounds at the game minimum. The macro runs faster than the game and the commands '
+        'pile up; use the macro waits below.',
+        'Prueba %s: golpes perdidos con las vueltas en el mínimo del juego. La macro va más rápido que el juego y los '
+        'comandos se acumulan; usa las esperas para la macro de abajo.'),
+    'Teste %s: houve passos perdidos. Uma skill apertada antes do fim da espera fica na fila do cliente e pode se '
+    'perder quando a macro repete; use as esperas para a macro abaixo.': (
+        'Test %s: some steps were lost. A skill pressed before the wait ends waits in the client queue and can be lost '
+        'when the macro repeats; use the macro waits below.',
+        'Prueba %s: hubo pasos perdidos. Una habilidad pulsada antes del fin de la espera queda en la cola del cliente '
+        'y puede perderse cuando la macro repite; usa las esperas para la macro de abajo.'),
+    'Não atacou/não usou habilidade': ('Did not attack/did not use a skill', 'No atacó/no usó habilidad'),
+    'Para onde foi o tempo entre uma skill e a próxima (a soma dá 100%).': (
+        'Where the time between one skill and the next went (it adds up to 100%).',
+        'A dónde fue el tiempo entre una habilidad y la siguiente (suma 100%).'),
+    'Não atacou/não usou habilidade: o jogo já deixava agir, mas você ou a macro ainda não tinha apertado a '
+    'próxima.': (
+        'Did not attack/did not use a skill: the game already allowed the next action, but you or the macro had not '
+        'pressed it yet.',
+        'No atacó/no usó habilidad: el juego ya permitía actuar, pero tú o la macro aún no habían pulsado la '
+        'siguiente.'),
+    'Como estava o teste': ('Test conditions', 'Cómo estaba la prueba'),
+    '%s (sem dano)': ('%s (no damage)', '%s (sin daño)'),
+    'animação fixa': ('fixed animation', 'animación fija'),
+    'Apertou cedo e o jogo recusou': ('Pressed too early, refused by the game', 'Pulsó antes y el juego lo rechazó'),
+    'apertou cedo': ('pressed too early', 'pulsó antes'),
+    '%d em %s': ('%d in %s', '%d en %s'),
+    'animação que encurta com a ASPD': ('animation that shortens with ASPD', 'animación que se acorta con la ASPD'),
+    'pós %s': ('after-cast %s', 'post-conj. %s'),
+    'ASPD %s': ('ASPD %s', 'ASPD %s'),
+    'Em cada passo, ao lado do tempo, quanto a pós-conjuração e a ASPD pediam. Quando a animação da skill pede mais '
+    'que elas, reduzir a pós-conjuração ou subir a ASPD não acelera o passo.': (
+        'Next to each step\'s time: how long the after-cast delay and the ASPD asked for. When the skill animation '
+        'asks for more, cutting the after-cast delay or raising the ASPD does not speed up the step.',
+        'En cada paso, junto al tiempo, cuánto pedían la post-conjuración y la ASPD. Cuando la animación de la '
+        'habilidad pide más, reducir la post-conjuración o subir la ASPD no acelera el paso.'),
+    'Animação fixa: o passo não mudou com a ASPD diferente dos dois testes. Animação que encurta com a ASPD: ficou '
+    'mais rápida com mais ASPD.': (
+        'Fixed animation: the step did not change with the different ASPD of the two tests. Animation that shortens '
+        'with ASPD: it got faster with more ASPD.',
+        'Animación fija: el paso no cambió con la ASPD distinta de las dos pruebas. Animación que se acorta con la '
+        'ASPD: fue más rápida con más ASPD.'),
+    'Apertou antes da hora (o jogo recusou)': ('Pressed too early (refused by the game)',
+                                               'Pulsó antes de tiempo (el juego lo rechazó)'),
+    'A ASPD dos dois testes é diferente (A %s, B %s). Se não era isso que você queria testar, tempos, esperas e '
+    'dano não são comparáveis.': (
+        'The two tests have different ASPD (A %s, B %s). If that is not what you meant to test, times, waits and '
+        'damage are not comparable.',
+        'La ASPD de las dos pruebas es distinta (A %s, B %s). Si no era eso lo que querías probar, tiempos, esperas y '
+        'daño no son comparables.'),
+    'sem dano': ('no damage', 'sin daño'),
+    'Ping': ('Ping', 'Ping'),
+    'FPS': ('FPS', 'FPS'),
+    'estimado': ('estimated', 'estimado'),
+    'pior: %d': ('worst: %d', 'peor: %d'),
+})
+
+# a Transformação Grand Pere da Carta Jitterbug (o "piano") e as outras transformações de carta: nome, efeito, Linha
+# do tempo e Buffs
+CATALOG.update({
+    'Transformação Grand Pere e outras': ('Grand Pere Transformation and others', 'Transformación Gran Pere y otras'),
+    'Grand Pere': ('Grand Pere', 'Gran Pere'),       # o nome do monstro no jogo em cada idioma
+    'Transformação %s': ('%s Transformation', 'Transformación %s'),
+    'transformado em %s': ('transformed into %s', 'transformado en %s'),
+    '+200% de dano físico e mágico contra Neutro e cura de 2.000 HP ao começar; dura 5 s (a carta diz 6). Vem da '
+    'Carta Jitterbug com as Cartas Pere Cantante e Pere Dançante': (
+        '+200% physical and magic damage against Neutral and a 2,000 HP heal when it starts; lasts 5 s (the card '
+        'says 6). It comes from the Jitterbug Card with the Singing Pere and Playing Pere Cards',
+        '+200% de daño físico y mágico contra Neutro y cura 2.000 de HP al empezar; dura 5 s (la carta dice 6). Viene '
+        'de la Carta Jitterbug con las Cartas Pere Cantante y Pere Bailarín'),
+    'Transformação de uma carta ou item ao atacar: o efeito é o do item': (
+        "Transformation from a card or item when attacking: the effect is the item's",
+        'Transformación de una carta u objeto al atacar: el efecto es el del objeto'),
+    'Transformação de uma carta ou item ao atacar (a Transformação Grand Pere, da Carta Jitterbug: +200% de dano '
+    'contra Neutro por 5 s)': (
+        'Transformation from a card or item when attacking (the Grand Pere Transformation, from the Jitterbug Card: '
+        '+200% damage against Neutral for 5 s)',
+        'Transformación de una carta u objeto al atacar (la Transformación Gran Pere, de la Carta Jitterbug: +200% '
+        'de daño contra Neutro por 5 s)'),
+    'ativou 1 vez': ('triggered once', 'se activó 1 vez'),
+    'ativou %d vezes': ('triggered %d times', 'se activó %d veces'),
+    'Golpe dado transformado': ('Hit while transformed', 'Golpe dado transformado'),
+    'Nos jogadores': ('On players', 'En los jugadores'),
+})
+
+# teste14: nomes curtos na Linha do tempo, quem a Redenção protegia e o saque separado do MVP (2026-11-25)
+CATALOG.update({
+    'Transformação': ('Transformation', 'Transformación'),
+    'Transformação começou': ('Transformation started', 'Transformación empezó'),
+    'Transformação acabou': ('Transformation ended', 'Transformación terminó'),
+    'Protegidos: %s': ('Protected: %s', 'Protegidos: %s'),
+    'logo': ('right away', 'de inmediato'),
+    'a partir de %d s': ('from %d s', 'desde %d s'),
+    'pelo grupo': ('through the party', 'por el grupo'),
+    'prêmio na bolsa: %s': ('prize in the bag: %s', 'premio en la bolsa: %s'),
+    'morto: sem vez': ('dead: no turn', 'muerto: sin turno'),
+    'Ficou com': ('Got', 'Se quedó con'),
+    'Vez de pegar': ('Turn to pick up', 'Turno para recoger'),
+    'O MVP não tira nada do saque: os itens do chefe seguem a conta do saque, abaixo.': (
+        "The MVP takes nothing from the loot: the boss's items follow the loot score, below.",
+        'El MVP no quita nada del botín: los objetos del jefe siguen la cuenta del botín, abajo.'),
+    'Vez de pegar os itens do chefe: %s; depois de 7 s, qualquer um.': (
+        "Turn to pick up the boss's items: %s; after 7 s, anyone.",
+        'Turno para recoger los objetos del jefe: %s; después de 7 s, cualquiera.'),
+    'ninguém pegou: %s': ('no one picked up: %s', 'nadie recogió: %s'),
+    'Quem ficou com o quê: %s.': ('Who got what: %s.', 'Quién se quedó con qué: %s.'),
+    'Nenhum item do chefe caiu no chão à vista nesta gravação.': (
+        'No boss item dropped on the ground in sight in this recording.',
+        'Ningún objeto del jefe cayó al suelo a la vista en esta grabación.'),
+})
+
+# Dedo Duro: filtro por fase e Lex Aeterna no Betelgeuse (2026-11-25)
+CATALOG.update({
+    'Só o que faltou (abaixo de 50% nesta fase)': ('Only what was missing (below 50% in this phase)',
+                                                   'Solo lo que faltó (por debajo del 50% en esta fase)'),
+    'Só %s (e o que vale para a luta inteira).': ('Only %s (and what applies to the whole fight).',
+                                                  'Solo %s (y lo que vale para la pelea completa).'),
+    'o ideal é usar sem parar; nenhuma na luta toda é erro': (
+        'ideally used nonstop; none in the whole fight is a mistake',
+        'lo ideal es usarla sin parar; ninguna en toda la pelea es un error'),
+    'a gravação começou com a luta andando: uma Lex de antes não aparece': (
+        'the recording started with the fight under way: a Lex from before does not show',
+        'la grabación empezó con la pelea en curso: una Lex de antes no aparece'),
+    'usadas: %d · golpes dobrados: %d': ('used: %d · hits doubled: %d', 'usadas: %d · golpes duplicados: %d'),
+    'ninguém pôs %s no chefe nesta luta; pelo menos uma tem que ser usada (o ideal é usar sem parar)': (
+        'no one put %s on the boss in this fight; at least one has to be used (ideally nonstop)',
+        'nadie puso %s en el jefe en esta pelea; hay que usar al menos una (lo ideal es sin parar)'),
+})
+
+# Linha do tempo: o Ganbantein e a fúria sempre com nome; a Quebra Aleatória e a Remover Equipamento Sombrio na
+# faixa do chefe só quando pegaram (2026-11-25)
+CATALOG.update({
+    'quebrou: %s': ('broke: %s', 'rompió: %s'),
+    'nada quebrou (com Revestir)': ('nothing broke (chemical protection on)', 'nada se rompió (con protección química)'),
+    'nada quebrou': ('nothing broke', 'nada se rompió'),
+    'tirou equipamento sombrio por %s': ('removed shadow gear for %s', 'quitó equipo sombrío por %s'),
+    'nada tirou (com Proteção Shadow)': ('nothing removed (shadow protection on)',
+                                         'no quitó nada (con protección sombría)'),
+    'nada tirou': ('nothing removed', 'no quitó nada'),
+    'Fúria': ('Fury', 'Furia'),
+    'saiu de cima da área selada e liberou todo o poder por um breve período': (
+        'left the sealed area and unleashed all its power for a short time',
+        'salió del área sellada y liberó todo su poder por un breve período'),
+})
+
+# Linha do tempo: janela da troca de fase do Betelgeuse e mortes em faixa (2026-11-25)
+CATALOG.update({
+    'Janela de dano': ('Damage window', 'Ventana de daño'),
+    'de %s a %s (entre duas conferências do servidor, a cada 2 s)': (
+        'from %s to %s (between two server checks, every 2 s)',
+        'de %s a %s (entre dos verificaciones del servidor, cada 2 s)'),
+    'vida %s': ('HP %s', 'vida %s'),
+    'limite %d%%': ('limit %d%%', 'límite %d%%'),
+    'limite passado às %s, %s antes da conferência': ('limit passed at %s, %s before the check',
+                                                       'límite superado a las %s, %s antes de la verificación'),
+    'nasceu às %s, %s antes da conferência': ('born at %s, %s before the check',
+                                               'nació a las %s, %s antes de la verificación'),
+    'o limite de %d%% foi passado nesse intervalo': ('the %d%% limit was passed in this interval',
+                                                     'el límite del %d%% se superó en este intervalo'),
+    'chefe morto às %s': ('boss killed at %s', 'jefe muerto a las %s'),
+    'Mortos: %s': ('Dead: %s', 'Muertos: %s'),
+})
+
+CATALOG.update({
+    # aba Testes, teste25: a ida e volta da tecla e os 4 grupos dos gargalos
+    'Ida e volta ao servidor (ping)': ('Round trip to the server (ping)', 'Ida y vuelta al servidor (ping)'),
+    'ida e volta': ('round trip', 'ida y vuelta'),
+    'Gargalos do personagem': ('Character bottlenecks', 'Límites del personaje'),
+    'Gargalos do computador, rede ou jogo': ('Computer, network or game', 'Computadora, red o juego'),
+    'Recargas e animações (já com a ASPD)': ('Cooldowns and animations (with ASPD)',
+                                             'Recargas y animaciones (con la ASPD)'),
+    'Demora do jogador': ('Player delay', 'Demora del jugador'),
+    'Total dos 4 grupos': ('Total of the 4 groups', 'Total de los 4 grupos'),
+    'Total da sessão': ('Session total', 'Total de la sesión'),
+    '%s perdidos · %s de %s': ('%s lost · %s of %s', '%s perdidos · %s de %s'),
+    'Quanto tempo você perdeu com cada coisa entre uma skill e a próxima, e quanto isso é da sessão. Os 4 grupos somam '
+    'a sessão inteira (100%), e cada grupo é a soma das linhas logo abaixo dele.': (
+        'How much time you lost to each thing between one skill and the next, and how much of the session that is. The '
+        '4 groups add up to the whole session (100%), and each group is the sum of the lines right below it.',
+        'Cuánto tiempo perdiste con cada cosa entre una habilidad y la siguiente, y cuánto es eso de la sesión. Los 4 '
+        'grupos suman la sesión entera (100%), y cada grupo es la suma de las líneas justo debajo de él.'),
+    'Quanto tempo da luta cada coisa segurou, de uma skill até a próxima. Os 4 grupos somam o tempo todo, e cada grupo '
+    'é a soma das linhas logo abaixo dele.': (
+        'How much of the fight each thing held back, from one skill to the next. The 4 groups add up to the whole time, '
+        'and each group is the sum of the lines right below it.',
+        'Cuánto tiempo de la pelea retuvo cada cosa, de una habilidad a la siguiente. Los 4 grupos suman todo el '
+        'tiempo, y cada grupo es la suma de las líneas justo debajo de él.'),
+    'No teste %s os pacotes chegaram amontoados (%d esperas mais curtas que a recarga da skill, o que não existe no '
+    'servidor): ping alto ou rede instável. O tempo de cada espera fica distorcido e a divisão abaixo não é '
+    'confiável; o total de ações por segundo vale.': (
+        'In test %s the packets arrived bunched up (%d waits shorter than the skill cooldown, which cannot happen on '
+        'the server): high ping or an unstable network. Each wait\'s time is distorted and the split below is not '
+        'reliable; the total actions per second still holds.',
+        'En la prueba %s los paquetes llegaron amontonados (%d esperas más cortas que la recarga de la habilidad, lo '
+        'que no existe en el servidor): ping alto o red inestable. El tiempo de cada espera queda distorsionado y la '
+        'división de abajo no es confiable; el total de acciones por segundo vale.'),
+    'Para onde foi o tempo entre uma skill e a próxima, com os segundos na luta toda. Os 4 grupos somam 100%, e cada '
+    'grupo é a soma das linhas logo abaixo dele.': (
+        'Where the time between one skill and the next went, with the seconds over the whole fight. The 4 groups add '
+        'up to 100%, and each group is the sum of the lines right below it.',
+        'A dónde fue el tiempo entre una habilidad y la siguiente, con los segundos de toda la pelea. Los 4 grupos '
+        'suman 100%, y cada grupo es la suma de las líneas justo debajo de él.'),
+})
+
+# aba Produtividade e modo produção (teste31)
+CATALOG.update({
+    '%s: %s por minuto em produção · %d min': ('%s: %s per minute of production · %d min',
+                                               '%s: %s por minuto en producción · %d min'),
+    '1 criação': ('1 craft', '1 creación'),
+    '%s criações': ('%s crafts', '%s creaciones'),
+    'A aba conta o que você cria com Preparar Poção, Culinária Avançada, Farmacologia Avançada e Manipular Poção: '
+    'cada item por minuto, de onde veio o material, quanto custou e onde foi o tempo. Ao vivo, a primeira criação '
+    'pergunta no widget se você quer começar a sessão de produção. Antes de produzir, confira a Bancada de Poções ao '
+    'lado.': (
+        'This tab counts what you craft with the four crafting skills (potions, elixirs and cooking): each item per '
+        'minute, where the materials came from, what they cost and where the time went. Live, the first craft asks in '
+        'the widget whether you want to start the production session. Before crafting, check the Potion Bench next to '
+        'it.',
+        'La pestaña cuenta lo que creas con las cuatro habilidades de creación (pociones, elixires y cocina): cada '
+        'ítem por minuto, de dónde vino el material, cuánto costó y a dónde fue el tiempo. En vivo, la primera '
+        'creación pregunta en el widget si quieres empezar la sesión de producción. Antes de producir, revisa la Mesa '
+        'de Pociones al lado.'),
+    'Produtividade ao longo da sessão': ('Productivity over the session', 'Productividad a lo largo de la sesión'),
+    'Rendimento por criação': ('Yield per craft', 'Rendimiento por creación'),
+    'Custo e lucro': ('Cost and profit', 'Costo y ganancia'),
+    'Material': ('Materials', 'Material'),
+    'Os números marcados "do replay" vêm da gravação (níveis das skills, nível de base e atributos com os buffs da '
+    'última criação; o desconto, da lista de compra do NPC). Troque o que estiver errado: fica guardado para este '
+    'personagem.': (
+        'The numbers marked "from replay" come from the recording (skill levels, base level and stats with the buffs '
+        'of the last craft; the discount, from the NPC\'s buy list). Change anything that is wrong: it is saved for '
+        'this character.',
+        'Los números marcados "de la repetición" vienen de la grabación (niveles de las habilidades, nivel base y '
+        'atributos con los buffs de la última creación; el descuento, de la lista de compra del NPC). Cambia lo que '
+        'esté mal: queda guardado para este personaje.'),
+    'Ao vivo, a primeira criação com Preparar Poção, Culinária Avançada, Farmacologia Avançada ou Manipular Poção abre '
+    'no widget o cartão "Deseja iniciar sessão de produção?". Em produção, o widget mostra só o que importa para a '
+    'criação, nas linhas que você escolher aqui, na ordem daqui. O ✕ do cartão recusa só aquela gravação.': (
+        'Live, the first craft with one of the four crafting skills opens the card "Start a production session?" in '
+        'the widget. In production, the widget shows only what matters for crafting, in the lines you pick here, in '
+        'this order. The card\'s ✕ declines only that recording.',
+        'En vivo, la primera creación con una de las cuatro habilidades de creación abre en el widget la tarjeta '
+        '"¿Iniciar sesión de producción?". En producción, el widget muestra solo lo que importa para la creación, en '
+        'las líneas que elijas aquí, en este orden. La ✕ de la tarjeta rechaza solo esa grabación.'),
+    'Produtividade': ('Productivity', 'Productividad'),
+    'Sessão': ('Session', 'Sesión'),
+    'Nenhuma criação neste replay.': ('No crafting in this replay.', 'Ninguna creación en esta repetición.'),
+    'Sem replay aberto.': ('No replay open.', 'Sin repetición abierta.'),
+    'Sessão de produção': ('Production session', 'Sesión de producción'),
+    'por minuto': ('per minute', 'por minuto'),
+    'Onde foi o tempo (da primeira criação à última)': ('Where the time went (from the first craft to the last)',
+                                                        'A dónde fue el tiempo (de la primera creación a la última)'),
+    '%d por criação em %s de %s (%s)': ('%d per craft in %s of %s (%s)', '%d por creación en %s de %s (%s)'),
+    'Material não existe: %s': ('No materials: %s', 'Sin material: %s'),
+    'Fracassos: %s': ('Failures: %s', 'Fracasos: %s'),
+    'Minuto %d · %s–%s': ('Minute %d · %s–%s', 'Minuto %d · %s–%s'),
+    'Bancada de Poções': ('Potion Bench', 'Mesa de Pociones'),
+    'Confira o nível de classe: ele vem de um campo do replay que ainda não foi conferido com o jogo.': (
+        'Check the job level: it comes from a replay field that has not been checked against the game yet.',
+        'Revisa el nivel de clase: viene de un campo de la repetición que aún no se comprobó con el juego.'),
+    'custo %s z por criação · %s z por unidade': ('cost %s z per craft · %s z per unit',
+                                                 'costo %s z por creación · %s z por unidad'),
+    'Materiais': ('Materials', 'Materiales'),
+    'Produtos (preço de venda)': ('Products (selling price)', 'Productos (precio de venta)'),
+    'minuto da gravação (início às %s)': ('minute of the recording (started at %s)',
+                                          'minuto de la grabación (inicio a las %s)'),
+    '%s · média %s': ('%s · average %s', '%s · promedio %s'),
+    'fórmula: %s em média · chance de %d: %s': ('formula: %s on average · chance of %d: %s',
+                                                'fórmula: %s en promedio · probabilidad de %d: %s'),
+    'sem fórmula conhecida para este item': ('no known formula for this item', 'sin fórmula conocida para este ítem'),
+    'mensagens "Sucesso": %s': ('"Success" messages: %s', 'mensajes "Éxito": %s'),
+    'Fora da conta: %s %s tirados do %s aos %s (não foram criados aqui)': (
+        'Not counted: %s %s taken from the %s at %s (not crafted here)',
+        'Fuera de la cuenta: %s %s sacados del %s a los %s (no se crearon aquí)'),
+    'Gasto na loja (preços da lista do NPC no replay): %s z': ('Spent at the shop (NPC list prices in the replay): %s z',
+                                                              'Gastado en la tienda (precios de la lista del NPC en la '
+                                                              'repetición): %s z'),
+    'Lucro estimado da sessão: %s z': ('Estimated session profit: %s z', 'Ganancia estimada de la sesión: %s z'),
+    'E se eu usar:': ('What if I use:', 'Y si uso:'),
+    'sem replay aberto: os números ficam guardados como padrão': ('no replay open: the numbers are saved as the default',
+                                                                  'sin repetición abierta: los números quedan '
+                                                                  'guardados como predeterminados'),
+    'Farmacologia Avançada: A = %d + 30~150%s · B = taxa + %d · máximo %d      Manipular Poção: A = %d + 50~200 · B = '
+    'taxa + %d · máximo %d': (
+        'Farmacologia Avançada: A = %d + 30~150%s · B = rate + %d · max %d      Manipular Poção: A = %d + 50~200 · B '
+        '= rate + %d · max %d',
+        'Farmacologia Avançada: A = %d + 30~150%s · B = tasa + %d · máximo %d      Manipular Poção: A = %d + 50~200 '
+        '· B = tasa + %d · máximo %d'),
+    'esperado %s por criação': ('%s expected per craft', 'esperado %s por creación'),
+    ' · %d sem preço': (' · %d without price', ' · %d sin precio'),
+    '%s: %s de sucesso': ('%s: %s success', '%s: %s de éxito'),
+    'Conta do rAthena: 3% por nível da skill, 0,5% por nível de Pesquisa de Poções, 0,2% por nível de classe, 0,1% '
+    'por DES e por SOR, 0,05% por INT, e o bônus de cada poção.': (
+        'rAthena formula: 3% per skill level, 0.5% per level of Potion Research, 0.2% per job level, 0.1% per DEX and '
+        'per LUK, 0.05% per INT, plus each potion\'s bonus.',
+        'Cuenta de rAthena: 3% por nivel de la habilidad, 0,5% por nivel de Investigación de Pociones, 0,2% por nivel '
+        'de clase, 0,1% por DES y por SUE, 0,05% por INT, y el bono de cada poción.'),
+    'A fórmula da browiki tem lacunas e a dificuldade de cada prato não é conhecida: a aba Sessão mostra quanto saiu '
+    'por criação nas suas gravações.': (
+        'The wiki formula has gaps and each dish\'s difficulty is unknown: the Session tab shows how many came out per '
+        'craft in your recordings.',
+        'La fórmula de la wiki tiene vacíos y la dificultad de cada plato no se conoce: la pestaña Sesión muestra '
+        'cuántos salieron por creación en tus grabaciones.'),
+    'Preços (zeny por unidade)': ('Prices (zeny per unit)', 'Precios (zeny por unidad)'),
+    'Vazio usa o preço do replay (a lista do NPC, já com o desconto) ou o de NPC da Bancada. Os produtos precisam do '
+    'seu preço de venda para o lucro.': (
+        'Empty uses the replay price (the NPC list, discount included) or the Bench\'s NPC price. Products need your '
+        'selling price for the profit.',
+        'Vacío usa el precio de la repetición (la lista del NPC, ya con el descuento) o el de NPC de la Mesa. Los '
+        'productos necesitan tu precio de venta para la ganancia.'),
+    'Modo produção do widget': ('Widget production mode', 'Modo producción del widget'),
+    'Linhas do widget em produção (as de cima primeiro; cabem tantas quantas linhas o widget tiver)': (
+        'Widget lines in production (top ones first; as many fit as the widget has lines)',
+        'Líneas del widget en producción (las de arriba primero; caben tantas como líneas tenga el widget)'),
+    'Avisar quando acabar (em produção)': ('Warn when it ends (in production)', 'Avisar cuando termine (en producción)'),
+    '%s nível %d': ('%s level %d', '%s nivel %d'),
+    'minuto %d': ('minute %d', 'minuto %d'),
+    'minutos %d a %d': ('minutes %d to %d', 'minutos %d a %d'),
+    'em 1 minuto': ('in 1 minute', 'en 1 minuto'),
+    '%s %s por minuto em produção, somando os %d · %d min': ('%s %s per minute of production, all %d together · %d '
+                                                              'min',
+                                                              '%s %s por minuto en producción, sumando los %d · %d '
+                                                              'min'),
+    'min %d': ('min %d', 'min %d'),
+    'Ritmo: uma criação a cada %s s (mediana). Sentado conta como compra: a macro senta para comprar no NPC sem sair '
+    'do lugar.': (
+        'Rhythm: one craft every %s s (median). Sitting counts as buying: the macro sits to buy from the NPC without '
+        'moving.',
+        'Ritmo: una creación cada %s s (mediana). Sentado cuenta como compra: la macro se sienta para comprar en el '
+        'NPC sin moverse.'),
+    'fórmula: chance de sucesso %s': ('formula: success chance %s', 'fórmula: probabilidad de éxito %s'),
+    'defina o preço de venda na Bancada': ('set the selling price on the Bench', 'define el precio de venta en la Mesa'),
+    '%s %d vezes (%s un.)': ('%s %d times (%s units)', '%s %d veces (%s u.)'),
+    'lote %s': ('batch %s', 'lote %s'),
+    '%s criações por compra': ('%s crafts per purchase', '%s creaciones por compra'),
+    'NPC %s z (com desconto %s z)': ('NPC %s z (with discount %s z)', 'NPC %s z (con descuento %s z)'),
+    'Voltar aos números do replay': ('Back to the replay numbers', 'Volver a los números de la repetición'),
+    '%s · %s nível %s': ('%s · %s level %s', '%s · %s nivel %s'),
+    'de %d: %s': ('of %d: %s', 'de %d: %s'),
+    'faltam %d pontos na Fórmula A para garantir': ('%d points short in Formula A to guarantee it',
+                                                    'faltan %d puntos en la Fórmula A para garantizarlo'),
+    'informe o preço de venda': ('enter the selling price', 'ingresa el precio de venta'),
+    'Perguntar ao criar (o cartão "Deseja iniciar sessão de produção?")': (
+        'Ask when crafting (the card "Start a production session?")',
+        'Preguntar al crear (la tarjeta "¿Iniciar sesión de producción?")'),
+    'Tocar um som junto com o aviso': ('Play a sound with the warning', 'Reproducir un sonido con el aviso'),
+    'em %d minutos': ('in %d minutes', 'en %d minutos'),
+    '1 parada': ('1 stop', '1 parada'),
+    'venda %s z · lucro %s z': ('sale %s z · profit %s z', 'venta %s z · ganancia %s z'),
+    'gasto %s': ('used %s', 'gastado %s'),
+    'nenhuma criação': ('no crafts', 'ninguna creación'),
+    'Chance de %d por criação: %s': ('Chance of %d per craft: %s', 'Probabilidad de %d por creación: %s'),
+    'no replay: %s z (com desconto)': ('in the replay: %s z (with discount)', 'en la repetición: %s z (con descuento)'),
+    'mercado: informe o preço': ('market: enter the price', 'mercado: ingresa el precio'),
+    '%d paradas': ('%d stops', '%d paradas'),
+    ' (%d sem preço)': (' (%d without price)', ' (%d sin precio)'),
+    'já estava na bolsa': ('was already in the bag', 'ya estaba en la bolsa'),
+    '%s: %s (%s)': ('%s: %s (%s)', '%s: %s (%s)'),
+    'total: %s': ('total: %s', 'total: %s'),
+    'Material não existe: %d': ('No materials: %d', 'Sin material: %d'),
+    'só %d s gravados': ('only %d s recorded', 'solo %d s grabados'),
+    '%s · taxa %d': ('%s · rate %d', '%s · tasa %d'),
+    ' · feito neste replay': (' · made in this replay', ' · hecho en esta repetición'),
+    'sem preço': ('no price', 'sin precio'),
+    '%s · %s de %s': ('%s · %s of %s', '%s · %s de %s'),
+    'média em produção (%s): %s/min': ('average in production (%s): %s/min', 'promedio en producción (%s): %s/min'),
+    'NPC: %s z (com %d%% de desconto)': ('NPC: %s z (with %d%% discount)', 'NPC: %s z (con %d%% de descuento)'),
+    'NPC: %s z (sem desconto)': ('NPC: %s z (no discount)', 'NPC: %s z (sin descuento)'),
+    'Sair da produção': ('Leave production', 'Salir de producción'),
+    'Produção': ('Production', 'Producción'),
+    'Iniciar a sessão de produção': ('Start the production session', 'Iniciar la sesión de producción'),
+    'Configurar na aba Produtividade': ('Set up in the Productivity tab', 'Configurar en la pestaña Productividad'),
+    'Agora não': ('Not now', 'Ahora no'),
+    'Deseja iniciar sessão de produção?': ('Start a production session?', '¿Iniciar sesión de producción?'),
+    'Iniciar': ('Start', 'Iniciar'),
+    'Modo produção (só a criação de itens)': ('Production mode (crafting only)', 'Modo producción (solo la creación)'),
+    'Acabou: %s': ('Ended: %s', 'Terminó: %s'),
+    'Primeira vez? Configure antes na aba Produtividade.': ('First time? Set up first in the Productivity tab.',
+                                                            '¿Primera vez? Configura antes en la pestaña '
+                                                            'Productividad.'),
+    'Configurar': ('Set up', 'Configurar'),
+    'Nenhuma linha escolhida (aba Produtividade › Cartões).': ('No lines chosen (Productivity tab › Cards).',
+                                                               'Ninguna línea elegida (pestaña Productividad › '
+                                                               'Tarjetas).'),
+    'média %s/min': ('average %s/min', 'promedio %s/min'),
+    'produção %s': ('production %s', 'producción %s'),
+    '%s com %s': ('%s with %s', '%s con %s'),
+    'Último minuto': ('Last minute', 'Último minuto'),
+    '%s/min · %s×': ('%s/min · %s×', '%s/min · %s×'),
+    'Chance de %d': ('Chance of %d', 'Probabilidad de %d'),
+    'Chance de sucesso': ('Success chance', 'Probabilidad de éxito'),
+    'Material para': ('Materials for', 'Material para'),
+    'esperado %.1f': ('expected %.1f', 'esperado %.1f'),
+    'criações · %s': ('crafts · %s', 'creaciones · %s'),
+    'Peso': ('Weight', 'Peso'),
+    'Material não existe': ('No materials', 'Sin material'),
+    'SP %d%%': ('SP %d%%', 'SP %d%%'),
+    'Criando': ('Crafting', 'Creando'),
+    'comprando %.0f%% · parado %.0f%%': ('buying %.0f%% · stopped %.0f%%', 'comprando %.0f%% · parado %.0f%%'),
+    'Gasto na loja': ('Spent at the shop', 'Gastado en la tienda'),
+    'Lucro estimado': ('Estimated profit', 'Ganancia estimada'),
+    'Aviso de buff que acabou': ('Warning of a buff that ended', 'Aviso de buff que terminó'),
+    'Itens criados': ('Items crafted', 'Ítems creados'),
+    'Ritmo agora': ('Rhythm now', 'Ritmo ahora'),
+    'Chance de máximo': ('Chance of the maximum', 'Probabilidad del máximo'),
+    'Material na bolsa': ('Materials in the bag', 'Material en la bolsa'),
+    'Peso e SP': ('Weight and SP', 'Peso y SP'),
+    'Onde foi o tempo': ('Where the time went', 'A dónde fue el tiempo'),
+    'Fica em cima, em vermelho, por 20 s': ('Stays on top, in red, for 20 s', 'Queda arriba, en rojo, por 20 s'),
+    'Uma linha por item: o total, por minuto e quantas criações': ('One line per item: the total, per minute and how '
+                                                                   'many crafts',
+                                                                   'Una línea por ítem: el total, por minuto y '
+                                                                   'cuántas creaciones'),
+    'O que saiu no último minuto e a média em produção': ('What came out in the last minute and the average in '
+                                                          'production',
+                                                          'Lo que salió en el último minuto y el promedio en '
+                                                          'producción'),
+    'Pela fórmula, com os seus atributos de agora e os níveis da Bancada': ('By the formula, with your current stats '
+                                                                            'and the Bench levels',
+                                                                            'Por la fórmula, con tus atributos de '
+                                                                            'ahora y los niveles de la Mesa'),
+    'Para quantas criações ainda dá, e qual material acaba primeiro': ('How many crafts are still possible, and which '
+                                                                       'material runs out first',
+                                                                       'Para cuántas creaciones alcanza todavía, y '
+                                                                       'qué material se acaba primero'),
+    'O peso da bolsa e o SP, em %': ('The bag weight and the SP, in %', 'El peso de la bolsa y el SP, en %'),
+    'Quantas vezes a skill saiu sem material': ('How many times the skill went off without materials',
+                                                'Cuántas veces la habilidad salió sin material'),
+    'Criando, comprando (loja ou sentado), carrinho e parado': ('Crafting, buying (shop or sitting), cart and stopped',
+                                                                'Creando, comprando (tienda o sentado), carrito y '
+                                                                'parado'),
+    'O zeny gasto nas compras do NPC': ('The zeny spent buying from the NPC', 'El zeny gastado en las compras del NPC'),
+    'Com os preços de venda da Bancada': ('With the Bench selling prices', 'Con los precios de venta de la Mesa'),
+    'Comprando (loja ou sentado)': ('Buying (shop or sitting)', 'Comprando (tienda o sentado)'),
+    'Carrinho ou armazém': ('Cart or storage', 'Carrito o almacén'),
+    'loja': ('shop', 'tienda'),
+    'carrinho': ('cart', 'carrito'),
+    'armazém': ('storage', 'almacén'),
+    'outro': ('other', 'otro'),
+    'do replay': ('from replay', 'de la repetición'),
+    'padrão': ('default', 'predeterminado'),
+    'NPC': ('NPC', 'NPC'),
+    'Nível de classe': ('Job level', 'Nivel de clase'),
+    'Desconto (%)': ('Discount (%)', 'Descuento (%)'),
+    'Ao criar com Preparar Poção, Culinária Avançada, Farmacologia Avançada ou Manipular Poção: perguntar se quer o '
+    'modo produção do widget (configure na aba Produtividade)': (
+        'When crafting with one of the four crafting skills: ask whether you want the widget production mode (set it '
+        'up in the Productivity tab)',
+        'Al crear con una de las cuatro habilidades de creación: preguntar si quieres el modo producción del widget '
+        '(configúralo en la pestaña Productividad)'),
+    'Jogo durante a produção: %d FPS em média (o pior segundo: %d) · %d travadas de %s s ou mais · %s s travado no '
+    'total': ('Game during production: %d FPS on average (the worst second: %d) · %d freezes of %s s or more · %s s '
+              'frozen in total',
+              'Juego durante la producción: %d FPS en promedio (el peor segundo: %d) · %d congelamientos de %s s o más '
+              '· %s s congelado en total'),
+    ' (a maior: %s s)': (' (the longest: %s s)', ' (el mayor: %s s)'),
+    '%s em você': ('%s on you', '%s en ti'),
+    'Esperando a primeira criação': ('Waiting for the first craft', 'Esperando la primera creación'),
+    'SP': ('SP', 'SP'),
+    'Produto': ('Product', 'Producto'),
+    'Taxa': ('Rate', 'Tasa'),
+    'Chance': ('Chance', 'Probabilidad'),
+    'Por uso': ('Per use', 'Por uso'),
+    'Custo por uso': ('Cost per use', 'Costo por uso'),
+    'Custo por unidade': ('Cost per unit', 'Costo por unidad'),
+    'Lucro por unidade': ('Profit per unit', 'Ganancia por unidad'),
+    'Buscar item:': ('Find item:', 'Buscar ítem:'),
+    'Cores das médias e do último minuto': ('Colors of the averages and the last minute',
+                                            'Colores de los promedios y del último minuto'),
+    'verde a partir de': ('green from', 'verde desde'),
+    'por minuto · amarelo a partir de': ('per minute · yellow from', 'por minuto · amarillo desde'),
+    '· abaixo disso, vermelho. A média por hora usa os mesmos limites (por minuto). O peso fica verde de 85% a 89% e '
+    'vermelho a partir de 90%, quando as skills travam.': (
+        '· below that, red. The hourly average uses the same limits (per minute). The weight is green from 85% to 89% '
+        'and red from 90%, when skills lock.',
+        '· debajo de eso, rojo. El promedio por hora usa los mismos límites (por minuto). El peso queda verde de 85% a '
+        '89% y rojo desde 90%, cuando las habilidades se bloquean.'),
+    'fórmula: %s em média · chance de %s: %s': ('formula: %s on average · chance of %s: %s',
+                                                'fórmula: %s en promedio · probabilidad de %s: %s'),
+    'Culinária Avançada: Criação = %d · Dificuldade = 30~150 + 15': (
+        'Culinária Avançada: Creation = %d · Difficulty = 30~150 + 15',
+        'Culinária Avançada: Creación = %d · Dificultad = 30~150 + 15'),
+    'sem preço de venda': ('no selling price', 'sin precio de venta'),
+    'nenhum item com esse nome': ('no item with that name', 'ningún ítem con ese nombre'),
+    ' · consome 1 %s por uso': (' · uses up 1 %s per use', ' · gasta 1 %s por uso'),
+    'Média por minuto': ('Average per minute', 'Promedio por minuto'),
+    'em %d min de produção': ('in %d min of production', 'en %d min de producción'),
+    'Média por hora': ('Average per hour', 'Promedio por hora'),
+    'Falhas de criação': ('Crafting failures', 'Fallos de creación'),
+    'Chance de %s': ('Chance of %s', 'Probabilidad de %s'),
+    'criações de %s': ('crafts of %s', 'creaciones de %s'),
+    '%s das tentativas': ('%s of the attempts', '%s de los intentos'),
+    'Criando %.0f%% · Comprando %.0f%% · Parado %.0f%%': ('Crafting %.0f%% · Buying %.0f%% · Stopped %.0f%%',
+                                                          'Creando %.0f%% · Comprando %.0f%% · Parado %.0f%%'),
+    'Por minuto em produção, na cor dos limites abaixo': ('Per minute of production, in the color of the limits below',
+                                                          'Por minuto en producción, en el color de los límites de '
+                                                          'abajo'),
+    'O total dividido pelo tempo desde a primeira criação, com as paradas': (
+        'The total divided by the time since the first craft, stops included',
+        'El total dividido por el tiempo desde la primera creación, con las paradas'),
+    'O que saiu no último minuto, na cor dos limites abaixo': ('What came out in the last minute, in the color of the '
+                                                               'limits below',
+                                                               'Lo que salió en el último minuto, en el color de los '
+                                                               'límites de abajo'),
+    'Para quantas criações do item ainda dá o material da bolsa': ('How many crafts of the item the bag materials '
+                                                                   'still allow',
+                                                                   'Para cuántas creaciones del ítem alcanza el '
+                                                                   'material de la bolsa'),
+    'O peso da bolsa (verde de 85% a 89%, vermelho a partir de 90%) e o SP': (
+        'The bag weight (green from 85% to 89%, red from 90%) and the SP',
+        'El peso de la bolsa (verde de 85% a 89%, rojo desde 90%) y el SP'),
+    'Quantas criações falharam e quanto isso é das tentativas': ('How many crafts failed and how much of the attempts '
+                                                                 'that is',
+                                                                 'Cuántas creaciones fallaron y cuánto es eso de los '
+                                                                 'intentos'),
+    'bônus': ('bonus', 'bono'),
+    'sucesso': ('success', 'éxito'),
+    ' (média %s)': (' (average %s)', ' (promedio %s)'),
+    'Criando, comprando (loja ou sentado) e parado, numa faixa só': ('Crafting, buying (shop or sitting) and stopped, '
+                                                                     'in one bar',
+                                                                     'Creando, comprando (tienda o sentado) y parado, '
+                                                                     'en una sola franja'),
+})
+
+# teste35: falhas de criação abaixo do máximo, cores da média por hora e os cartões bem-humorados de fim de sessão da
+# produção (os nomes são os do usuário; em inglês e espanhol, a mesma piada, curta para caber numa linha do cartão)
+CATALOG.update({
+    'quando a criação falha': ('when the craft fails', 'cuando la creación falla'),
+    'abaixo de %d por criação': ('below %d per craft', 'por debajo de %d por creación'),
+    'Cientista louco': ('Mad Scientist', 'Científico loco'),
+    'Falido até amanhã': ('Broke Until Tomorrow', 'En quiebra hasta mañana'),
+    'Das Kapital': ('Das Kapital', 'Das Kapital'),
+    'Capital Girando': ('Capital in Motion', 'Capital girando'),
+    'Era melhor fazer OGH': ('Should Have Done OGH', 'Mejor hubiera hecho OGH'),
+    'Organizador de bagunça': ('Mess Organizer', 'Organizador del desorden'),
+    'Penso, logo só penso mesmo': ('I Think, Therefore I Just Think', 'Pienso, luego solo pienso'),
+    'Potou fofo, potou fofíssimo': ('Cute Potting, Super Cute Potting', 'Poteó tierno, poteó tiernísimo'),
+    'Bandejão do %s': ("%s's Canteen", 'Comedor de %s'),
+    'Bandejão do personagem': ("The character's Canteen", 'Comedor del personaje'),
+    '%s Poções X': ('%s Golden X', '%s Pociones X'),
+    '%s em ingredientes': ('%s on ingredients', '%s en ingredientes'),
+    '+%s de lucro': ('+%s profit', '+%s de ganancia'),
+    '%s pratos': ('%s dishes', '%s platos'),
+    '%s falhas': ('%s failures', '%s fallos'),
+    '%d vezes em %d%%': ('%d times at %d%%', '%d veces al %d%%'),
+    '%s criando': ('%s crafting', '%s creando'),
+    '%s Poções X. O Amdarais já está chorando.': ('%s Golden X. Amdarais is already crying.',
+                                                 '%s Pociones X. Amdarais ya está llorando.'),
+    '%s no NPC. Hoje a janta é miojo.': ('%s to the NPC. Instant noodles for dinner.',
+                                         '%s al NPC. Hoy se cena fideos instantáneos.'),
+    'Lucro de %s. Marx faria um livro sobre você.': ('%s profit. Marx would write a book about you.',
+                                                    '%s de ganancia. Marx escribiría un libro sobre ti.'),
+    '%s pratos. Hoje o bandejão é por sua conta.': ('%s dishes. Lunch is on you today.',
+                                                    '%s platos. Hoy el almuerzo corre por tu cuenta.'),
+    '%s girando no NPC. A economia agradece.': ('%s spinning through the NPC. The economy thanks you.',
+                                                '%s girando en el NPC. La economía agradece.'),
+    '%s falhas. Glast Heim estava logo ali, sabia?': ('%s failures. Glast Heim was right there, you know?',
+                                                      '%s fallos. Glast Heim estaba ahí nomás, ¿sabías?'),
+    'Peso em %d%%, %d vezes. Marie Kondo manda lembranças.': ('Weight at %d%%, %d times. Marie Kondo says hi.',
+                                                              'Peso al %d%%, %d veces. Marie Kondo manda saludos.'),
+    'Só %s do tempo criando. O resto foi filosofia.': ('Only %s of the time crafting. The rest was philosophy.',
+                                                       'Solo %s del tiempo creando. El resto fue filosofía.'),
+    '%s/min, cada um feito com carinho (meta: %s)': ('%s/min, each one made with love (goal: %s)',
+                                                     '%s/min, cada una hecha con cariño (meta: %s)'),
+    'recorde de produção': ('production record', 'récord de producción'),
+    'recorde: %s/min': ('record: %s/min', 'récord: %s/min'),
+    '%s/min (antes, %s). Chamem o Guinness!': ('%s/min (before, %s). Call Guinness!',
+                                               '%s/min (antes, %s). ¡Llamen a Guinness!'),
+    '%s/min de %s (antes, %s)': ('%s/min of %s (before, %s)', '%s/min de %s (antes, %s)'),
+    'Total %s (antes, %s). A macro quer aumento.': ('Total %s (before, %s). The macro wants a raise.',
+                                                    'Total %s (antes, %s). El macro quiere aumento.'),
+    '%s de %s (antes, %s)': ('%s of %s (before, %s)', '%s de %s (antes, %s)'),
+    'criação': ('craft', 'creación'),
+    'criações': ('crafts', 'creaciones'),
+    'A média por minuto e o último minuto usam os limites por minuto; a média por hora, os por hora. O peso fica '
+    'verde de 85% a 89% e vermelho a partir de 90%, quando as skills travam.': (
+        'The average per minute and the last minute use the per-minute limits; the average per hour, the per-hour '
+        'ones. The weight is green from 85% to 89% and red from 90%, when skills lock.',
+        'El promedio por minuto y el último minuto usan los límites por minuto; el promedio por hora, los por hora. '
+        'El peso queda verde de 85% a 89% y rojo desde 90%, cuando las habilidades se bloquean.'),
+    'Falhas de criação: %s de %s (%s)': ('Crafting failures: %s of %s (%s)', 'Fallos de creación: %s de %s (%s)'),
+    'conta como falha: %s': ('counts as a failure: %s', 'cuenta como fallo: %s'),
+    'Por minuto: verde a partir de': ('Per minute: green from', 'Por minuto: verde desde'),
+    'Por hora: verde a partir de': ('Per hour: green from', 'Por hora: verde desde'),
+    '· amarelo a partir de': ('· yellow from', '· amarillo desde'),
+    '· abaixo disso, vermelho': ('· below that, red', '· debajo de eso, rojo'),
+    'Bateu um recorde seu: o maior golpe do personagem, a XP por hora ou os abates por minuto num mapa, ou a média '
+    'por minuto ou o total de um item na produção': (
+        'Beat one of your records: the character\'s biggest hit, the XP per hour or kills per minute on a map, or the '
+        'average per minute or the total of an item in production',
+        'Batió un récord tuyo: el mayor golpe del personaje, la XP por hora o las muertes por minuto en un mapa, o el '
+        'promedio por minuto o el total de un ítem en la producción'),
+    'Criou mais de %s Poções X numa sessão (e o Amdarais chora)': (
+        'Made more than %s Golden X in one session (and Amdarais cries)',
+        'Creó más de %s Pociones X en una sesión (y Amdarais llora)'),
+    'Gastou mais de %s de zeny em ingredientes no NPC': ('Spent more than %s zeny on ingredients at the NPC',
+                                                         'Gastó más de %s de zeny en ingredientes en el NPC'),
+    'Lucro estimado de mais de %s de zeny (com os preços de venda da Bancada)': (
+        'Estimated profit of more than %s zeny (with the selling prices from the Potion Bench)',
+        'Ganancia estimada de más de %s de zeny (con los precios de venta de la Mesa de Pociones)'),
+    'Criou mais de %s pratos com a Culinária Avançada': ('Made more than %s dishes with Mixed Cooking',
+                                                         'Creó más de %s platos con Cocina Mixta'),
+    'Gastou mais de %s de zeny em ingredientes no NPC (acima de %s, vira o Falido até amanhã)': (
+        'Spent more than %s zeny on ingredients at the NPC (above %s, it becomes Broke Until Tomorrow)',
+        'Gastó más de %s de zeny en ingredientes en el NPC (por encima de %s, pasa a En quiebra hasta mañana)'),
+    'Mais de %d falhas de criação numa sessão (o que sai abaixo do máximo conta)': (
+        'More than %d crafting failures in one session (what comes out below the maximum counts)',
+        'Más de %d fallos de creación en una sesión (lo que sale por debajo del máximo cuenta)'),
+    'A bolsa chegou a %d%% de peso %d vezes ou mais na produção': (
+        'The bag reached %d%% weight %d times or more during production',
+        'La bolsa llegó al %d%% de peso %d veces o más en la producción'),
+    'Menos de %d%% do tempo de produção criando (em %d min ou mais)': (
+        'Less than %d%% of the production time crafting (in %d min or more)',
+        'Menos del %d%% del tiempo de producción creando (en %d min o más)'),
+    'Menos de %s por minuto no Elixir Dourado, %s no Azul ou %s no Vermelho (com mais de um, a média dos limites), '
+    'em %d min ou mais': (
+        'Less than %s per minute of Concentrated Golden Syrup Potion, %s of Blue or %s of Red (with more than one, '
+        'the average of the limits), in %d min or more',
+        'Menos de %s por minuto de Poción de Jarabe Dorado, %s del Azul o %s del Rojo (con más de una, el promedio '
+        'de los límites), en %d min o más'),
+})
+
+# teste36: uma aba por produto no widget em produção, as cores do Azul e do Vermelho, o lucro em destaque e os quadros
+# da aba Sessão, o cartão de mais de 1600 por minuto e as cenas dos cartões da produção
+CATALOG.update({
+    'Potou lindo, potou lindíssimo': ('Gorgeous Potting, Super Gorgeous Potting', 'Poteó lindo, poteó lindísimo'),
+    '%s investidos. Hoje a janta é miojo.': ('%s invested. Instant noodles for dinner.',
+                                             '%s invertidos. Hoy se cena fideos instantáneos.'),
+    '%s girando na produção. A economia agradece.': ('%s spinning in production. The economy thanks you.',
+                                                     '%s girando en la producción. La economía agradece.'),
+    '%s/min. Os NPCs já pedem autógrafo.': ('%s/min. The NPCs are asking for autographs.',
+                                            '%s/min. Los NPC ya piden autógrafos.'),
+    'Sair da produção (volta ao DPS)': ('Leave production (back to DPS)', 'Salir de la producción (vuelve al DPS)'),
+    'Clique: os números deste produto · a rodinha do mouse troca de produto': (
+        'Click: this product\'s numbers · the mouse wheel switches products',
+        'Clic: los números de este producto · la rueda del mouse cambia de producto'),
+    'Sair': ('Leave', 'Salir'),
+    'parado': ('stopped', 'parado'),
+    'da primeira criação à última': ('from the first craft to the last', 'de la primera creación a la última'),
+    'Sentado conta como compra: a macro senta para comprar no NPC sem sair do lugar.': (
+        'Sitting counts as buying: the macro sits to buy from the NPC without moving.',
+        'Sentado cuenta como compra: la macro se sienta para comprar al NPC sin moverse.'),
+    'verde: o máximo; amarelo: abaixo dele; vermelho: falha': ('green: the maximum; yellow: below it; red: failure',
+                                                               'verde: el máximo; amarillo: por debajo; rojo: fallo'),
+    'por unidade: cinza o material, verde o lucro': ('per unit: gray the materials, green the profit',
+                                                     'por unidad: gris el material, verde la ganancia'),
+    'o que foi gasto e de onde veio': ('what was used and where it came from', 'lo que se gastó y de dónde vino'),
+    'Ao vivo, a primeira criação com Preparar Poção, Culinária Avançada, Farmacologia Avançada ou Manipular Poção abre '
+    'no widget o cartão "Deseja iniciar sessão de produção?". Em produção, o widget mostra só o que importa para a '
+    'criação, com uma aba por produto (o clique ou a rodinha do mouse troca de produto), nas linhas que você escolher '
+    'aqui, na ordem daqui. O ✕ do cartão recusa só aquela gravação.': (
+        'Live, the first craft with Prepare Potion, Mixed Cooking, Special Pharmacy or Bionic Pharmacy opens the card '
+        '"Start a production session?" in the widget. In production, the widget shows only what matters for crafting, '
+        'with one tab per product (a click or the mouse wheel switches products), in the lines you choose here, in this '
+        'order. The card\'s ✕ declines only that recording.',
+        'En vivo, la primera creación con Preparación de Pociones, Cocina Mixta, Farmacia Especial o Manipular Poción '
+        'abre en el widget la tarjeta "¿Iniciar sesión de producción?". En producción, el widget muestra solo lo que '
+        'importa para la creación, con una pestaña por producto (el clic o la rueda del mouse cambia de producto), en '
+        'las líneas que elijas aquí, en este orden. La ✕ de la tarjeta rechaza solo esa grabación.'),
+    'Cada produto tem a sua aba no widget, com as cores dele: a média por minuto e o último minuto usam os limites por '
+    'minuto; a média por hora, os por hora; no Elixir Azul e no Vermelho, os dois sobem pela porcentagem acima, e nos '
+    'produtos do Manipular Poção, que esperam o proc da bota, descem. O cartão "Potou fofo" do fim da sessão vale '
+    'quando a média por minuto do elixir fica no vermelho. O peso fica verde de 85% a 89% e vermelho a partir de 90%, '
+    'quando as skills travam.': (
+        'Each product has its own tab in the widget, with its own colors: the average per minute and the last minute '
+        'use the per-minute limits; the average per hour, the per-hour ones; for the Blue and Red potions, both go up by '
+        'the percentage above, and for the Manipular Poção products, which wait for the boots proc, they go down. The '
+        'end-of-session card "Cute Potting" shows when the potion\'s average per minute is in the red. The weight is '
+        'green from 85% to 89% and red from 90%, when skills lock.',
+        'Cada producto tiene su pestaña en el widget, con sus colores: el promedio por minuto y el último minuto usan '
+        'los límites por minuto; el promedio por hora, los por hora; en la Poción Azul y la Roja, los dos suben por el '
+        'porcentaje de arriba, y en los productos de Manipular Poção, que esperan el proc de las botas, bajan. La '
+        'tarjeta "Poteó tierno" del fin de la sesión vale cuando el promedio por minuto de la poción queda en rojo. El '
+        'peso queda verde de 85% a 89% y rojo desde 90%, cuando las habilidades se bloquean.'),
+    'Manipular Poção (Frasco de Terrário e os outros):': ('Manipular Poção (Terrarium Bottle and the others):',
+                                                          'Manipular Poção (Frasco de Terrario y los otros):'),
+    '% a menos': ('% less', '% menos'),
+    'Erva uma vez': ('Once upon a thyme', 'Érase una hierba'),
+    'Usou mais de %s plantas, raízes e ervas numa sessão de produção (ervas, mudas e sementes de planta, raízes, '
+    'folhas e flores)': (
+        'Used more than %s plants, roots and herbs in a production session (herbs, plant seedlings and seeds, roots, '
+        'leaves and flowers)',
+        'Usó más de %s plantas, raíces y hierbas en una sesión de producción (hierbas, plántulas y semillas de planta, '
+        'raíces, hojas y flores)'),
+    '%s plantas': ('%s plants', '%s plantas'),
+    '%s plantas, raízes e ervas. Espero que tenha upado reputação.': (
+        '%s plants, roots and herbs. Hope you leveled up your reputation.',
+        '%s plantas, raíces y hierbas. Espero que hayas subido la reputación.'),
+    'Reputação': ('Reputation', 'Reputación'),
+    'Informe os preços de venda na Bancada de Poções para ver o lucro': (
+        'Enter the selling prices in the Potion Bench to see the profit',
+        'Ingresa los precios de venta en la Mesa de Pociones para ver la ganancia'),
+    'o material custou mais que a venda': ('the materials cost more than the sale', 'el material costó más que la venta'),
+    'Por produto': ('Per product', 'Por producto'),
+    'criações tentadas sem o material na bolsa': ('crafts attempted without the materials in the bag',
+                                                  'creaciones intentadas sin el material en la bolsa'),
+    'Lucro estimado da sessão': ('Estimated session profit', 'Ganancia estimada de la sesión'),
+    'Venda': ('Sale', 'Venta'),
+    'material %s da venda · lucro %s': ('materials %s of the sale · profit %s', 'material %s de la venta · ganancia %s'),
+    'Ritmo': ('Pace', 'Ritmo'),
+    'a mediana entre uma criação e a outra': ('the median between one craft and the next',
+                                              'la mediana entre una creación y la otra'),
+    'FPS do jogo': ('Game FPS', 'FPS del juego'),
+    'Travadas': ('Freezes', 'Congelamientos'),
+    '%s de %s (%s)': ('%s of %s (%s)', '%s de %s (%s)'),
+    'Mensagens "Sucesso"': ('"Success" messages', 'Mensajes "Éxito"'),
+    'o jogo diz uma por criação': ('the game says one per craft', 'el juego dice uno por creación'),
+    'preços da lista do NPC no replay': ('prices from the NPC list in the replay',
+                                         'precios de la lista del NPC en el replay'),
+    'Elixir Azul e Vermelho: limites': ('Blue and Red potions: limits', 'Poción Azul y Roja: límites'),
+    '% mais altos (são mais rápidos de criar)': ('% higher (they are faster to craft)',
+                                                 '% más altos (son más rápidas de crear)'),
+    'Lucro por hora': ('Profit per hour', 'Ganancia por hora'),
+    '1 item sem preço de venda': ('1 item without a selling price', '1 ítem sin precio de venta'),
+    'criando %s · comprando %s · em %s': ('crafting %s · buying %s · in %s', 'creando %s · comprando %s · en %s'),
+    '%s s por criação': ('%s s per craft', '%s s por creación'),
+    '%d em média': ('%d on average', '%d en promedio'),
+    'o pior segundo: %d': ('the worst second: %d', 'el peor segundo: %d'),
+    '%d de %s s ou mais': ('%d of %s s or more', '%d de %s s o más'),
+    'falhou: %s': ('failed: %s', 'falló: %s'),
+    '%d itens sem preço de venda': ('%d items without a selling price', '%d ítems sin precio de venta'),
+    '%s s travado no total': ('%s s frozen in total', '%s s congelado en total'),
+    'Investiu mais de %s de zeny em ingredientes, pelos preços da Bancada (e você no alto de uma montanha de '
+    'criações)': (
+        'Invested more than %s zeny in ingredients, by the Potion Bench prices (and you on top of a mountain of crafts)',
+        'Invirtió más de %s de zeny en ingredientes, por los precios de la Mesa de Pociones (y tú en la cima de una '
+        'montaña de creaciones)'),
+    'Mais de %s por minuto no Elixir Dourado e de %s no Azul e no Vermelho (com mais de um, a média dos limites), em '
+    '%d min de produção ou mais (%d no Azul e no Vermelho)': (
+        'More than %s per minute of Golden potion and %s of Blue and Red (with more than one, the average of the '
+        'limits), in %d min of production or more (%d for Blue and Red)',
+        'Más de %s por minuto de Poción Dorada y de %s de la Azul y la Roja (con más de una, el promedio de los '
+        'límites), en %d min de producción o más (%d en la Azul y la Roja)'),
+    'Investiu mais de %s de zeny em ingredientes, pelos preços da Bancada (acima de %s, vira o Falido até amanhã)': (
+        'Invested more than %s zeny in ingredients, by the Potion Bench prices (above %s, it becomes Broke Until '
+        'Tomorrow)',
+        'Invirtió más de %s de zeny en ingredientes, por los precios de la Mesa de Pociones (por encima de %s, pasa a '
+        'En quiebra hasta mañana)'),
+    'A média por minuto do elixir no vermelho: abaixo de %s no Elixir Dourado e de %s no Azul e no Vermelho (com mais '
+    'de um, a média dos limites), em %d min de produção ou mais (%d no Azul e no Vermelho)': (
+        'The potion average per minute in the red: below %s for Golden and %s for Blue and Red (with more than one, the '
+        'average of the limits), in %d min of production or more (%d for Blue and Red)',
+        'El promedio por minuto de la poción en rojo: por debajo de %s en la Dorada y de %s en la Azul y la Roja (con '
+        'más de una, el promedio de los límites), en %d min de producción o más (%d en la Azul y la Roja)'),
+    'Item criado': ('Crafted item', 'Ítem creado'),
+    'O produto da aba: o total, por minuto e quantas criações': ('The tab\'s product: the total, per minute and how '
+                                                                 'many crafts',
+                                                                 'El producto de la pestaña: el total, por minuto y '
+                                                                 'cuántas creaciones'),
+    'Do produto da aba, por minuto em produção, na cor dos limites abaixo': (
+        'Of the tab\'s product, per minute of production, in the color of the limits below',
+        'Del producto de la pestaña, por minuto en producción, en el color de los límites de abajo'),
+    'Do produto da aba: o total pelo tempo desde a primeira criação dele, com as paradas': (
+        'Of the tab\'s product: the total over the time since its first craft, stops included',
+        'Del producto de la pestaña: el total por el tiempo desde su primera creación, con las paradas'),
+    'Do produto da aba: o que saiu no último minuto, na cor dos limites abaixo': (
+        'Of the tab\'s product: what came out in the last minute, in the color of the limits below',
+        'Del producto de la pestaña: lo que salió en el último minuto, en el color de los límites de abajo'),
+    'Para quantas criações do produto da aba ainda dá o material da bolsa': (
+        'How many crafts of the tab\'s product the bag materials still allow',
+        'Para cuántas creaciones del producto de la pestaña alcanza el material de la bolsa'),
+    'Do produto da aba: quantas criações falharam e quanto isso é das tentativas': (
+        'Of the tab\'s product: how many crafts failed and how much of the attempts that is',
+        'Del producto de la pestaña: cuántas creaciones fallaron y cuánto es eso de los intentos'),
+    'Do produto da aba: criando, comprando (loja ou sentado) e parado, numa faixa só': (
+        'Of the tab\'s product: crafting, buying (shop or sitting) and stopped, in one bar',
+        'Del producto de la pestaña: creando, comprando (tienda o sentado) y parado, en una sola franja'),
+    'O zeny gasto nas compras do NPC na sessão': ('The zeny spent buying from the NPC in the session',
+                                                  'El zeny gastado en las compras del NPC en la sesión'),
+    'Do produto da aba, com os preços de venda da Bancada': ('Of the tab\'s product, with the Potion Bench selling '
+                                                             'prices',
+                                                             'Del producto de la pestaña, con los precios de venta de '
+                                                             'la Mesa de Pociones'),
+})
+
+# teste37: o cartão "Para amigos e inimigos" (mais de 90 mil elixires numa sessão; o nome é do usuário)
+CATALOG.update({
+    'Para amigos e inimigos': ('For Friends and Foes', 'Para amigos y enemigos'),
+    '%s elixires': ('%s potions', '%s pociones'),
+    '%s elixires: dá para a guilda e para a rival.': ('%s potions: enough for your guild and the rivals.',
+                                                      '%s pociones: alcanza para tu guild y la rival.'),
+    'Criou mais de %s elixires (Dourado, Azul e Vermelho somados) numa sessão': (
+        'Made more than %s potions (Golden, Blue and Red together) in one session',
+        'Creó más de %s pociones (Dorada, Azul y Roja juntas) en una sesión'),
+})
+
+# teste38: a frase do Organizador de bagunça (do usuário), o cartão de produção ao abrir um replay com criações e a
+# linha dos atributos no pé do widget em produção
+CATALOG.update({
+    'Peso em %d%%, %d vezes. Já pensou em usar uma calculadora?': (
+        'Weight at %d%%, %d times. Ever thought of using a calculator?',
+        'Peso al %d%%, %d veces. ¿Ya pensaste en usar una calculadora?'),
+    'Mudar para o modo produção?': ('Switch to production mode?', '¿Cambiar al modo producción?'),
+    'Replay de produção': ('Production replay', 'Replay de producción'),
+    'Mudar': ('Switch', 'Cambiar'),
+    'Ao criar com Preparar Poção, Culinária Avançada, Farmacologia Avançada ou Manipular Poção, e ao abrir um replay '
+    'com essas criações: perguntar se quer o modo produção do widget (configure na aba Produtividade)': (
+        'When crafting with one of the four crafting skills, and when opening a replay with those crafts: ask whether '
+        'you want the widget production mode (set it up in the Productivity tab)',
+        'Al crear con una de las cuatro habilidades de creación, y al abrir un replay con esas creaciones: preguntar '
+        'si quieres el modo producción del widget (configúralo en la pestaña Productividad)'),
+    'Perguntar ao criar e ao abrir um replay com criações (o cartão "Sessão de produção")': (
+        'Ask when crafting and when opening a replay with crafts (the "Production session" card)',
+        'Preguntar al crear y al abrir un replay con creaciones (la tarjeta "Sesión de producción")'),
+    'Atributos': ('Stats', 'Atributos'),
+    'SOR, DES, INT, CRV e ASPD de agora, cada um num retângulo de uma cor, sempre na última linha do widget': (
+        'LUK, DEX, INT, CRT and ASPD right now, each in a box of its own color, always on the widget\'s last row',
+        'SUE, DES, INT, CRT y ASPD de ahora, cada uno en un recuadro de un color, siempre en la última fila del widget'),
+    'CRV': ('CRT', 'CRT'),
+})
+
+# teste40: a Bancada (os palitos e o bolinho, o proc de INT ou SOR) e a sub-aba Histórico da aba Produtividade
+CATALOG.update({
+    'Palitos e Bolinho Divino: só um bônus por atributo, e vale o primeiro que você usar. O palito dá +15 e o bolinho '
+    '+10: use o palito antes do bolinho, porque com o bolinho primeiro você perde os +5 do palito. A comida soma por '
+    'fora. Marque na ordem em que você usa.': (
+        'Sticks and Bolinho Divino: only one bonus per stat, and the first one you use counts. A stick gives +15 and '
+        'the bolinho +10: use the stick before the bolinho, because with the bolinho first you lose the extra +5 of '
+        'the stick. Food adds on top. Tick them in the order you use them.',
+        'Palitos y Bolinho Divino: solo un bono por atributo, y vale el primero que uses. El palito da +15 y el bolinho '
+        '+10: usa el palito antes del bolinho, porque con el bolinho primero pierdes los +5 del palito. La comida suma '
+        'aparte. Márcalos en el orden en que los usas.'),
+    'Somando: %s.': ('Adding up: %s.', 'Sumando: %s.'),
+    'Em %s vale %s; %s não soma (veio depois).': ('For %s, %s counts; %s does not add up (it came later).',
+                                                  'En %s vale %s; %s no suma (vino después).'),
+    'Com o palito antes do bolinho, seriam +5 de %s.': ('With the stick before the bolinho, it would be +5 %s.',
+                                                         'Con el palito antes del bolinho, serían +5 de %s.'),
+    '(de %d a %d)': ('(%d to %d)', '(de %d a %d)'),
+    'Proc': ('Proc', 'Proc'),
+    'Histórico': ('History', 'Historial'),
+    'Cada sessão de produção é salva aqui sozinha quando a gravação acaba, e também quando você abre um replay com '
+    'criações. Clique numa para ver o resumo.': (
+        'Each production session is saved here on its own when the recording ends, and also when you open a replay '
+        'with crafts. Click one to see its summary.',
+        'Cada sesión de producción se guarda aquí sola cuando termina la grabación, y también cuando abres un replay '
+        'con creaciones. Haz clic en una para ver el resumen.'),
+    'Escolha uma sessão na lista.': ('Pick a session in the list.', 'Elige una sesión de la lista.'),
+    'Nenhuma sessão de produção salva ainda.': ('No production session saved yet.',
+                                                'Todavía no hay sesiones de producción guardadas.'),
+    'Criados': ('Made', 'Creados'),
+    'Por minuto em produção': ('Per minute in production', 'Por minuto en producción'),
+    'Produtos': ('Products', 'Productos'),
+    'Criações': ('Crafts', 'Creaciones'),
+    'Por minuto': ('Per minute', 'Por minuto'),
+    'Por hora': ('Per hour', 'Por hora'),
+    'Falhas': ('Failures', 'Fallos'),
+    'Minutos': ('Minutes', 'Minutos'),
+    'Lucro': ('Profit', 'Ganancia'),
+    'Limpar o histórico': ('Clear the history', 'Borrar el historial'),
+    'Apagar as %d sessões salvas? Não dá para desfazer.': ('Delete the %d saved sessions? This cannot be undone.',
+                                                           '¿Borrar las %d sesiones guardadas? No se puede deshacer.'),
+    'Comprando': ('Buying', 'Comprando'),
+    'Material gasto': ('Materials used', 'Material gastado'),
+    'Atributos no fim da sessão': ('Stats at the end of the session', 'Atributos al final de la sesión'),
+    'Cartões da sessão': ('Session cards', 'Tarjetas de la sesión'),
+})
+
+# teste42: o homúnculo Vanilmirth no "E se eu usar" da Bancada (+5% só no Preparar Poção)
+CATALOG.update({
+    'Homúnculo Vanilmirth': ('Vanilmirth homunculus', 'Homúnculo Vanilmirth'),
+    '+%d%% em %s': ('+%d%% on %s', '+%d%% en %s'),
+    'Vanilmirth: %s': ('Vanilmirth: %s', 'Vanilmirth: %s'),
+})
+
+# teste43: os avisos de buff do modo produção no modelo dos efeitos acompanhados
+CATALOG.update({
+    'Sem aviso': ('No alert', 'Sin aviso'),
+    'Ao começar': ('When it starts', 'Al empezar'),
+    'Ao acabar': ('When it ends', 'Al terminar'),
+    'Antes de acabar': ('Before it ends', 'Antes de terminar'),
+    'Começou: %s': ('Started: %s', 'Empezó: %s'),
+    '%s acaba em %d s': ('%s ends in %d s', '%s termina en %d s'),
+    'Aviso de buff': ('Buff alert', 'Aviso de buff'),
+    'Fica em cima por 20 s, no momento que você escolheu nos avisos abaixo': (
+        'Stays on top for 20 s, at the moment you chose in the alerts below',
+        'Queda arriba por 20 s, en el momento que elegiste en los avisos de abajo'),
+    'Avisos de buff em produção': ('Buff alerts in production', 'Avisos de buff en producción'),
+    'Elixir Dourado e os outros produtos:': ('Golden Potion and the other products:', 'Poción Dorada y los otros '
+                                                                                       'productos:'),
+    'Verde acima de': ('Green above', 'Verde arriba de'),
+    'Amarelo entre': ('Yellow between', 'Amarillo entre'),
+    'e %s': ('and %s', 'y %s'),
+    'Vermelho abaixo de %s': ('Red below %s', 'Rojo debajo de %s'),
+    'Elixir Azul e Vermelho:': ('Blue and Red Potions:', 'Pociones Azul y Roja:'),
+    '% a mais': ('% more', '% más'),
+    'Verde acima de %s': ('Green above %s', 'Verde arriba de %s'),
+    'Amarelo entre %s e %s': ('Yellow between %s and %s', 'Amarillo entre %s y %s'),
+    'Aparece por 20 s nesta posição, no momento que você escolheu nos avisos abaixo': (
+        'Shows for 20 s in this position, at the moment you chose in the alerts below',
+        'Aparece por 20 s en esta posición, en el momento que elegiste en los avisos de abajo'),
+    'SOR, DES, INT, CRV e ASPD de agora, cada um num retângulo de uma cor; como a última da lista, fica sempre na '
+    'última linha do widget': (
+        'LUK, DEX, INT, CRT and ASPD right now, each in a box of its own color; as the last of the list, it always '
+        'stays on the widget\'s last row',
+        'SUE, DES, INT, CRT y ASPD de ahora, cada uno en un recuadro de un color; como la última de la lista, queda '
+        'siempre en la última fila del widget'),
+    'Linhas do widget em produção (as de cima primeiro; as setas sobem e descem cada linha; cabem tantas quantas '
+    'linhas o widget tiver)': (
+        'Widget lines in production (top ones first; the arrows move each line up and down; as many fit as the widget '
+        'has rows)',
+        'Filas del widget en producción (las de arriba primero; las flechas suben y bajan cada fila; caben tantas como '
+        'filas tenga el widget)'),
+    'Como os efeitos acompanhados da aba Cartões: cada buff pode avisar no widget ao começar, ao acabar ou alguns '
+    'segundos antes de acabar (por 20 s, na linha "Aviso de buff", na posição dela na lista acima: vermelho quando '
+    'acaba, amarelo antes, verde quando começa) e tocar um som ao começar e outro ao acabar, da mesma lista de sons '
+    'dos efeitos acompanhados, com os da sua pasta de sons. O aviso de antes de acabar toca o som de acabar. Escolher '
+    'um som toca ele uma vez.': (
+        'Like the tracked effects in the Cards tab: each buff can alert on the widget when it starts, when it ends or '
+        'a few seconds before it ends (for 20 s, on the "Buff alert" row, in its position in the list above: red when '
+        'it ends, yellow before, green when it starts) and play one sound when it starts and another when it ends, '
+        'from the same sound list as the tracked effects, with the ones in your sound folder. The before-the-end '
+        'alert plays the end sound. Picking a sound plays it once.',
+        'Como los efectos seguidos de la pestaña Tarjetas: cada buff puede avisar en el widget al empezar, al '
+        'terminar o unos segundos antes de terminar (por 20 s, en la fila "Aviso de buff", en su posición en la lista '
+        'de arriba: rojo cuando termina, amarillo antes, verde cuando empieza) y tocar un sonido al empezar y otro al '
+        'terminar, de la misma lista de sonidos de los efectos seguidos, con los de tu carpeta de sonidos. El aviso '
+        'de antes de terminar toca el sonido de terminar. Elegir un sonido lo toca una vez.'),
+    'Sem som': ('No sound', 'Sin sonido'),
+    'Ajude a calibrar': ('Help calibrate', 'Ayuda a calibrar'),
+    'Estimativa de XP calibrando': ('XP estimate calibrating', 'Estimación de XP calibrando'),
+    'O mapa aparece quando o jogo começar a gravar. A aba Spawn funciona sem gravação.': ('The map shows up when the game starts recording. The Spawn tab works without a recording.', 'El mapa aparece cuando el juego empiece a grabar. La pestaña Spawn funciona sin grabación.'),
+    'Clique numa faixa: mais informações': ('Click a row: more information', 'Haz clic en una fila: más información'),
+    'Clique: mais informações · botão direito: favorito, aviso, tempo': ('Click: more information · right-click: favorite, alert, time', 'Clic: más información · clic derecho: favorito, aviso, tiempo'),
+    'Copiar /navi': ('Copy /navi', 'Copiar /navi'),
+    'aviso %d min antes': ('alert %d min before', 'aviso %d min antes'),
+    'pode estar vivo': ('may be alive', 'puede estar vivo'),
+    'tempo de renascer desconhecido': ('respawn time unknown', 'tiempo de renacer desconocido'),
+    '★ Tirar dos favoritos': ('★ Remove from favorites', '★ Quitar de favoritos'),
+    '☆ Favoritar': ('☆ Favorite', '☆ Marcar favorito'),
+    '♪ Aviso…': ('♪ Alert…', '♪ Aviso…'),
+    '%d de %d · a rodinha rola': ('%d of %d · scroll with the wheel', '%d de %d · la rueda desplaza'),
+    '%d min antes': ('%d min before', '%d min antes'),
+    '%s pode ter renascido (%s)': ('%s may have respawned (%s)', '%s puede haber renacido (%s)'),
+    '%s renasce em %s (%s)': ('%s respawns in %s (%s)', '%s renace en %s (%s)'),
+    'Ande ou teleporte: o que você vê sem ele escurece': ('Walk or teleport: what you see without it goes dark', 'Camina o teletranspórtate: lo que ves sin él se oscurece'),
+    'Avisar antes de renascer': ('Alert before it respawns', 'Avisar antes de que renazca'),
+    'Aviso: %d min antes de renascer': ('Alert: %d min before it respawns', 'Aviso: %d min antes de que renazca'),
+    'Caça recomeçada neste mapa: o que você olhou foi esquecido': ('Hunt restarted on this map: what you looked at was forgotten', 'Caza reiniciada en este mapa: lo que miraste se olvidó'),
+    'Clique: copiar o /navi até o túmulo': ('Click: copy the /navi to the tomb', 'Clic: copiar el /navi hasta la tumba'),
+    'Clique: copiar o /navi até o túmulo · botão direito: favorito, aviso, tempo': ('Click: copy the /navi to the tomb · right-click: favorite, alert, time', 'Clic: copiar el /navi hasta la tumba · clic derecho: favorito, aviso, tiempo'),
+    'Copiar o /navi até o túmulo': ('Copy the /navi to the tomb', 'Copiar el /navi hasta la tumba'),
+    'Ele anda pouco: o que você olhou volta a valer devagar, pelas beiradas': ('It barely moves: what you looked at comes back slowly, from the edges', 'Se mueve poco: lo que miraste vuelve a valer despacio, por los bordes'),
+    'Espelho': ('Mirror', 'Espejo'),
+    'Esquecer este MVP': ('Forget this MVP', 'Olvidar este MVP'),
+    'Este MVP teleporta sozinho: o que você olhou volta a valer em segundos': ('This MVP teleports on its own: what you looked at comes back in seconds', 'Este MVP se teletransporta solo: lo que miraste vuelve a valer en segundos'),
+    'Favorito: fica no topo': ('Favorite: stays on top', 'Favorito: queda arriba'),
+    'Nenhum MVP morto à vista ainda': ('No dead MVP seen yet', 'Ningún MVP muerto a la vista todavía'),
+    'O do mapa: %d a %d min': ("The map's: %d to %d min", 'El del mapa: %d a %d min'),
+    'Os MVPs mortos e quando cada um renasce': ('The dead MVPs and when each one respawns', 'Los MVPs muertos y cuándo renace cada uno'),
+    'Os mortos na tela, os túmulos e o Espelho entram aqui. Clique no túmulo no jogo para pegar a hora.': ('Deaths on screen, tombs and the Mirror show up here. Click the tomb in the game to get the time.', 'Las muertes en pantalla, las tumbas y el Espejo aparecen aquí. Haz clic en la tumba en el juego para tomar la hora.'),
+    'Recomeçar a caça neste mapa (o mesmo que Zerar)': ('Restart the hunt on this map (same as Reset)', 'Reiniciar la caza en este mapa (lo mismo que Reiniciar)'),
+    'Sem o lugar do túmulo deste MVP': ('No tomb location for this MVP', 'Sin el lugar de la tumba de este MVP'),
+    'Som do aviso: %s': ('Alert sound: %s', 'Sonido del aviso: %s'),
+    'Spawn': ('Spawn', 'Spawn'),
+    'Zonas: onde ficar para ter mais chance de vê-lo': ('Zones: where to stand for the best chance to see it', 'Zonas: dónde quedarte para tener más chance de verlo'),
+    'botão direito: o tempo dele': ('right-click: its time', 'clic derecho: su tiempo'),
+    'em até %s': ('within %s', 'en hasta %s'),
+    'já renasceu': ('already respawned', 'ya renació'),
+    'morreu %s (%s)': ('died %s (%s)', 'murió %s (%s)'),
+    'morto · volta em até %s': ('dead · back within %s', 'muerto · vuelve en hasta %s'),
+    'na tela': ('on screen', 'en pantalla'),
+    'renasce %s–%s': ('respawns %s–%s', 'renace %s–%s'),
+    'renasce até %s': ('respawns by %s', 'renace hasta %s'),
+    'teleporta sozinho': ('teleports on its own', 'se teletransporta solo'),
+    'tempo desconhecido': ('unknown time', 'tiempo desconocido'),
+    'túmulo': ('tomb', 'tumba'),
+    'túmulo visto %s, sem a hora': ('tomb seen %s, no time', 'tumba vista %s, sin la hora'),
+    'vivo às %s': ('alive at %s', 'vivo a las %s'),
+    'às %s': ('at %s', 'a las %s'),
+    'Usar mesmo assim': ('Use anyway', 'Usar de todos modos'),
+    'A gravação está no nível %d. Confira e clique em “Usar mesmo assim” para guardar.': ('The recording is at level %d. Check it and click “Use anyway” to save.', 'La grabación está en el nivel %d. Revísalo y haz clic en “Usar de todos modos” para guardar.'),
+    'Esperado perto de %s (entre %s e %s). Confira se é a barra do nível de base, não a de classe, e clique em “Usar mesmo assim” para guardar.': ('Expected around %s (between %s and %s). Check that it is the base level bar, not the job one, and click “Use anyway” to save.', 'Se esperaba cerca de %s (entre %s y %s). Revisa que sea la barra del nivel base, no la de clase, y haz clic en “Usar de todos modos” para guardar.'),
+    'Esperado pelo menos %s. Confira se é a barra do nível de base, não a de classe, e clique em “Usar mesmo assim” para guardar.': ('Expected at least %s. Check that it is the base level bar, not the job one, and click “Use anyway” to save.', 'Se esperaba al menos %s. Revisa que sea la barra del nivel base, no la de clase, y haz clic en “Usar de todos modos” para guardar.'),
+    'Desfazer a última leitura (%s às %s)': ('Undo the last reading (%s at %s)', 'Deshacer la última lectura (%s a las %s)'),
+    'Desfazer a última leitura (%s)': ('Undo the last reading (%s)', 'Deshacer la última lectura (%s)'),
+    'Leitura desfeita: %s': ('Reading undone: %s', 'Lectura deshecha: %s'),
+# teste59: Caça de MVPs, o menu ⋯ refeito e os históricos de farm e de caça
+    'Caça de MVPs: o minimapa com onde o MVP pode estar': ('MVP hunt: the minimap with where the MVP may be', 'Caza de MVPs: el minimapa con dónde puede estar el MVP'),
+    'Ver o minimapa do jogo': ('Show the game\'s minimap', 'Ver el minimapa del juego'),
+    'Ver só onde dá para andar': ('Show only where you can walk', 'Ver solo dónde se puede caminar'),
+    'Sair da caça (volta ao DPS)': ('Leave the hunt (back to DPS)', 'Salir de la caza (vuelve al DPS)'),
+    'Copiar o /navi até onde o MVP foi visto': ('Copy the /navi to where the MVP was seen', 'Copiar el /navi hasta donde se vio al MVP'),
+    'Clique: copiar o /navi deste ponto · botão direito: opções da caça': ('Click: copy this spot\'s /navi · right-click: hunt options', 'Clic: copiar el /navi de este punto · clic derecho: opciones de la caza'),
+    'Caça de MVPs (minimapa)': ('MVP hunt (minimap)', 'Caza de MVPs (minimapa)'),
+    'Histórico de sessões…': ('Session history…', 'Historial de sesiones…'),
+    'Dano e DPS': ('Damage and DPS', 'Daño y DPS'),
+    'Avisos': ('Alerts', 'Avisos'),
+    'Imagem do widget': ('Widget image', 'Imagen del widget'),
+    'Replays': ('Replays', 'Replays'),
+    'Aparência': ('Appearance', 'Apariencia'),
+    'Minimapa do jogo': ('Game\'s minimap', 'Minimapa del juego'),
+    'Só onde dá para andar': ('Only where you can walk', 'Solo dónde se puede caminar'),
+    'Recomeçar a caça (esquecer o que queimou)': ('Restart the hunt (forget what burned)', 'Reiniciar la caza (olvidar lo quemado)'),
+    'Sons da caça': ('Hunt sounds', 'Sonidos de la caza'),
+    'Sair da caça': ('Leave the hunt', 'Salir de la caza'),
+    'Volume': ('Volume', 'Volumen'),
+    'Não sei': ('I don\'t know', 'No lo sé'),
+    'Tempo para renascer: %s': ('Respawn time: %s', 'Tiempo para reaparecer: %s'),
+    'Padrão (%s)': ('Default (%s)', 'Predeterminado (%s)'),
+    'Caçar: %s': ('Hunt: %s', 'Cazar: %s'),
+    '%d a %d min': ('%d to %d min', '%d a %d min'),
+    'Nenhum MVP conhecido neste mapa': ('No known MVP on this map', 'Ningún MVP conocido en este mapa'),
+    'Só andável': ('Walkable only', 'Solo caminable'),
+    'O que queimou volta a valer com o tempo: ele anda': ('What burned counts again over time: it walks', 'Lo quemado vuelve a contar con el tiempo: camina'),
+    'Este MVP teleporta: o que queimou volta a valer em segundos': ('This MVP teleports: what burned counts again in seconds', 'Este MVP se teletransporta: lo quemado vuelve a contar en segundos'),
+    'pode ter renascido': ('may have respawned', 'puede haber reaparecido'),
+    'caçando %s': ('hunting %s', 'cazando %s'),
+    '%d%% visto': ('%d%% seen', '%d%% visto'),
+    'teleporta': ('teleports', 'se teletransporta'),
+    'Normal': ('Normal', 'Normal'),
+    'agora': ('now', 'ahora'),
+    'No Espelho': ('In the Mirror', 'En el Espejo'),
+    'Na tela': ('On screen', 'En pantalla'),
+    '%s %s em %d/%d · copiar /navi': ('%s %s at %d/%d · copy /navi', '%s %s en %d/%d · copiar /navi'),
+    'A caça recomeça sozinha quando ele voltar': ('The hunt restarts on its own when it comes back', 'La caza se reinicia sola cuando vuelva'),
+    'Botão direito no mapa: marque o tempo para ele renascer': ('Right-click the map: set its respawn time', 'Clic derecho en el mapa: marca su tiempo de reaparición'),
+    'Clique: copiar /navi %d/%d': ('Click: copy /navi %d/%d', 'Clic: copiar /navi %d/%d'),
+    'Copiado: %s (Ctrl+V no chat do jogo)': ('Copied: %s (Ctrl+V in the game chat)', 'Copiado: %s (Ctrl+V en el chat del juego)'),
+    'na tela!': ('on screen!', '¡en pantalla!'),
+    'no Espelho': ('in the Mirror', 'en el Espejo'),
+    'sumiu há %s': ('gone %s ago', 'desapareció hace %s'),
+    'morto há %s': ('dead %s ago', 'muerto hace %s'),
+    'Comece a gravar no jogo': ('Start recording in the game', 'Empieza a grabar en el juego'),
+    'Sem o mapa %s no jogo': ('Map %s not found in the game', 'Sin el mapa %s en el juego'),
+    'Carregando o mapa %s…': ('Loading map %s…', 'Cargando el mapa %s…'),
+    '%d teleporte': ('%d teleport', '%d teletransporte'),
+    '%d teleportes': ('%d teleports', '%d teletransportes'),
+    'Desenhando o mapa…': ('Drawing the map…', 'Dibujando el mapa…'),
+    'há %s': ('%s ago', 'hace %s'),
+    'O Espelho disse quando ele volta: a caça recomeça sozinha': ('The Mirror told when it comes back: the hunt restarts on its own', 'El Espejo dijo cuándo vuelve: la caza se reinicia sola'),
+    'Ande ou teleporte: o que você vê sem ele queima': ('Walk or teleport: what you see without it burns', 'Camina o teletranspórtate: lo que ves sin él se quema'),
+    'morto · volta em %s': ('dead · back in %s', 'muerto · vuelve en %s'),
+    'Carregando o mapa…': ('Loading the map…', 'Cargando el mapa…'),
+    'às %02d:%02d': ('at %02d:%02d', 'a las %02d:%02d'),
+    'Mais provável: %s · clique no mapa para o /navi': ('Most likely: %s · click the map for the /navi', 'Más probable: %s · clic en el mapa para el /navi'),
+    'Morreu %s · volta entre %s e %s': ('Died %s · back between %s and %s', 'Murió %s · vuelve entre %s y %s'),
+    'Morreu %s (túmulo em %d/%d)': ('Died %s (tomb at %d/%d)', 'Murió %s (tumba en %d/%d)'),
+    'Morreu %s na tela': ('Died %s on screen', 'Murió %s en pantalla'),
+    'morto às %02d:%02d': ('dead at %02d:%02d', 'muerto a las %02d:%02d'),
+    'O MVP apareceu na tela': ('The MVP showed up on screen', 'El MVP apareció en pantalla'),
+    'O Espelho achou o MVP': ('The Mirror found the MVP', 'El Espejo encontró al MVP'),
+    'O MVP morreu': ('The MVP died', 'El MVP murió'),
+    'Hora de o MVP renascer': ('Time for the MVP to respawn', 'Hora de que el MVP reaparezca'),
+    'procurando': ('searching', 'buscando'),
+    'não': ('no', 'no'),
+    'Farm': ('Farm', 'Farm'),
+    'Cada gravação de farm (10 abates ou mais com XP) é salva aqui sozinha quando acaba, e também quando você abre um replay de farm. Clique numa para ver o resumo.': ('Each farm recording (10 or more kills with XP) is saved here on its own when it ends, and also when you open a farm replay. Click one to see the summary.', 'Cada grabación de farm (10 muertes o más con XP) se guarda aquí sola cuando termina, y también cuando abres un replay de farm. Haz clic en una para ver el resumen.'),
+    'Nenhuma sessão de farm salva ainda.': ('No farm session saved yet.', 'Ninguna sesión de farm guardada aún.'),
+    'Caça de MVPs': ('MVP hunt', 'Caza de MVPs'),
+    'Cada caça (do ligar ao desligar o modo Caça de MVPs no widget) é salva aqui. Clique numa para ver o resumo.': ('Each hunt (from turning MVP hunt mode on to off in the widget) is saved here. Click one to see the summary.', 'Cada caza (de encender a apagar el modo Caza de MVPs en el widget) se guarda aquí. Haz clic en una para ver el resumen.'),
+    'Nenhuma caça salva ainda: ligue a Caça de MVPs no ícone do mapa do widget.': ('No hunt saved yet: turn on MVP hunt with the widget\'s map icon.', 'Ninguna caza guardada aún: enciende la Caza de MVPs con el icono del mapa del widget.'),
+    'Mapas': ('Maps', 'Mapas'),
+    'MVPs': ('MVPs', 'MVPs'),
+    'em grupo com a divisão igual (até %d no mapa)': ('in a party with Even Share (up to %d on the map)', 'en grupo con el reparto equitativo (hasta %d en el mapa)'),
+    '%d missão(ões) entregue(s)': ('%d quest(s) turned in', '%d misión(es) entregada(s)'),
+    'à vista': ('in sight', 'a la vista'),
+    'sumiu': ('gone', 'desapareció'),
+    'renasceu?': ('respawned?', '¿reapareció?'),
+    'Tempo de caça': ('Hunt time', 'Tiempo de caza'),
+    'Achou em': ('Found after', 'Encontrado en'),
+    'Teleportes': ('Teleports', 'Teletransportes'),
+    'Espelhos Convexos': ('Convex Mirrors', 'Espejos Convexos'),
+    'Vezes na tela': ('Times on screen', 'Veces en pantalla'),
+    'Mapa visto': ('Map seen', 'Mapa visto'),
+    'Fim': ('End', 'Final'),
+    'Sessão de farm': ('Farm session', 'Sesión de farm'),
+    'Volta entre %s e %s': ('Back between %s and %s', 'Vuelve entre %s y %s'),
+    'Mapas: %s': ('Maps: %s', 'Mapas: %s'),
+    'achou': ('found', 'encontrado'),
+    'não achou': ('not found', 'no encontrado'),
+    'Achou': ('Found', 'Encontrado'),
+    'medida': ('measured', 'medida'),
+    'pela sua leitura': ('from your reading', 'por tu lectura'),
+    'aproximada': ('approximate', 'aproximada'),
+    'pela lista': ('from the list', 'por la lista'),
+    'valor fixo': ('fixed value', 'valor fijo'),
+    'Em grupo com "Dividido igualmente", os abates dos membros longe de você não aparecem na gravação. Aí a XP por hora, o nível e o tempo até o próximo vêm das suas leituras da barra: a faixa "Ajude a calibrar" pede também para quem não vê abate nenhum (o cardeal que só buffa). Esses trechos não medem o mapa: a XP a mais pode ser de quem matou longe.': ('In a party with "Even Share", the kills of members far from you don\'t show up in the recording. Then XP per hour, the level and the time to the next one come from your readings of the bar: the "Help calibrate" band also asks someone who sees no kill at all (the Cardinal who only buffs). These stretches don\'t measure the map: the extra XP may come from whoever killed far away.', 'En grupo con "Compartir de manera equitativa", las muertes de los miembros lejos de ti no aparecen en la grabación. Entonces la XP por hora, el nivel y el tiempo hasta el siguiente vienen de tus lecturas de la barra: la franja "Ayuda a calibrar" también le pide a quien no ve ninguna muerte (el cardenal que solo da buffs). Esos tramos no miden el mapa: la XP de más puede ser de quien mató lejos.'),
+    'pelas leituras': ('from your readings', 'por tus lecturas'),
+    'só abates vistos': ('seen kills only', 'solo muertes vistas'),
+    'pelas suas leituras': ('from your readings', 'por tus lecturas'),
+    'só os abates vistos': ('seen kills only', 'solo las muertes vistas'),
+    '⟳ Em grupo com “Dividido igualmente”, os abates dos membros longe de você não aparecem na gravação: a XP pelos abates vistos fica abaixo da real. A XP por hora, o nível e o tempo até o próximo passam a vir das suas leituras da barra de XP do jogo.': ("⟳ In a party with “Even Share”, the kills of members far from you don't show up in the recording: the XP from the kills seen is below the real one. XP per hour, the level and the time to the next one come from your readings of the game's XP bar.", '⟳ En grupo con “Compartir de manera equitativa”, las muertes de los miembros lejos de ti no aparecen en la grabación: la XP por las muertes vistas queda por debajo de la real. La XP por hora, el nivel y el tiempo hasta el siguiente pasan a venir de tus lecturas de la barra de XP del juego.'),
+    'Clique em “Informar a XP agora…” (acima) quando a faixa “Ajude a calibrar” pedir.': ('Click “Enter the XP now…” (above) when the “Help calibrate” band asks.', 'Haz clic en “Informar la XP ahora…” (arriba) cuando la franja “Ayuda a calibrar” lo pida.'),
+    'Clique e informe sua XP': ('Click and enter your XP', 'Haz clic e informa tu XP'),
+    '%s agora (pela sua leitura)': ('%s now (from your reading)', '%s ahora (por tu lectura)'),
+    'Mais rápido: clique em “Informar a XP agora…” (acima) e digite o % que a barra de XP do jogo mostra; duas ou três leituras, uma a cada 10 minutos, deixam a medida firme.': ("Quicker: click “Enter the XP now…” (above) and type the % the game's XP bar shows; two or three readings, one every 10 minutes, make the measurement firm.", 'Más rápido: haz clic en “Informar la XP ahora…” (arriba) y escribe el % que muestra la barra de XP del juego; dos o tres lecturas, una cada 10 minutos, dejan la medida firme.'),
+    'agora (pela sua leitura)': ('now (from your reading)', 'ahora (por tu lectura)'),
+    'Sua XP agora': ('Your XP now', 'Tu XP ahora'),
+    'Olhe a barra de XP do jogo e digite o que ela mostra agora.': ("Look at the game's XP bar and type what it shows now.", 'Mira la barra de XP del juego y escribe lo que muestra ahora.'),
+    'XP no nível': ('XP in the level', 'XP en el nivel'),
+    'Digite como a barra mostra (por exemplo, 39,8). Vale o instante em que você abriu esta janela.': ('Type it as the bar shows (for example, 39.8). It counts for the moment you opened this window.', 'Escríbelo como lo muestra la barra (por ejemplo, 39,8). Vale el instante en que abriste esta ventana.'),
+    'Digite só o número, como 28,9': ('Type just the number, like 28.9', 'Escribe solo el número, como 28,9'),
+    'O % do nível vai de 0 a 99,99': ('The level % goes from 0 to 99.99', 'El % del nivel va de 0 a 99,99'),
+    'O nível não bate com o da gravação (%d)': ("The level doesn't match the recording's (%d)", 'El nivel no coincide con el de la grabación (%d)'),
+    'lista × %s, da sua leitura da XP nesta gravação': ('list × %s, from your XP reading in this recording', 'lista × %s, de tu lectura de la XP en esta grabación'),
+    'lista × %s (pela sua leitura da XP nesta gravação)': ('list × %s (from your XP reading in this recording)', 'lista × %s (por tu lectura de la XP en esta grabación)'),
+    'Informar a XP agora…': ('Enter the XP now…', 'Informar la XP ahora…'),
+    'O jeito mais rápido: quando a faixa amarela "Ajude a calibrar" pedir (ou clicando na linha do nível), olhe a barra de XP do jogo e digite o % como ela mostra. Cada leitura vira um ponto de XP conhecida e calibra na hora, sem parar a gravação. Duas ou três leituras, uma a cada 10 minutos, deixam a medida firme.': ('The quickest way: when the yellow "Help calibrate" band asks (or by clicking the level row), look at the game\'s XP bar and type the % as it shows. Each reading becomes a known XP point and calibrates right away, without stopping the recording. Two or three readings, one every 10 minutes, make the measurement firm.', 'La forma más rápida: cuando la franja amarilla "Ayuda a calibrar" lo pida (o haciendo clic en la línea del nivel), mira la barra de XP del juego y escribe el % como lo muestra. Cada lectura se vuelve un punto de XP conocido y calibra en el momento, sin detener la grabación. Dos o tres lecturas, una cada 10 minutos, dejan la medida firme.'),
+    'a XP é dividida entre os membros que estão no mesmo mapa, mesmo quem não bateu nem se mexeu': ("the XP is split among the members on the same map, even those who didn't hit or move", 'la XP se reparte entre los miembros que están en el mismo mapa, incluso quien no golpeó ni se movió'),
+    'Quem está no grupo e em que mapa cada membro está: a gravação traz a lista do grupo de quando ela começou, com o mapa de cada membro e quem está offline, e o jogo manda a lista de novo a cada troca de mapa, entrada ou saída do jogo. O membro conta mesmo parado: quem só acompanha o grupo, sem bater, entra na divisão.': ("Who is in the party and which map each member is on: the recording carries the party list from when it started, with each member's map and who is offline, and the game sends the list again at every map change, login or logout. A member counts even standing still: someone who only follows the party, without hitting, is in the split.", 'Quién está en el grupo y en qué mapa está cada miembro: la grabación trae la lista del grupo de cuando empezó, con el mapa de cada miembro y quién está desconectado, y el juego manda la lista de nuevo en cada cambio de mapa, entrada o salida del juego. El miembro cuenta aunque esté quieto: quien solo acompaña al grupo, sin golpear, entra en el reparto.'),
+    'A divisão igual do grupo (+20% por membro no mapa): a regra da browiki, ainda não conferida com a XP exata do LATAM.': ("The party's Even Share (+20% per member on the map): browiki's rule, not yet checked against LATAM's exact XP.", 'El reparto equitativo del grupo (+20% por miembro en el mapa): la regla de browiki, aún no comprobada con la XP exacta de LATAM.'),
+    'A saída de alguém do grupo: nas gravações de farm em grupo ninguém saiu, então o aviso que o jogo manda nessa hora ainda não foi visto. O programa tira quem saiu da conta e segue a volta para individual que o jogo faz.': ("Someone leaving the party: nobody left in the group farm recordings, so the notice the game sends at that moment hasn't been seen yet. The program removes whoever left from the count and follows the game's switch back to Each Take.", 'La salida de alguien del grupo: en las grabaciones de farmeo en grupo nadie salió, así que el aviso que el juego manda en ese momento aún no se ha visto. El programa quita de la cuenta a quien salió y sigue el regreso a Cada toma que hace el juego.'),
+    'O jogo avisa qual das duas o grupo escolheu na "Divisão da EXP", e o programa segue a escolha a cada abate. Na divisão igual contam todos os membros do grupo que estão no mesmo mapa que você, mesmo parados: a gravação traz a lista do grupo com o mapa de cada um.': ('The game tells which of the two the party chose in "How to share EXP", and the program follows the choice at each kill. With Even Share, every party member on the same map as you counts, even standing still: the recording carries the party list with each one\'s map.', 'El juego avisa cuál de las dos eligió el grupo en "Cómo compartir EXP", y el programa sigue la elección en cada muerte. Con el reparto equitativo cuentan todos los miembros del grupo que están en el mismo mapa que tú, aunque estén quietos: la grabación trae la lista del grupo con el mapa de cada uno.'),
+    'outro · 40%': ('other · 40%', 'otro · 40%'),
+    'Fator de bônus deste exemplo': ('Bonus factor in this example', 'Factor de bono de este ejemplo'),
+    'Quando VIP, Cetro do Coração Lunar, Kafra Buff, manuais, Banquete de Njord e Milagre estão ativos, e o bônus de XP do texto dos itens que você veste: o replay mostra.': ("When VIP, Lunar Heart Scepter, Kafra Buff, manuals, Njord's Feast and Miracle are active, and the XP bonus in the text of the items you wear: the replay shows it.", 'Cuándo VIP, Cetro del Corazón Lunar, Kafra Buff, manuales, Banquete de Njord y Milagro están activos, y el bono de XP del texto de los ítems que llevas: el replay lo muestra.'),
+    'Os monstros do Monster Spotlight: a lista oficial do evento, no período que o programa traz.': ("The Monster Spotlight monsters: the event's official list, for the period the program includes.", 'Los monstruos del Monster Spotlight: la lista oficial del evento, en el período que trae el programa.'),
+    'Os alvos da Oposição: o replay mostra a marca quando você a faz, e o programa a guarda para as próximas gravações.': ('Opposition targets: the replay shows the mark when you make it, and the program keeps it for the next recordings.', 'Los objetivos de la Oposición: el replay muestra la marca cuando la haces, y el programa la guarda para las próximas grabaciones.'),
+    'Quando você morre e se estava protegido contra perder XP (Seguro Estendido gasto na morte, Seguro de Vida ou a proteção da conta): o replay mostra. Sem proteção, cada morte tira 5% da XP do nível, e o programa desconta.': ("When you die and whether you were protected against losing XP (Extended Insurance used at death, Life Insurance or the account's protection): the replay shows it. Without protection, each death takes 5% of the level's XP, and the program subtracts it.", 'Cuándo mueres y si estabas protegido contra perder XP (Seguro Extendido gastado al morir, Seguro de Vida o la protección de la cuenta): el replay lo muestra. Sin protección, cada muerte quita el 5% de la XP del nivel, y el programa lo descuenta.'),
+    'A ordem do quadro dos bônus: medida com a XP exata do jogo, mas nem toda combinação de bônus foi vista.': ("The order in the bonus chart: measured with the game's exact XP, but not every bonus combination has been seen.", 'El orden del cuadro de bonos: medido con la XP exacta del juego, pero no se ha visto toda combinación de bonos.'),
+    'O bônus de atacantes (+25% por jogador a mais que bateu): a regra do rAthena.': ("The attacker bonus (+25% per extra player who hit): rAthena's rule.", 'El bono de atacantes (+25% por cada jugador más que golpeó): la regla de rAthena.'),
+    'A divisão igual do grupo (+20% por membro no mapa): a regra da browiki, ainda não conferida com a XP exata do LATAM. Um membro que o jogo não mostrou por perto fica fora da divisão.': ("The party's Even Share (+20% per member on the map): browiki's rule, not yet checked against LATAM's exact XP. A member the game didn't show nearby is left out of the split.", 'El reparto equitativo del grupo (+20% por miembro en el mapa): la regla de browiki, aún no comprobada con la XP exacta de LATAM. Un miembro que el juego no mostró cerca queda fuera del reparto.'),
+    'O Monster Spotlight fora do período da lista que o programa traz e os eventos que ele não conhece (sazonais, bônus "[Durante o Evento]" dos itens): valem o que você marcar ou a medida do mapa.': ('Monster Spotlight outside the period of the list the program includes, and events it doesn\'t know (seasonal ones, the items\' "[Durante o Evento]" bonuses): what you mark or the map\'s measurement counts.', 'El Monster Spotlight fuera del período de la lista que trae el programa y los eventos que no conoce (de temporada, bonos "[Durante o Evento]" de los ítems): vale lo que marques o la medida del mapa.'),
+    'O jogo não grava no replay a XP que você ganha, só a XP total no começo de cada gravação e a cada subida de nível. Entre esses pontos, o programa soma a XP de cada monstro que você ajudou a matar, pela conta abaixo. As missões e a EXP de MVP entram por fora.': ("The game doesn't record in the replay the XP you gain, only the total XP at the start of each recording and at each level-up. Between those points, the program adds up the XP of each monster you helped kill, using the calculation below. Quests and MVP EXP are added on top.", 'El juego no graba en el replay la XP que ganas, solo la XP total al inicio de cada grabación y en cada subida de nivel. Entre esos puntos, el programa suma la XP de cada monstruo que ayudaste a matar, con la cuenta de abajo. Las misiones y la EXP de MVP se suman aparte.'),
+    'A conta de cada abate': ('The calculation for each kill', 'La cuenta de cada muerte'),
+    'Como os bônus se combinam': ('How the bonuses combine', 'Cómo se combinan los bonos'),
+    'No exemplo: evento do servidor +100%, VIP +20%, Cetro +30%, Banquete de Njord +60%, itens +15%, manual +50%, Kafra Buff +50%, Milagre e um monstro do Monster Spotlight com +20%. Essa ordem foi medida com a XP exata do jogo (os fatores 3,375, 4,875, 6,75, 9,75 e 11,75 bateram). As missões têm outra conta: (1 + manual + Kafra Buff) × Banquete de Njord × Milagre.': ("In the example: server event +100%, VIP +20%, Scepter +30%, Njord's Feast +60%, items +15%, manual +50%, Kafra Buff +50%, Miracle and a Monster Spotlight monster at +20%. This order was measured with the game's exact XP (the factors 3.375, 4.875, 6.75, 9.75 and 11.75 matched). Quests use another calculation: (1 + manual + Kafra Buff) × Njord's Feast × Miracle.", 'En el ejemplo: evento del servidor +100%, VIP +20%, Cetro +30%, Banquete de Njord +60%, ítems +15%, manual +50%, Kafra Buff +50%, Milagro y un monstruo del Monster Spotlight con +20%. Este orden se midió con la XP exacta del juego (los factores 3,375, 4,875, 6,75, 9,75 y 11,75 coincidieron). Las misiones tienen otra cuenta: (1 + manual + Kafra Buff) × Banquete de Njord × Milagro.'),
+    'A sua parte em grupo': ('Your share in a party', 'Tu parte en grupo'),
+    'O jogo avisa qual das duas o grupo escolheu na "Divisão da EXP", e o programa segue a escolha a cada abate. Quem está no mapa ele deduz da vida e da posição dos membros, que o jogo só manda de quem está no mesmo mapa.': ('The game tells which of the two the party chose in "How to share EXP", and the program follows the choice at each kill. Who is on the map it works out from the members\' HP and position, which the game only sends for those on the same map.', 'El juego avisa cuál de las dos eligió el grupo en "Cómo compartir EXP", y el programa sigue la elección en cada muerte. Quién está en el mapa lo deduce de la vida y la posición de los miembros, que el juego solo manda de quien está en el mismo mapa.'),
+    'Quando a estimativa é mais e menos precisa': ('When the estimate is more and less accurate', 'Cuándo la estimación es más y menos precisa'),
+    'XP do monstro': ('Monster XP', 'XP del monstruo'),
+    'da tabela do rAthena e da Divine Pride': ('from the rAthena and Divine Pride tables', 'de la tabla de rAthena y de Divine Pride'),
+    'Penalidade de nível': ('Level penalty', 'Penalización de nivel'),
+    'de 10% a 140%, pela diferença entre o nível do monstro e o seu': ("from 10% to 140%, by the difference between the monster's level and yours", 'del 10% al 140%, por la diferencia entre el nivel del monstruo y el tuyo'),
+    'A sua parte': ('Your share', 'Tu parte'),
+    'pelo seu dano ou pela divisão do grupo (veja abaixo)': ("by your damage or by the party's split (see below)", 'por tu daño o por el reparto del grupo (mira abajo)'),
+    'os bônus, como no quadro abaixo': ('the bonuses, as in the chart below', 'los bonos, como en el cuadro de abajo'),
+    '1 + Evento do servidor + VIP + Cetro do Coração Lunar': ('1 + Server event + VIP + Lunar Heart Scepter', '1 + Evento del servidor + VIP + Cetro del Corazón Lunar'),
+    'somam entre si': ('add up together', 'se suman entre sí'),
+    '1 + Banquete de Njord + equipamentos, visuais e cartas': ("1 + Njord's Feast + equipment, costumes and cards", '1 + Banquete de Njord + equipos, visuales y cartas'),
+    'somam entre si e multiplicam o grupo de cima': ('add up together and multiply the group above', 'se suman entre sí y multiplican el grupo de arriba'),
+    'Manual de combate + Kafra Buff': ('Battle manual + Kafra Buff', 'Manual de combate + Kafra Buff'),
+    'somam por fora; entre os manuais, vale o maior': ('added on the outside; among manuals, the highest counts', 'se suman aparte; entre los manuales, vale el mayor'),
+    'dobra tudo; sem ele, o alvo da Oposição rende ×1,5 ou ×2 nos dias dele': ('doubles everything; without it, the Opposition target gives ×1.5 or ×2 on its days', 'duplica todo; sin él, el objetivo de la Oposición rinde ×1,5 o ×2 en sus días'),
+    'Monster Spotlight': ('Monster Spotlight', 'Monster Spotlight'),
+    '×1,5 ou ×1,2, só nos monstros da lista do evento': ('×1.5 or ×1.2, only on the monsters in the event list', '×1,5 o ×1,2, solo en los monstruos de la lista del evento'),
+    'exemplo': ('example', 'ejemplo'),
+    'cada abate rende a XP do monstro × a penalidade × a sua parte × %s': ('each kill gives the monster XP × the penalty × your share × %s', 'cada muerte rinde la XP del monstruo × la penalización × tu parte × %s'),
+    'Mais precisa': ('More accurate', 'Más precisa'),
+    'Menos precisa': ('Less accurate', 'Menos precisa'),
+    'Dividido individualmente': ('Each Take', 'Cada toma'),
+    'quem bateu ganha pela parte do dano que deu': ('whoever hit gets XP by their share of the damage', 'quien golpeó gana según la parte del daño que hizo'),
+    'Dividido igualmente': ('Even Share', 'Compartir de manera equitativa'),
+    'a XP é dividida entre os membros que estão no mapa, mesmo quem não bateu': ("the XP is split among the members on the map, even those who didn't hit", 'la XP se reparte entre los miembros que están en el mapa, incluso quien no golpeó'),
+    'Num mapa já medido: com duas gravações seguidas de 10 minutos ou uma subida de nível inteira na gravação. Nas gravações de teste, o erro ficou perto de 1% nos trechos com 300 abates ou mais e de 3% nos de menos de 50.': ('On a map already measured: with two back-to-back 10-minute recordings or a whole level-up inside the recording. In the test recordings, the error was about 1% in stretches with 300 kills or more and 3% in those under 50.', 'En un mapa ya medido: con dos grabaciones seguidas de 10 minutos o una subida de nivel entera en la grabación. En las grabaciones de prueba, el error fue de cerca del 1% en los tramos con 300 muertes o más y del 3% en los de menos de 50.'),
+    'Caçando sozinho ou em grupo com "Dividido individualmente".': ('Hunting alone or in a party with "Each Take".', 'Cazando solo o en grupo con "Cada toma".'),
+    'Em mapas comuns, com monstros que a tabela conhece.': ('On regular maps, with monsters the table knows.', 'En mapas comunes, con monstruos que la tabla conoce.'),
+    'Com o evento do servidor marcado certo e os bônus que o replay mostra.': ('With the server event marked correctly and the bonuses the replay shows.', 'Con el evento del servidor marcado correctamente y los bonos que muestra el replay.'),
+    'Em sessões longas, com muitos abates no mesmo mapa.': ('In long sessions, with many kills on the same map.', 'En sesiones largas, con muchas muertes en el mismo mapa.'),
+    'Num mapa ainda sem medida, ou logo depois de o evento do servidor mudar: vale só a lista de bônus.': ('On a map not yet measured, or right after the server event changes: only the bonus list counts.', 'En un mapa aún sin medida, o justo después de que cambie el evento del servidor: vale solo la lista de bonos.'),
+    'Em grupo com "Dividido igualmente": a regra ainda não foi conferida com a XP exata do LATAM.': ('In a party with "Even Share": the rule hasn\'t been checked against LATAM\'s exact XP yet.', 'En grupo con "Compartir de manera equitativa": la regla aún no se comprobó con la XP exacta de LATAM.'),
+    'Com monstros que a tabela não conhece (instâncias novas) ou missões que o programa ainda não aprendeu.': ("With monsters the table doesn't know (new instances) or quests the program hasn't learned yet.", 'Con monstruos que la tabla no conoce (instancias nuevas) o misiones que el programa aún no aprendió.'),
+    'Com muitos golpes de fora da tela ou de invocações.': ('With many hits from off screen or from summons.', 'Con muchos golpes desde fuera de la pantalla o de invocaciones.'),
+    'Em gravações curtas, com poucos abates.': ('In short recordings, with few kills.', 'En grabaciones cortas, con pocas muertes.'),
+    'Com bônus que o replay não mostra: eventos sazonais, bônus "[Durante o Evento]" dos itens e o Monster Spotlight fora da lista que o programa traz.': ('With bonuses the replay doesn\'t show: seasonal events, the items\' "[Durante o Evento]" bonuses and Monster Spotlight outside the list the program includes.', 'Con bonos que el replay no muestra: eventos de temporada, bonos "[Durante o Evento]" de los ítems y el Monster Spotlight fuera de la lista que trae el programa.'),
+    'Bônus de atacantes: +25% para cada jogador a mais que bateu no monstro (até 12).': ('Attacker bonus: +25% for each extra player who hit the monster (up to 12).', 'Bono de atacantes: +25% por cada jugador más que golpeó al monstruo (hasta 12).'),
+    'Bônus do grupo: +20% para cada membro no mapa além do primeiro (até 12).': ('Party bonus: +20% for each member on the map beyond the first (up to 12).', 'Bono del grupo: +20% por cada miembro en el mapa además del primero (hasta 12).'),
+    'Se alguém de fora do grupo também bateu, só a parte do dano que o grupo deu é dividida.': ("If someone outside the party also hit, only the party's share of the damage is split.", 'Si alguien de fuera del grupo también golpeó, solo se reparte la parte del daño que hizo el grupo.'),
+    'você · 60%': ('you · 60%', 'tú · 60%'),
+    'outro jogador · 40%': ('another player · 40%', 'otro jugador · 40%'),
+    'Exemplo: um monstro de %s XP; você deu 60%% do dano e outro jogador, 40%%. Você ganha %s × 60%% × 1,25 = %s; o outro, %s.': ('Example: a monster worth %s XP; you did 60%% of the damage and another player 40%%. You get %s × 60%% × 1.25 = %s; the other, %s.', 'Ejemplo: un monstruo de %s XP; hiciste el 60%% del daño y otro jugador, el 40%%. Ganas %s × 60%% × 1,25 = %s; el otro, %s.'),
+    'Exemplo: um membro mata sozinho um monstro de %s XP, com 4 membros no mapa. A XP vira %s × 1,6 = %s, e cada um dos 4 ganha %s.': ('Example: one member kills a monster worth %s XP alone, with 4 members on the map. The XP becomes %s × 1.6 = %s, and each of the 4 gets %s.', 'Ejemplo: un miembro mata solo a un monstruo de %s XP, con 4 miembros en el mapa. La XP pasa a %s × 1,6 = %s, y cada uno de los 4 gana %s.'),
+    'A "Divisão da EXP" do grupo (Dividido individualmente ou Dividido igualmente): o jogo avisa.': ('The party\'s "How to share EXP" (Each Take or Even Share): the game tells.', 'El "Cómo compartir EXP" del grupo (Cada toma o Compartir de manera equitativa): el juego avisa.'),
+    'A ferramenta de replay não grava a XP ganha: só a total no início de cada gravação.': ("The replay tool doesn't record the XP you gain: only the total at the start of each recording.", 'La herramienta de replay no graba la XP ganada: solo la total al inicio de cada grabación.'),
+    'O programa tenta inferir a XP de cada monstro que você ': ('The program tries to infer the XP of each monster you ', 'El programa intenta inferir la XP de cada monstruo que '),
+    'ajudou a matar': ('helped kill', 'ayudaste a matar'),
+    ' com base em variáveis que, em alguns casos, são conhecidas e, em outros, presumidas.': (' from variables that, in some cases, are known and, in others, presumed.', ' con base en variables que, en algunos casos, son conocidas y, en otros, presumidas.'),
+    'Para ver a lista completa do que sabemos e do que presumimos, ': ('To see the full list of what we know and what we presume, ', 'Para ver la lista completa de lo que sabemos y de lo que presumimos, '),
+    'clique aqui': ('click here', 'haz clic aquí'),
+    'Calibrar: grave 10 min e comece outra': ('Calibrate: record 10 min and start another', 'Calibrar: graba 10 min y empieza otra'),
+    'Como a XP é estimada: o que sabemos e o que presumimos ›': ('How XP is estimated: what we know and what we presume ›', 'Cómo se estima la XP: lo que sabemos y lo que presumimos ›'),
+    'Como funciona': ('How it works', 'Cómo funciona'),
+    'Como a XP é estimada: o que sabemos e o que presumimos': ('How XP is estimated: what we know and what we presume', 'Cómo se estima la XP: lo que sabemos y lo que presumimos'),
+    'O jogo não grava no replay a XP que você ganha, só a XP total no começo de cada gravação e a cada subida de nível. Entre esses pontos, o programa soma a XP de cada monstro que você ajudou a matar: a XP de base dele, com a penalidade de nível, vezes a sua parte (a do seu dano, ou a da divisão igual do grupo), vezes os bônus. As missões e a EXP de MVP entram por fora.': ("The game doesn't record in the replay the XP you gain, only the total XP at the start of each recording and at each level-up. Between those points, the program adds up the XP of each monster you helped kill: its base XP, with the level penalty, times your share (that of your damage, or of the party's even share), times the bonuses. Quests and MVP EXP are added on top.", 'El juego no graba en el replay la XP que ganas, solo la XP total al inicio de cada grabación y en cada subida de nivel. Entre esos puntos, el programa suma la XP de cada monstruo que ayudaste a matar: su XP base, con la penalización de nivel, por tu parte (la de tu daño, o la del reparto igual del grupo), por los bonos. Las misiones y la EXP de MVP se suman aparte.'),
+    'O que sabemos (vem do jogo ou de tabelas conferidas)': ('What we know (from the game or from checked tables)', 'Lo que sabemos (viene del juego o de tablas comprobadas)'),
+    'A XP total no começo de cada gravação e em cada subida de nível: exatas, do próprio jogo.': ('The total XP at the start of each recording and at each level-up: exact, from the game itself.', 'La XP total al inicio de cada grabación y en cada subida de nivel: exactas, del propio juego.'),
+    'Quais monstros morreram e quem deu dano em cada um: o replay grava os golpes.': ('Which monsters died and who damaged each one: the replay records the hits.', 'Qué monstruos murieron y quién dañó a cada uno: el replay graba los golpes.'),
+    'O nível e a XP de base de cada monstro: as tabelas do rAthena e da Divine Pride.': ("Each monster's level and base XP: the rAthena and Divine Pride tables.", 'El nivel y la XP base de cada monstruo: las tablas de rAthena y de Divine Pride.'),
+    'A penalidade pela diferença entre o seu nível e o do monstro: a regra do jogo.': ("The penalty for the gap between your level and the monster's: the game rule.", 'La penalización por la diferencia entre tu nivel y el del monstruo: la regla del juego.'),
+    'A XP de cada nível: a tabela do jogo, com as diferenças do LATAM conferidas.': ('The XP of each level: the game table, with the LATAM differences checked.', 'La XP de cada nivel: la tabla del juego, con las diferencias de LATAM comprobadas.'),
+    'Quando VIP, Cetro do Coração Lunar, Kafra Buff, manuais, Banquete de Njord e Milagre estão ativos: o replay mostra.': ('When VIP, Cetro do Coração Lunar, Kafra Buff, manuals, Banquete de Njord and Milagre are active: the replay shows it.', 'Cuándo VIP, Cetro do Coração Lunar, Kafra Buff, manuales, Banquete de Njord y Milagre están activos: el replay lo muestra.'),
+    'Se o grupo divide a EXP igual ou se cada um fica com a sua: o jogo avisa.': ('Whether the party shares EXP evenly or each keeps their own: the game says so.', 'Si el grupo reparte la EXP igual o si cada uno se queda con la suya: el juego lo avisa.'),
+    'A EXP de MVP: o jogo manda o valor exato.': ('MVP EXP: the game sends the exact value.', 'La EXP de MVP: el juego manda el valor exacto.'),
+    'O que presumimos (pode errar)': ('What we presume (may be wrong)', 'Lo que presumimos (puede fallar)'),
+    'O evento do servidor: o replay não mostra. Vale o que você marcar, ou o que o modo Automático deduz da XP exata.': ("The server event: the replay doesn't show it. What counts is what you mark, or what Automatic mode deduces from the exact XP.", 'El evento del servidor: el replay no lo muestra. Vale lo que marques, o lo que el modo Automático deduce de la XP exacta.'),
+    'Como os bônus se combinam: evento, VIP e Cetro somam entre si; os bônus dos itens e o Banquete de Njord multiplicam esse grupo; manual e Kafra Buff somam por fora; o Milagre dobra tudo. Medido com a XP exata do jogo, mas nem todas as combinações foram vistas.': ("How the bonuses combine: event, VIP and Cetro add up together; item bonuses and Banquete de Njord multiply that group; manual and Kafra Buff add on top; Milagre doubles everything. Measured with the game's exact XP, but not every combination has been seen.", 'Cómo se combinan los bonos: evento, VIP y Cetro se suman entre sí; los bonos de los objetos y el Banquete de Njord multiplican ese grupo; manual y Kafra Buff se suman aparte; el Milagre duplica todo. Medido con la XP exacta del juego, pero no se vieron todas las combinaciones.'),
+    'O bônus de atacantes: +25% na XP do monstro por jogador a mais que bateu nele (a regra do rAthena).': ("The attackers bonus: +25% to the monster's XP for each extra player who hit it (the rAthena rule).", 'El bono de atacantes: +25% en la XP del monstruo por cada jugador más que le pegó (la regla de rAthena).'),
+    'A divisão igual do grupo: +20% por membro além do primeiro, dividido entre os membros no mapa (browiki). Quem está no mapa sai dos sinais de vida e de posição que o jogo manda; um membro sem sinal fica de fora.': ("The party's even share: +20% per member beyond the first, divided among the members on the map (browiki). Who is on the map comes from the HP and position signals the game sends; a member with no signal is left out.", 'El reparto igual del grupo: +20% por miembro además del primero, dividido entre los miembros en el mapa (browiki). Quién está en el mapa sale de las señales de vida y de posición que manda el juego; un miembro sin señal queda fuera.'),
+    'A sua parte do dano: golpes que o replay não mostra (de fora da tela, de algumas invocações) mudam a parte.': ("Your share of the damage: hits the replay doesn't show (off screen, from some summons) change the share.", 'Tu parte del daño: los golpes que el replay no muestra (fuera de la pantalla, de algunas invocaciones) cambian la parte.'),
+    'Monstros novos ou de instância que a tabela não conhece: a XP deles fica de fora (aparece como desconhecida).': ("New or instance monsters the table doesn't know: their XP is left out (it shows as unknown).", 'Monstruos nuevos o de instancia que la tabla no conoce: su XP queda fuera (aparece como desconocida).'),
+    'A XP das missões: só a das missões que o programa conhece ou já aprendeu.': ('Quest XP: only from the quests the program knows or has already learned.', 'La XP de las misiones: solo la de las misiones que el programa conoce o ya aprendió.'),
+    'Eventos que o programa não conhece, como o destaque de monstros e os eventos sazonais.': ("Events the program doesn't know, such as monster spotlights and seasonal events.", 'Eventos que el programa no conoce, como el destaque de monstruos y los eventos de temporada.'),
+    'A XP perdida quando você morre.': ('The XP lost when you die.', 'La XP perdida cuando mueres.'),
+    'Como calibrar (o que deixa a estimativa exata)': ('How to calibrate (what makes the estimate exact)', 'Cómo calibrar (lo que deja la estimación exacta)'),
+    'A melhor forma: grave sessões de 10 minutos e, ao parar uma, comece outra imediatamente (o programa aceita até 3 minutos entre as duas). Cada gravação seguida dá a XP exata do trecho anterior, e o modo Automático passa a corrigir a estimativa daquele mapa com essa medida. Trechos de menos de 10 min não contam.': ("The best way: record 10-minute sessions and, when you stop one, start another right away (the program accepts up to 3 minutes between them). Each back-to-back recording gives the exact XP of the previous stretch, and Automatic mode then corrects that map's estimate with the measurement. Stretches under 10 min don't count.", 'La mejor forma: graba sesiones de 10 minutos y, al detener una, empieza otra de inmediato (el programa acepta hasta 3 minutos entre las dos). Cada grabación seguida da la XP exacta del tramo anterior, y el modo Automático pasa a corregir la estimación de ese mapa con esa medida. Los tramos de menos de 10 min no cuentan.'),
+    'Uma subida de nível inteira dentro da gravação também é uma medida exata.': ('A whole level-up inside the recording is also an exact measurement.', 'Una subida de nivel entera dentro de la grabación también es una medida exacta.'),
+    'Durante a medida, farme no mesmo mapa e com os mesmos bônus, e repita algumas vezes para ela ficar firme.': ('While measuring, farm on the same map with the same bonuses, and repeat a few times so it holds.', 'Durante la medida, farmea en el mismo mapa y con los mismos bonos, y repite algunas veces para que quede firme.'),
+    'Marque os bônus certos na lista "Bônus de XP", principalmente o evento do servidor; quando o evento mudar, meça de novo.': ('Mark the right bonuses in the "XP bonuses" list, mainly the server event; when the event changes, measure again.', 'Marca los bonos correctos en la lista "Bonos de XP", sobre todo el evento del servidor; cuando el evento cambie, vuelve a medir.'),
+    '⟳ %s ainda não tem medida de XP exata: a previsão aqui é só a da lista de bônus. A melhor forma de calibrar: farme 10 minutos neste mapa, pare a gravação no jogo e comece outra imediatamente (o programa aceita até 3 minutos entre as duas), sem trocar de mapa nem de bônus. Cada gravação seguida dá a XP exata do trecho anterior, e o modo Automático passa a usar essa medida neste mapa. Repita algumas vezes para a medida ficar firme.': ('⟳ %s has no exact XP measurement yet: the forecast here comes only from the bonus list. The best way to calibrate: farm 10 minutes on this map, stop the recording in the game and start another right away (the program accepts up to 3 minutes between them), without changing map or bonuses. Each back-to-back recording gives the exact XP of the previous stretch, and Automatic mode then uses that measurement on this map. Repeat a few times so it holds.', '⟳ %s todavía no tiene medida de XP exacta: la previsión aquí sale solo de la lista de bonos. La mejor forma de calibrar: farmea 10 minutos en este mapa, detén la grabación en el juego y empieza otra de inmediato (el programa acepta hasta 3 minutos entre las dos), sin cambiar de mapa ni de bonos. Cada grabación seguida da la XP exacta del tramo anterior, y el modo Automático pasa a usar esa medida en este mapa. Repite algunas veces para que la medida quede firme.'),
+    '⟳ A última medida de XP exata (%s) é de %d dias atrás. Se o evento do servidor mudou ou acabou, a previsão só acerta depois de uma medida nova. A melhor forma de calibrar: farme 10 minutos, pare a gravação no jogo e comece outra imediatamente (o programa aceita até 3 minutos entre as duas). Cada gravação seguida dá a XP exata do trecho anterior.': ('⟳ The last exact XP measurement (%s) is %d days old. If the server event changed or ended, the forecast is only right after a new measurement. The best way to calibrate: farm 10 minutes, stop the recording in the game and start another right away (the program accepts up to 3 minutes between them). Each back-to-back recording gives the exact XP of the previous stretch.', '⟳ La última medida de XP exacta (%s) es de hace %d días. Si el evento del servidor cambió o terminó, la previsión solo acierta después de una medida nueva. La mejor forma de calibrar: farmea 10 minutos, detén la grabación en el juego y empieza otra de inmediato (el programa acepta hasta 3 minutos entre las dos). Cada grabación seguida da la XP exacta del tramo anterior.'),
+    'A XP é uma estimativa': ('XP is an estimate', 'La XP es una estimación'),
+    'O replay não grava a XP ganha. O programa estima pelos monstros e pelos seus bônus.': (
+        "The replay doesn't record the XP you gain. The program estimates it from the monsters and your bonuses.",
+        'El replay no graba la XP ganada. El programa la estima por los monstruos y tus bonos.'),
+    'Para chegar perto, marque os bônus e grave uma subida de nível.': (
+        'To get closer, mark your bonuses and record a level-up.',
+        'Para acercarte, marca los bonos y graba una subida de nivel.'),
+    'Entendi': ('Got it', 'Entendido'),
+    'Como calibrar': ('How to calibrate', 'Cómo calibrar'),
+    'A XP desta aba é uma estimativa': ('The XP on this tab is an estimate', 'La XP de esta pestaña es una estimación'),
+    'O jogo não grava no replay a XP que você ganha, só a XP total no começo de cada gravação. Por isso o programa '
+    'estima: soma a XP de cada monstro que você ajudou a matar (pela tabela do rAthena e da Divine Pride), com a '
+    'penalidade de nível, a sua parte do dano (ou a divisão igual do grupo) e os seus bônus.': (
+        "The game doesn't record in the replay the XP you gain, only the total XP at the start of each recording. So "
+        "the program estimates it: it adds up the XP of each monster you helped kill (from the rAthena and Divine Pride "
+        "tables), with the level penalty, your share of the damage (or the party's even share) and your bonuses.",
+        'El juego no graba en el replay la XP que ganas, solo la XP total al inicio de cada grabación. Por eso el '
+        'programa la estima: suma la XP de cada monstruo que ayudaste a matar (por la tabla de rAthena y de Divine '
+        'Pride), con la penalización de nivel, tu parte del daño (o el reparto igual del grupo) y tus bonos.'),
+    'A estimativa pode errar quando o evento do servidor não está marcado (o replay não mostra o evento); quando os '
+    'monstros são novos ou de instância e a tabela não os conhece (eles aparecem como XP desconhecida); quando há '
+    'missões cuja XP o programa não sabe; quando você morre e perde XP; e no grupo, quando os outros membros não dão '
+    'sinal de que estão no mapa. No replay de outra pessoa, os bônus dela não estão marcados.': (
+        "The estimate can be off when the server event isn't marked (the replay doesn't show the event); when the "
+        "monsters are new or from an instance and the table doesn't know them (they show as unknown XP); when there "
+        "are quests whose XP the program doesn't know; when you die and lose XP; and in a party, when the other "
+        "members give no sign they are on the map. In someone else's replay, their bonuses aren't marked.",
+        'La estimación puede fallar cuando el evento del servidor no está marcado (el replay no muestra el evento); '
+        'cuando los monstruos son nuevos o de instancia y la tabla no los conoce (aparecen como XP desconocida); '
+        'cuando hay misiones cuya XP el programa no sabe; cuando mueres y pierdes XP; y en grupo, cuando los otros '
+        'miembros no dan señal de que están en el mapa. En el replay de otra persona, sus bonos no están marcados.'),
+    'Para chegar perto: marque os bônus certos na lista "Bônus de XP" abaixo (manual, VIP, evento do servidor...). E '
+    'grave uma subida de nível inteira, ou sessões seguidas do mesmo personagem: com a XP exata do começo de cada '
+    'gravação, o programa mede quanto você ganhou de verdade e, no modo Automático, corrige a estimativa com essa '
+    'medida (e descobre o evento do servidor). Trechos de menos de 10 min não contam.': (
+        'To get closer: mark the right bonuses in the "XP bonuses" list below (manual, VIP, server event...). And record '
+        'a whole level-up, or back-to-back sessions of the same character: with the exact XP at the start of each '
+        'recording, the program measures how much you really gained and, in Automatic mode, corrects the estimate with '
+        'that measurement (and finds the server event). Stretches under 10 min don\'t count.',
+        'Para acercarte: marca los bonos correctos en la lista "Bonos de XP" de abajo (manual, VIP, evento del '
+        'servidor...). Y graba una subida de nivel entera, o sesiones seguidas del mismo personaje: con la XP exacta '
+        'del inicio de cada grabación, el programa mide cuánto ganaste de verdad y, en el modo Automático, corrige la '
+        'estimación con esa medida (y descubre el evento del servidor). Los tramos de menos de 10 min no cuentan.'),
+    'Dia comum de trabalho': ('An ordinary workday', 'Un día común de trabajo'),
+    'Uma sessão de produção ou de caçada que não ganhou nenhum outro cartão: o que você criou ou caçou, e em quanto '
+    'tempo': (
+        'A production or hunting session that got no other card: what you made or hunted, and how long it took',
+        'Una sesión de producción o de caza que no ganó ninguna otra tarjeta: lo que creaste o cazaste, y en cuánto '
+        'tiempo'),
+    # teste70: o "Dia comum de trabalho" da caçada
+    '%s abates do grupo': ('%s party kills', '%s muertes del grupo'),
+    '%s e +%s do nível em %s de caça. Bate o ponto e até amanhã.': (
+        '%s and +%s of the level in %s of hunting. Clock out and see you tomorrow.',
+        '%s y +%s del nivel en %s de caza. Marca la salida y hasta mañana.'),
+    '%s em %s de caça. Bate o ponto e até amanhã.': (
+        '%s in %s of hunting. Clock out and see you tomorrow.',
+        '%s en %s de caza. Marca la salida y hasta mañana.'),
+    '%s em %s de produção. Bate o ponto e até amanhã.': (
+        '%s in %s of production. Clock out and see you tomorrow.',
+        '%s en %s de producción. Marca la salida y hasta mañana.'),
+    '%s itens de %d produtos em %s de produção. Bate o ponto e até amanhã.': (
+        '%s items of %d products in %s of production. Clock out and see you tomorrow.',
+        '%s objetos de %d productos en %s de producción. Marca la salida y hasta mañana.'),
+    '%s itens': ('%s items', '%s objetos'),
+    'Buff': ('Buff', 'Buff'),
+    'Aviso no widget': ('Widget alert', 'Aviso en el widget'),
+    'Segundos antes': ('Seconds before', 'Segundos antes'),
+    'Som ao começar': ('Sound at start', 'Sonido al empezar'),
+    'Som ao acabar': ('Sound at end', 'Sonido al terminar'),
+    'Tom': ('Tone', 'Tono'),
+})
+
+# teste64: a caça (o túmulo sem a hora, o som do túmulo, a propriedade, o tamanho e a raça do MVP)
+CATALOG.update({
+    'Achou o túmulo do MVP': ("Found the MVP's tomb", 'Encontraste la tumba del MVP'),
+    '⚠ Clique no túmulo para registrar a hora, ou informe aqui': (
+        '⚠ Click the tomb to record the time, or enter it here',
+        '⚠ Haz clic en la tumba para registrar la hora, o escríbela aquí'),
+    'Volta até %s (túmulo visto às %s, sem a hora da morte)': (
+        'Back by %s (tomb seen at %s, no time of death)',
+        'Vuelve hasta las %s (tumba vista a las %s, sin la hora de la muerte)'),
+    '⌚ Informar a hora': ('⌚ Enter the time', '⌚ Escribir la hora'),
+    'Digitar a hora que o túmulo mostra (se não deu para clicar nele)': (
+        "Type the time the tomb shows (if you couldn't click it)",
+        'Escribir la hora que muestra la tumba (si no pudiste hacer clic)'),
+    'A hora que aparece ao clicar no túmulo de %s (ex.: 23:45):': (
+        "The time shown when you click %s's tomb (e.g. 23:45):",
+        'La hora que aparece al hacer clic en la tumba de %s (ej.: 23:45):'),
+    'Hora no túmulo': ('Time on the tomb', 'Hora en la tumba'),
+    '"%s" não é uma hora. Digite como o túmulo mostra, por exemplo 23:45:': (
+        '"%s" is not a time. Type it as the tomb shows, e.g. 23:45:',
+        '"%s" no es una hora. Escríbela como la muestra la tumba, por ejemplo 23:45:'),
+    'Informar a hora do túmulo…': ("Enter the tomb's time…", 'Escribir la hora de la tumba…'),
+    'Amorfo': ('Formless', 'Amorfo'),
+    'Morto-Vivo': ('Undead', 'No muerto'),
+    'Bruto': ('Brute', 'Bestia'),
+    'Planta': ('Plant', 'Planta'),
+    'Inseto': ('Insect', 'Insecto'),
+    'Peixe': ('Fish', 'Pez'),
+    'Demônio': ('Demon', 'Demonio'),
+    'Humanoide': ('Demi-Human', 'Semihumano'),
+    'Anjo': ('Angel', 'Ángel'),
+    'Dragão': ('Dragon', 'Dragón'),
+})
+
+# teste65: o cenário da XP no grupo (reconhecer, mostrar e trocar; quantos recebem a XP)
+CATALOG.update({
+    'Grupo matando longe': ('Party killing far away', 'Grupo matando lejos'),
+    'Dando leech para %d': ('Giving leech to %d', 'Dando leech a %d'),
+    'Com %d acompanhando': ('With %d following', 'Con %d acompañando'),
+    'Grupo junto (abates à vista)': ('Party together (kills in view)', 'Grupo junto (muertes a la vista)'),
+    'Clique para trocar o cenário ou quantos recebem a XP': (
+        'Click to change the scenario or how many get the XP',
+        'Haz clic para cambiar el escenario o cuántos reciben la XP'),
+    'recebendo': ('getting XP', 'recibiendo'),
+    'escolhido por você': ('chosen by you', 'elegido por ti'),
+    'Automático (agora: %s)': ('Automatic (now: %s)', 'Automático (ahora: %s)'),
+    'sozinho': ('solo', 'solo'),
+    'Abates à vista (leech, slaves, grupo junto)': ('Kills in view (leech, slaves, party together)',
+                                                     'Muertes a la vista (leech, slaves, grupo junto)'),
+    'Membros matando longe (XP pelas leituras)': ('Members killing far away (XP from your readings)',
+                                                   'Miembros matando lejos (XP por tus lecturas)'),
+    'Automático (%d no mapa)': ('Automatic (%d on the map)', 'Automático (%d en el mapa)'),
+    'Recebendo a XP: %d': ('Getting the XP: %d', 'Reciben la XP: %d'),
+    'Vale para esta gravação, neste mapa': ('Applies to this recording, on this map',
+                                            'Vale para esta grabación, en este mapa'),
+})
+
+# teste68: sem a hora da morte, "Sem coleta" no lugar do número (o usuário: "O problema é só esse número sem sentido")
+CATALOG.update({
+    'Sem coleta': ('Not collected', 'Sin registro'),
+    'túmulo visto %s': ('tomb seen %s', 'tumba vista %s'),
+    'sem coleta: clique no túmulo no jogo': ('not collected: click the tomb in the game',
+                                             'sin registro: haz clic en la tumba en el juego'),
+    'morto · sem coleta': ('dead · not collected', 'muerto · sin registro'),
+    'Túmulo visto às %s, sem coleta da hora da morte': ('Tomb seen at %s, time of death not collected',
+                                                         'Tumba vista a las %s, sin registro de la hora de la muerte'),
+    # teste69: a janelinha da hora do túmulo (como a da XP)
+    '"%s" não é uma hora. Digite como o túmulo mostra, por exemplo 23:45': (
+        '"%s" is not a time. Type it as the tomb shows, e.g. 23:45',
+        '"%s" no es una hora. Escríbela como la muestra la tumba, por ejemplo 23:45'),
+    'Digite a hora como o túmulo mostra, por exemplo 23:45': ('Type the time as the tomb shows, e.g. 23:45',
+                                                              'Escribe la hora como la muestra la tumba, por ejemplo 23:45'),
+})
+
+# teste71: a aba Dano (os outros grupos), a aba Alvos por monstro e a soma das sessões do Histórico
+CATALOG.update({
+    'seu grupo': ('your party', 'tu grupo'),
+    'outros grupos': ('other parties', 'otros grupos'),
+    'XP base %s': ('Base XP %s', 'EXP base %s'),
+    'Seu dano: %s': ('Your damage: %s', 'Tu daño: %s'),
+    'Fechar as informações': ('Close the details', 'Cerrar la información'),
+    'Mais informações': ('More details', 'Más información'),
+    'Monstro: %s': ('Monster: %s', 'Monstruo: %s'),
+    'Até %d. Também dá para fixar com o botão direito numa linha das abas XP, Drops e Alvos.': (
+        'Up to %d. You can also pin with a right click on a row of the XP, Drops and Targets tabs.',
+        'Hasta %d. También puedes fijar con clic derecho en una línea de las pestañas XP, Drops y Objetivos.'),
+    'Cada gravação de farm (10 abates ou mais com XP) é salva aqui sozinha quando acaba, e também quando você abre um '
+    'replay de farm. Clique numa para ver o resumo; com Ctrl ou Shift, escolha várias para ver a soma.': (
+        'Each farm recording (10 or more kills with XP) is saved here by itself when it ends, and also when you open a '
+        'farm replay. Click one to see the summary; with Ctrl or Shift, pick several to see them added up.',
+        'Cada grabación de farm (10 muertes o más con XP) se guarda aquí sola cuando termina, y también cuando abres un '
+        'replay de farm. Haz clic en una para ver el resumen; con Ctrl o Shift, elige varias para ver la suma.'),
+    'Cada caça (do ligar ao desligar o modo Caça de MVPs no widget) é salva aqui. Clique numa para ver o resumo; com '
+    'Ctrl ou Shift, escolha várias para ver a soma.': (
+        'Each hunt (from turning MVP Hunt on to turning it off in the widget) is saved here. Click one to see the '
+        'summary; with Ctrl or Shift, pick several to see them added up.',
+        'Cada cacería (de encender a apagar el modo Caza de MVPs en el widget) se guarda aquí. Haz clic en una para ver '
+        'el resumen; con Ctrl o Shift, elige varias para ver la suma.'),
+    'Cada sessão de produção é salva aqui sozinha quando a gravação acaba, e também quando você abre um replay com '
+    'criações. Clique numa para ver o resumo; com Ctrl ou Shift, escolha várias para ver a soma.': (
+        'Each production session is saved here by itself when the recording ends, and also when you open a replay '
+        'with crafting. Click one to see the summary; with Ctrl or Shift, pick several to see them added up.',
+        'Cada sesión de producción se guarda aquí sola cuando la grabación termina, y también cuando abres un replay '
+        'con creaciones. Haz clic en una para ver el resumen; con Ctrl o Shift, elige varias para ver la suma.'),
+    'Os monstros e os itens somam os mais vistos de cada sessão (até 6 de cada uma).': (
+        'Monsters and items add up the most seen of each session (up to 6 from each).',
+        'Los monstruos y los objetos suman los más vistos de cada sesión (hasta 6 de cada una).'),
+    'Sessões': ('Sessions', 'Sesiones'),
+    'Tempo de farm': ('Farm time', 'Tiempo de farm'),
+    'Caças': ('Hunts', 'Cacerías'),
+    'Tempo médio até achar': ('Average time to find', 'Tiempo medio hasta encontrar'),
+    'MVP morto': ('MVP killed', 'MVP muerto'),
+    '%d sessões de farm somadas': ('%d farm sessions added up', '%d sesiones de farm sumadas'),
+    '%d de %d': ('%d of %d', '%d de %d'),
+    '%d caças · achou %d · %s': ('%d hunts · found %d · %s', '%d cacerías · encontró %d · %s'),
+    '%s abates em %d sessões': ('%s kills in %d sessions', '%s muertes en %d sesiones'),
+    '%s abates em 1 sessão': ('%s kills in 1 session', '%s muertes en 1 sesión'),
+    '%d caças somadas': ('%d hunts added up', '%d cacerías sumadas'),
+    '×%s em %d sessões': ('×%s in %d sessions', '×%s en %d sesiones'),
+    '×%s em 1 sessão': ('×%s in 1 session', '×%s en 1 sesión'),
+    'O lucro soma as %d sessões com preço de venda; as outras ficam de fora.': (
+        'The profit adds up the %d sessions with a selling price; the others are left out.',
+        'La ganancia suma las %d sesiones con precio de venta; las otras quedan fuera.'),
+    '%d sessões de produção somadas': ('%d production sessions added up', '%d sesiones de producción sumadas'),
+    # teste72: a lista de itens do Histórico completa
+    '%d itens ocultos no widget ficam de fora (botão direito no widget › Itens ocultos).': (
+        '%d items hidden in the widget are left out (right click on the widget › Hidden items).',
+        '%d objetos ocultos en el widget quedan fuera (clic derecho en el widget › Objetos ocultos).'),
+    'Salva por uma versão anterior: só os 6 itens e os 6 monstros mais vistos. Abra o replay de novo para ver tudo.': (
+        'Saved by an earlier version: only the 6 most seen items and monsters. Open the replay again to see them all.',
+        'Guardada por una versión anterior: solo los 6 objetos y los 6 monstruos más vistos. Abre el replay de nuevo '
+        'para verlo todo.'),
+    'Algumas sessões foram salvas por uma versão anterior, só com os 6 itens e os 6 monstros mais vistos: abra os '
+    'replays de novo para ver tudo.': (
+        'Some sessions were saved by an earlier version, with only the 6 most seen items and monsters: open the '
+        'replays again to see them all.',
+        'Algunas sesiones se guardaron con una versión anterior, solo con los 6 objetos y los 6 monstruos más vistos: '
+        'abre los replays de nuevo para verlo todo.'),
 })

@@ -31,6 +31,8 @@ class TestsTab:
         ttk.Button(bar, text=_("Salvar luta como teste…"), style="An.TButton", command=win.save_test).pack(side="left")
         ttk.Button(bar, text=_("Renomear"), style="An.TButton", command=win.rename_test).pack(side="left", padx=6)
         ttk.Button(bar, text=_("Excluir"), style="An.TButton", command=win.delete_test).pack(side="left")
+        ttk.Button(bar, text=_("Limpar todos"), style="An.TButton", command=win.clear_tests).pack(side="left",
+                                                                                                    padx=(6, 0))
         self.hint = win.label(bar, "", "small", "muted", "panel", anchor="w", justify="left")
         self.hint.pack(side="left", padx=12, fill="x", expand=True)
         ui_parts.follow_wrap(bar, self.hint, int(430 * win.dpi), 200)
@@ -135,7 +137,7 @@ class TestsTab:
         rows = []
         for r in st.records:
             _y, mo, d, hh, mm, _ss = (r.get("recorded_at") or [0] * 6)[:6]
-            rows.append(dict(id=r["id"], title=r.get("label") or r.get("target") or "?", dps=r.get("dps") or 0,
+            rows.append(dict(id=r["id"], title=testes.title(r), dps=r.get("dps") or 0,
                              when="%02d/%02d %02d:%02d" % (d, mo, hh, mm)))
         known = {r["id"] for r in rows}
         if self.ids["a"] not in known:
@@ -179,10 +181,12 @@ class TestsTab:
                 self.equip[side].set([])
                 continue
             _y, mo, d, hh, mm, _ss = (rec.get("recorded_at") or [0] * 6)[:6]
-            h1.configure(text=rec.get("label") or rec.get("target") or "?")
+            skills_only = rec.get("kind") == "skills"      # teste sem dano (spam de Lex Aeterna no boneco)
+            h1.configure(text=testes.title(rec))
             bits = [rec.get("char") or "", rec.get("job") or "", (_("nível %d") % rec["level"]) if rec.get("level") else "",
-                    rec.get("target") if rec.get("label") else "", "%02d/%02d %02d:%02d" % (d, mo, hh, mm),
-                    dur(rec.get("combat_ms") or 0), "DPS %s" % full(round(rec.get("dps") or 0))]
+                    rec.get("target") if (rec.get("label") or skills_only) else "",
+                    "%02d/%02d %02d:%02d" % (d, mo, hh, mm), dur(rec.get("combat_ms") or 0),
+                    _("sem dano") if skills_only else "DPS %s" % full(round(rec.get("dps") or 0))]
             h2.configure(text=" · ".join(x for x in bits if x))
             self.equip[side].set(rec.get("equip") or [], diff=diff, show_empty=True)
         if a is None:

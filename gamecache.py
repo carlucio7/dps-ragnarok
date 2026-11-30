@@ -62,7 +62,7 @@ def items(info_path):
             return got
         mark = stamp(info_path)
         raw = load(ITEMS_FILE, mark)
-        if raw is None or "heals" not in raw:        # resumo de uma versão sem os itens de cura: refaz
+        if raw is None or "heals" not in raw or raw.get("gear_v") != 3:   # resumo de uma versão antiga: refaz
             import itemkind
             import lub
             import visuals
@@ -76,8 +76,10 @@ def items(info_path):
                          if isinstance(v.get("identifiedDisplayName"), str) and v["identifiedDisplayName"].strip()},
                 art={str(i): v["identifiedResourceName"] for i, v in rows
                      if isinstance(v.get("identifiedResourceName"), str) and v["identifiedResourceName"]},
-                table={str(i): [[pct, list(group) if group else None, bool(event)] for pct, group, event in entries]
+                table={str(i): [[pct, list(group) if group else None, event or False, [list(c) for c in cond]]
+                                for pct, group, event, cond in entries]
                        for i, entries in xp.parse_gear(tbl).items()},
+                gear_v=3,                     # 3 (2.0): as condições (refino, nível, grau) e a assinatura do evento
                 kinds={str(i): k for i, k in itemkind.parse_kinds(tbl).items()},
                 classnum={str(i): v["ClassNum"] for i, v in rows
                           if isinstance(v.get("ClassNum"), int) and v["ClassNum"] > 0},
@@ -88,7 +90,8 @@ def items(info_path):
             names={int(i): v for i, v in raw["names"].items()},
             display={int(i): v for i, v in raw["display"].items()},
             art={int(i): v for i, v in raw["art"].items()},
-            table={int(i): [(pct, tuple(group) if group else None, bool(event)) for pct, group, event in entries]
+            table={int(i): [(pct, tuple(group) if group else None, event or False, tuple(tuple(c) for c in cond))
+                            for pct, group, event, cond in entries]
                    for i, entries in raw["table"].items()},
             kinds={int(i): k for i, k in raw["kinds"].items()},
             classnum={int(i): v for i, v in raw["classnum"].items()},

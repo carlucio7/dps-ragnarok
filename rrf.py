@@ -247,6 +247,8 @@ SESSION_STATS = {"str": 1024, "agi": 1025, "vit": 1026, "int": 1027, "dex": 1028
                  "mdef2": 1045, "hit": 1046, "flee": 1047, "crit": 1048, "flee2": 1049, "speed": 1052}
 CT_SESSION2 = 4               # segunda parte da sessão: HP e SP (os atributos de 4ª classe chegam pelo 0x0141)
 SESSION2_STATS = {"maxhp": 2030, "maxsp": 2032}
+# o bônus de cada atributo no começo da gravação (o mesmo do 0x0141 que vem depois: SOR 90 + 246 no Potando)
+SESSION2_BONUS = {"str": 2010, "agi": 2011, "vit": 2012, "int": 2013, "dex": 2014, "luk": 2015}
 
 
 class Session:
@@ -268,12 +270,22 @@ class Session:
             self.job = struct.unpack_from("<I", sess[1014])[0]
         if len(sess.get(1016, b"")) >= 4:
             self.base_level = struct.unpack_from("<I", sess[1016])[0]
+        # nível de classe: o 1019 (50 na Bio do Potando, nível de classe máximo da 4ª classe); a Bancada mostra
+        # como lido do replay e deixa trocar
+        self.job_level = None
+        if len(sess.get(1019, b"")) >= 4 and 1 <= struct.unpack_from("<i", sess[1019])[0] <= 70:
+            self.job_level = struct.unpack_from("<i", sess[1019])[0]
         if len(sess.get(1070, b"")) >= 4:
             self.option = struct.unpack_from("<I", sess[1070])[0]
         # XP: o jogo guarda só a XP de base no início da gravação (1015) e quanto falta no nível (1018)
         self.gid = struct.unpack_from("<I", sess[1011])[0] if len(sess.get(1011, b"")) >= 4 else 0
         self.base_exp = struct.unpack_from("<q", sess[1015])[0] if len(sess.get(1015, b"")) >= 8 else None
         self.next_exp = struct.unpack_from("<q", sess[1018])[0] if len(sess.get(1018, b"")) >= 8 else None
+        # o grupo quando a gravação começou (o usuário, 2026-11-28: a ferramenta de replay do jogo mostra a divisão
+        # desde o começo): 1094 = divisão de EXP (1 = "Dividido igualmente"), 1095 = coleta de itens (a mesma do 0x07d8,
+        # vista num replay só). O 1094 bateu com o primeiro aviso de divisão do fluxo nos 8 replays de grupo
+        self.party_exp = struct.unpack_from("<i", sess[1094])[0] if len(sess.get(1094, b"")) >= 4 else None
+        self.party_item = struct.unpack_from("<i", sess[1095])[0] if len(sess.get(1095, b"")) >= 4 else None
         rd = header.container_chunks(buf, CT_REPLAY_DATA)
         if len(rd) > 5:
             self.player = decode_name(rd[4][1])
@@ -296,6 +308,8 @@ class Session:
             for key, cid in table.items():
                 if len(chunks.get(cid, b"")) >= 4:
                     self.stats[key] = struct.unpack_from("<i", chunks[cid])[0]
+        self.bonus0 = {k: struct.unpack_from("<i", sess2[cid])[0] for k, cid in SESSION2_BONUS.items()
+                       if len(sess2.get(cid, b"")) >= 4}
 
 
 def read_session(path, limit=1 << 16):
@@ -305,11 +319,25 @@ def read_session(path, limit=1 << 16):
     return Session(Header(buf), buf)
 
 
+FRAME_SAMPLE_MS = 250         # o contador de quadros do jogo (o id de cada registro) guardado a cada 250 ms (FPS)
+SLOW_FRAME_MS = 50            # quadro que levou isso ou mais (menos de 20 por segundo): o jogo travou ou se arrastou
+STALL_MS = 100                # quadros lentos seguidos por isso ou mais: uma travada
+
+
 class StreamReader:
     """Le o fluxo de pacotes de forma incremental (o arquivo pode estar crescendo).
 
     `feed(bytes)` recebe o que foi lido a partir de `stream_offset`; registros
     incompletos ficam guardados ate o resto chegar.
+
+    O id de cada registro é o contador de quadros do cliente (sobe a cada quadro desenhado): `frames` guarda
+    (t, quadro) a cada FRAME_SAMPLE_MS e `stalls` cada trecho de quadros lentos seguidos (SLOW_FRAME_MS ou mais cada,
+    medidos entre os registros em que o contador mudou) com STALL_MS ou mais: o jogo travou ou se arrastou. Um trecho
+    sem registro com quadros sendo desenhados não fica guardado: é só silêncio (nada aconteceu) ou a rede.
+    Antes só contava um buraco de 100 ms sem registro com menos de 10 quadros por segundo; com pacotes chegando no
+    meio da travada (o jogo segue lendo a rede e desenha um quadro de vez em quando) não via nada: 2026-11-26, Diva
+    com Ressonância, 0175 e 0182 tiveram 5 e 9 trechos de 0,35 a 0,9 s a 2-20 FPS e só 2 contados em cada; no vídeo
+    do 0177, cada trecho assim ficou com a imagem parada em 52 a 86% do tempo.
     """
 
     def __init__(self, keys, wanted=None):
@@ -319,6 +347,11 @@ class StreamReader:
         self.consumed = 0             # bytes do fluxo ja processados
         self.last_time = 0            # tempo (ms) do ultimo registro, de qualquer tipo
         self.records = 0
+        self.frames = []              # (t, quadro): o contador de quadros do cliente ao longo da gravação
+        self.stalls = []              # (de, até): trechos com o jogo travado
+        self._next_frame = 0
+        self._frame = None            # (t, quadro) do primeiro registro do quadro atual
+        self._slow = None             # [de, até, índice em stalls ou None]: os quadros lentos seguidos até agora
 
     def feed(self, data):
         buf = self._pending + data if self._pending else data
@@ -326,17 +359,44 @@ class StreamReader:
         p, n = 0, len(buf)
         wanted, keys = self.wanted, self.keys
         t = self.last_time
+        frames, stalls, nxt = self.frames, self.stalls, self._next_frame
+        fr_t, fr_rid = self._frame if self._frame is not None else (None, None)
+        slow = self._slow
         while p + REC_HEADER <= n:
-            _rid, t, ln = struct.unpack_from("<iiH", buf, p)
+            rid, t, ln = struct.unpack_from("<iiH", buf, p)
             end = p + REC_HEADER + ln
             if end > n:
                 break
+            if t >= nxt:
+                frames.append((t, rid))
+                nxt = t + FRAME_SAMPLE_MS
+            if fr_t is None:
+                fr_t, fr_rid = t, rid
+            elif rid != fr_rid:
+                # do primeiro registro do quadro anterior até este: rid - fr_rid quadros em t - fr_t ms
+                if rid > fr_rid and t - fr_t >= SLOW_FRAME_MS * (rid - fr_rid):
+                    if slow is not None and slow[1] == fr_t:
+                        slow[1] = t
+                    else:
+                        slow = [fr_t, t, None]
+                    if slow[1] - slow[0] >= STALL_MS:
+                        if slow[2] is None:
+                            slow[2] = len(stalls)
+                            stalls.append((slow[0], slow[1]))
+                        else:
+                            stalls[slow[2]] = (slow[0], slow[1])
+                else:
+                    slow = None
+                fr_t, fr_rid = t, rid
             raw = buf[p + REC_HEADER:end]
             pid = decrypt_head(raw, keys)
             if wanted is None or pid in wanted:
                 out.append((t, pid, decrypt(raw, keys)))
             self.records += 1
             p = end
+        self._next_frame = nxt
+        self._frame = (fr_t, fr_rid) if fr_t is not None else None
+        self._slow = slow
         if p:
             self.last_time = t
         self._pending = buf[p:]
@@ -352,6 +412,11 @@ P_ACT3_NEW = 0x08C8      # ZC_NOTIFY_ACT3 (com isSPDamage)
 P_SKILL = 0x01DE         # ZC_NOTIFY_SKILL
 P_VANISH = 0x0080        # ZC_NOTIFY_VANISH (tipo 1 = morreu)
 P_MAPMOVE = 0x0091       # ZC_NPCACK_MAPMOVE
+P_BOSS_INFO = 0x0293     # ZC_BOSS_INFO: o Espelho Convexo (tipo, x, y, 4 tempos, nome 51)
+# troca de mapa para outro servidor de mapa (mapa, x, y e o endereço do servidor): também é uma troca de mapa. Vem ao ir
+# para o salão de leilões, para Al de Baran e para outras cidades, e ao entrar em algumas instâncias
+P_SERVERMOVE = 0x0AC7    # ZC_NPCACK_SERVERMOVE (com domínio, 156 bytes)
+P_SERVERMOVE_OLD = 0x0092  # ZC_NPCACK_SERVERMOVE antigo (mesmo começo: mapa, x, y)
 P_GROUND_UNIT = 0x09CA   # ZC_SKILL_ENTRY5 (unidade de skill no chao)
 P_GROUND_GONE = 0x0120   # ZC_SKILL_DISAPPEAR: a unidade saiu do chão (acabou, foi apagada ou saiu da visão)
 P_GROUND_SKILL = 0x0117  # ZC_NOTIFY_GROUNDSKILL: skill usada numa célula (Vulcão, Insígnia, Chuva de Meteoros...)
@@ -418,19 +483,68 @@ P_SKILL_FAIL = 0x0110      # ZC_ACK_TOUSESKILL: a skill de quem grava não saiu 
 P_STATS = 0x00BD           # ZC_STATUS: a janela de atributos inteira de quem grava
 P_STAT_PAIR = 0x0141       # ZC_COUPLESTATUS: um atributo de quem grava (base, bônus)
 FAIL_DELAY = 4             # causa do 0x0110: a skill ainda não pode ser usada (recarga ou pós-conjuração)
+FAIL_TARGET = 11          # causa do 0x0110: a skill não vale agora para o alvo (combo fora de ordem: faltou a
+                          # skill de antes, como a Fogueira Espiritual sem o Toque Intercessor)
 # atributos de quem grava que chegam pelo 0x00b0 quando mudam (os nomes são os de Combat.stat_log)
 STAT_PARAMS = {0: "speed", 6: "maxhp", 8: "maxsp", 41: "atk", 42: "atk2", 43: "matk", 44: "matk2", 45: "def",
                46: "def2", 47: "mdef", 48: "mdef2", 49: "hit", 50: "flee", 51: "flee2", 52: "crit", 53: "aspd",
-               225: "patk", 226: "smatk", 227: "res", 228: "mres", 229: "hplus", 230: "crate"}
+               225: "patk", 226: "smatk", 227: "res", 228: "mres", 229: "hplus", 230: "crate",
+               7: "sp", 232: "ap", 233: "maxap", 24: "weight", 25: "maxweight"}
 STAT_PAIRS = {13: "str", 14: "agi", 15: "vit", 16: "int", 17: "dex", 18: "luk",
               219: "pow", 220: "sta", 221: "wis", 222: "spl", 223: "con", 224: "crt"}
 STAT_PACKETS = {P_COOLDOWN, P_ITEM_USE, P_CAST_STOP, P_SKILL_FAIL, P_STATS, P_STAT_PAIR}
 
 STATUS_PACKETS = {P_STATUS, P_STATUS2, P_STATUS3}
+P_MONSTER_INFO = 0x018C    # ZC_MONSTER_INFO: resultado do Sentido, para o grupo todo (classe, nível, HP ATUAL...)
+P_DEVOTION = 0x01CF        # ZC_DEVOTIONLIST: Sacrifício de um Guardião Real, a lista inteira (até 5 protegidos)
+P_GROUP_EXP = 0x0101       # ZC_GROUPINFO_CHANGE: divisão de EXP do grupo (0 = cada um com a sua, 1 = igual)
+P_GROUP_EXP2 = 0x07D8      # ZC_REQ_GROUPINFO_CHANGE_V2: a mesma divisão, com a dos itens
+P_PARTY_MEMBER = 0x0AE4    # ZC_ADD_MEMBER_TO_GROUP: um membro do grupo (classe, nível, mapa, online)
+P_PARTY_LIST = 0x0AE5      # ZC_GROUP_LIST: o grupo inteiro
+P_PARTY_POS = 0x0107       # ZC_NOTIFY_POSITION_TO_GROUPM: membro do grupo no minimapa (só os do mesmo mapa)
+P_PARTY_LEAVE = 0x0105     # ZC_DELETE_MEMBER_FROM_GROUP: um membro saiu do grupo ou foi expulso (AID, nome, motivo)
+P_MVP_EXP = 0x010B         # ZC_MVP_GETTING_SPECIAL_EXP: EXP bônus de MVP de quem grava
+P_MSG = 0x0291             # ZC_MSG: mensagem do sistema pelo número (msgstringtable do jogo)
+P_MSG_VALUE = 0x07E2       # ZC_MSG_VALUE: mensagem com um número
+P_NAME_ALL = 0x0A30        # ZC_ACK_REQNAMEALL2: nome com grupo, clã, cargo no clã e título
+P_LOOK = 0x01D7            # ZC_SPRITE_CHANGE2: o visual de uma unidade trocou (arma, escudo, chapéus, capa)
+P_HP_PCT = 0x0A36          # ZC_HP_INFO_TINY: barra de HP em % (monstros comuns, chefes menores; MVP nunca)
+P_SKILL_ENTRY_OLD = 0x011F # ZC_SKILL_ENTRY: unidade de skill no chão (formato antigo: o do começo da gravação)
+P_EQUIP_DAMAGED = 0x02BB   # ZC_EQUIPITEM_DAMAGED: equipamento quebrou (posição, de quem)
+MSG_INSURANCE = 1833       # "O 'Seguro Estendido' foi consumido automaticamente, pois você morreu."
+MSG_ITEM_REUSE = 1862      # "É possível usar %d segundos mais tarde" (item ainda em recarga)
+# tipo do 0x01d7 -> parte do visual
+LOOK_TYPES = {2: "weapon", 3: "head_bottom", 4: "head_top", 5: "head_mid", 8: "shield", 12: "robe"}
+# criação de itens (aba Produtividade, production.py)
+P_SKILL_LIST = 0x010F      # ZC_SKILLINFO_LIST: as skills de quem grava com o nível (chega no começo da gravação)
+P_CRAFT_LIST = {0x025A, 0x018D}   # ZC_MAKINGITEM_LIST / ZC_MAKABLEITEMLIST: o menu de criação abriu
+P_CRAFT_RESULT = 0x018F    # ZC_ACK_REQMAKINGITEM: 0/2 deu certo, 1/3 falhou (forja, Farmacologia antiga)
+P_MSG_SKILL = 0x07E6       # ZC_MSG_SKILL: skill u16 + mensagem u32 (1573 "Material não existe", 1574 "Sucesso")
+P_CART_OUT = 0x0125        # ZC_DELETE_ITEM_FROM_CART: posição u16, qtd u32 (o item entra na bolsa logo depois)
+P_STORE_OUT = 0x00F6       # ZC_DELETE_ITEM_FROM_STORE: idem, do armazém
+P_SHOP_LIST = 0x0B77       # lista de compra do NPC: item, preço e preço com desconto
+SHOP_PACKETS = {0x00C4, 0x00C6, 0x00CA, P_SHOP_LIST, 0x09D5, 0x09D7}   # comprar/vender no NPC, mercado
+P_LONGPARAM = 0x00B1       # ZC_LONGPAR_CHANGE: zeny (20) de quem grava
+CRAFT_PACKETS = P_CRAFT_LIST | SHOP_PACKETS | {P_CRAFT_RESULT, P_MSG_SKILL, P_CART_OUT, P_STORE_OUT, P_LONGPARAM}
+PROD_PACKETS = CRAFT_PACKETS | {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37}   # o que production.Tracker lê
 WANTED = STAT_PACKETS | DAMAGE_PACKETS | SPAWN_PACKETS | SKILL_USE_PACKETS | CAST_PACKETS | STATUS_PACKETS | POSITION_PACKETS | ITEM_PACKETS | {
-    P_VANISH, P_MAPMOVE, P_GROUND_UNIT, P_HP_INFO, 0x010F, P_PARAM, P_PARTY_HP, P_WEAR, P_TAKEOFF, P_ITEM_ADD,
+    P_VANISH, P_MAPMOVE, P_SERVERMOVE, P_SERVERMOVE_OLD, P_GROUND_UNIT, P_HP_INFO, 0x010F, P_PARAM, P_PARTY_HP, P_WEAR, P_TAKEOFF, P_ITEM_ADD,
     P_OPTION, P_EFFECT, P_RESURRECT, P_SPRITE, P_STARSKILL, P_QUEST_DONE, P_QUEST_HUNT, P_GROUND_GONE,
-    P_GROUND_SKILL, P_BROADCAST, P_QUEST_ADD, P_ITEM_DEL, P_NPC_SAY}
+    P_GROUND_SKILL, P_BROADCAST, P_QUEST_ADD, P_ITEM_DEL, P_NPC_SAY, P_MONSTER_INFO, P_DEVOTION, P_GROUP_EXP,
+    P_GROUP_EXP2, P_PARTY_MEMBER, P_PARTY_LIST, P_PARTY_POS, P_PARTY_LEAVE, P_MVP_EXP, P_MSG, P_MSG_VALUE, P_NAME_ALL, P_LOOK,
+    P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO} | CRAFT_PACKETS
+
+
+def parse_boss_info(d):
+    """0x0293 ZC_BOSS_INFO (70 bytes), do Espelho Convexo: (tipo, x, y, (h1, m1, h2, m2), chave do nome) ou None.
+    Tipo (rAthena e_bossmap_info): 1 vivo, 2 vivo com aviso (o primeiro, ao usar), 3 morto (h1:m1 até renascer), 0 sem
+    chefe. Enquanto o efeito dura (10 min) o servidor manda a posição de novo a cada segundo."""
+    if len(d) < 70:
+        return None
+    kind = d[2]
+    x, y = struct.unpack_from("<ii", d, 3)
+    times = struct.unpack_from("<hhhh", d, 11)
+    return kind, x, y, times, decode_name(d[19:70])
 
 
 def posdir(b):
@@ -565,6 +679,123 @@ class Entity:
 P_INITIAL_SPAWN = 0x0857
 
 
+CT_GROUND_ITEMS = 16          # itens que já estavam no chão quando a gravação começou (pacotes 0x009d)
+CT_GROUND_UNITS = 17          # unidades de skill que já estavam no chão (pacotes 0x011f)
+SNAP_MOVING = 208             # chunk do container 15: quem já estava andando (0x0856, sem GID, nome no byte 75)
+SNAP_STATUS = 401             # chunk do container 15: status visíveis dos outros (aid, efst, total, restante, val1)
+P_INITIAL_WALK = 0x0856
+
+
+def snapshot_packets(header, buf):
+    """Pacotes guardados no começo da gravação que o fluxo não repete: itens no chão (0x009d) e unidades de skill no
+    chão (0x011f). [(id do pacote, dados)], para tratar como se tivessem chegado no tempo 0."""
+    out = []
+    for ct in (CT_GROUND_ITEMS, CT_GROUND_UNITS):
+        for _cid, d in header.container_chunks(buf, ct):
+            if len(d) >= 6:
+                out.append((struct.unpack_from("<H", d)[0], d))
+    return out
+
+
+def initial_positions(header, buf):
+    """{aid: (x, y)} das unidades já na tela quando a gravação começou (0x0857): o PosDir no byte 59 (no LATAM; o
+    rAthena tem 4 bytes a menos antes dele). Conferido no testetumulo.rrf: o túmulo a 5 células de quem grava e outro
+    jogador no mesmo lugar em que reaparece depois."""
+    out = {}
+    for _cid, d in header.container_chunks(buf, CT_INITIAL_ENTITIES):
+        if len(d) < 69 or struct.unpack_from("<H", d)[0] != P_INITIAL_SPAWN:
+            continue
+        aid = struct.unpack_from("<I", d, 5)[0]
+        b0, b1, b2 = d[59], d[60], d[61]
+        out[aid] = ((b0 << 2) | (b1 >> 6), ((b1 & 0x3F) << 4) | (b2 >> 4))
+    return out
+
+
+TOMB_JOB = 565                # o túmulo do MVP (NPC "Túmulo"), onde ele morreu, até renascer
+_TOMB_NAME = re.compile(rb"\x1d(\x1c[A-Za-z0-9+/]{2,8}\x1c)")
+_TOMB_TIME = re.compile(rb"\x1c[A-Za-z0-9+/]{2,8}\x1d(\d{1,2})\x1d(\d{1,2})\x1c")
+
+
+def tomb_say(d):
+    """Uma linha da conversa do túmulo (0x00b4): (aid do NPC, chave do nome do MVP ou None, (hora, minuto) ou None)."""
+    if len(d) < 9:
+        return None
+    aid = struct.unpack_from("<I", d, 4)[0]
+    text = d[8:].split(b"\x00")[0]
+    m = _TOMB_NAME.search(text)
+    tm = _TOMB_TIME.search(text)
+    return (aid, m.group(1).decode("ascii") if m else None,
+            (int(tm.group(1)), int(tm.group(2))) if tm and int(tm.group(1)) < 24 and int(tm.group(2)) < 60 else None)
+
+
+def moving_entities(header, buf):
+    """Quem já estava andando na tela quando a gravação começou (0x0856 no container 15)."""
+    out = []
+    for cid, d in header.container_chunks(buf, CT_INITIAL_ENTITIES):
+        if cid != SNAP_MOVING or len(d) < 76 or struct.unpack_from("<H", d)[0] != P_INITIAL_WALK:
+            continue
+        plen = struct.unpack_from("<H", d, 2)[0]
+        aid = struct.unpack_from("<I", d, 5)[0]
+        job = struct.unpack_from("<h", d, 19)[0]
+        out.append(Entity(aid, 0, OBJ_KIND.get(d[4], "unknown"), job, entity_name(d[75:plen])))
+    return out
+
+
+CT_PARTY = 7                  # o grupo e os amigos quando a gravação começou
+PARTY_MEMBERS = 4015          # bloco do container 7: um registro por membro do grupo (4016 = a lista de amigos)
+
+
+def _tlv_records(d):
+    """Os registros de um bloco de campos (marca de 2 bytes, tamanho de 4, valor), cada um entre as marcas 0xFB e
+    0xFC: [{marca: valor}]."""
+    p, recs, cur = 0, [], None
+    while p + 6 <= len(d):
+        tag, ln = struct.unpack_from("<Hi", d, p)
+        if ln < 0 or p + 6 + ln > len(d):
+            break
+        val = bytes(d[p + 6:p + 6 + ln])
+        p += 6 + ln
+        if tag == 0xFB:
+            cur = {}
+        elif tag == 0xFC:
+            if cur is not None:
+                recs.append(cur)
+            cur = None
+        elif cur is not None:
+            cur[tag] = val
+    return recs
+
+
+def party_at_start(header, buf):
+    """[dict(aid, name, map, online, leader)]: o grupo inteiro quando a gravação começou (container 7, bloco 4015), com
+    o mapa de cada membro e quem está offline. Campos de cada registro: 0xFE conta (AID), 0xFF personagem, 0x102 = 0
+    no líder, 0x103 = 1 offline, 0x104 cor no minimapa, 0x100 nome, 0x101 mapa (.rsw; o offline pode trazer o último
+    mapa). Visto nas 7 gravações de farm em grupo de 2026-11 (os mesmos mapas que a lista do grupo deu depois)."""
+    out = []
+    for cid, d in header.container_chunks(buf, CT_PARTY):
+        if cid != PARTY_MEMBERS:
+            continue
+        for rec in _tlv_records(d):
+            if len(rec.get(0xFE, b"")) != 4:
+                continue
+            num = lambda tag: struct.unpack("<I", rec[tag])[0] if len(rec.get(tag, b"")) == 4 else 0  # noqa: E731
+            offline = bool(num(0x103))
+            where = decode_name(rec.get(0x101, b""))
+            where = where[:-4] if where.lower().endswith((".rsw", ".gat")) else where
+            out.append(dict(aid=num(0xFE), name=decode_name(rec.get(0x100, b"")), map="" if offline else where,
+                            online=not offline, leader=0x102 in rec and num(0x102) == 0))
+    return out
+
+
+def others_statuses_at_start(header, buf):
+    """Status visíveis dos outros no começo da gravação: [(aid, efst, duração total ms, restante ms, val1)]."""
+    out = []
+    for cid, d in header.container_chunks(buf, CT_INITIAL_ENTITIES):
+        if cid == SNAP_STATUS and len(d) >= 20:
+            out.append(struct.unpack_from("<IHIIi", d, 2))
+    return out
+
+
 def initial_entities(header, buf):
     """Entidades ja visiveis quando a gravacao comecou (pacotes 0x0857, sem GID)."""
     out = []
@@ -612,6 +843,17 @@ def parse_quest_hunt(d):
         return out
     except struct.error:
         return []
+
+
+TICK_AT = {P_ACT_LEGACY: 10, P_ACT3: 10, P_ACT3_NEW: 10, P_SKILL: 12}    # relógio do servidor nos pacotes de dano
+
+
+def server_tick(pid, d):
+    """O relógio do servidor (ms) num pacote de dano: quando o golpe aconteceu lá. None se não tem."""
+    at = TICK_AT.get(pid)
+    if at is None or len(d) < at + 4:
+        return None
+    return struct.unpack_from("<I", d, at)[0]
 
 
 def parse_cast(d):
@@ -695,6 +937,118 @@ def parse_stat_pair(d):
         return None
     name = STAT_PAIRS.get(kind)
     return (name, base, plus) if name else None
+
+
+def parse_monster_info(d):
+    """0x018c (Sentido): (classe, nível, tamanho, HP atual, DEF, raça, DEFM, propriedade). Não diz qual unidade: só a
+    classe, então a leitura vale para o monstro dessa classe à vista."""
+    try:
+        return struct.unpack_from("<HHHIHHHH", d, 2)
+    except struct.error:
+        return None
+
+
+def parse_devotion(d):
+    """0x01cf: (Guardião Real, (protegidos...), distância máxima). Cada pacote é a lista inteira dele (até 5)."""
+    try:
+        src = struct.unpack_from("<I", d, 2)[0]
+        targets = tuple(a for a in struct.unpack_from("<5I", d, 6) if a)
+        return src, targets, struct.unpack_from("<H", d, 26)[0]
+    except struct.error:
+        return None
+
+
+def parse_group_exp(d):
+    """0x0101 / 0x07d8: divisão de EXP do grupo (0 = cada um fica com a sua parte, 1 = dividida igual)."""
+    try:
+        return struct.unpack_from("<I", d, 2)[0]
+    except struct.error:
+        return None
+
+
+def _gat(raw):
+    name = decode_name(raw)
+    return name[:-4] if name.lower().endswith(".gat") else name
+
+
+def parse_party_member(d):
+    """0x0ae4: dict(aid, job, level, map, online, leader, name, party) de um membro do grupo. O jogo manda 0 no
+    campo de líder para o líder."""
+    try:
+        aid, _gid, leader, job, level, _x, _y, offline = struct.unpack_from("<IIIhhhhB", d, 2)
+        return dict(aid=aid, job=job, level=level, online=not offline, leader=leader == 0,
+                    party=decode_name(d[23:47]), name=decode_name(d[47:71]), map=_gat(d[71:87]) if not offline else "")
+    except struct.error:
+        return None
+
+
+def parse_party_list(d):
+    """0x0ae5: (nome do grupo, [dict(aid, name, map, leader, online, job, level)]), 54 bytes por membro."""
+    try:
+        plen = min(struct.unpack_from("<H", d, 2)[0], len(d))
+        out = []
+        for o in range(28, plen - 53, 54):
+            aid = struct.unpack_from("<I", d, o)[0]
+            not_leader, offline = d[o + 48], d[o + 49]
+            job, level = struct.unpack_from("<hh", d, o + 50)
+            out.append(dict(aid=aid, name=decode_name(d[o + 8:o + 32]), map=_gat(d[o + 32:o + 48]) if not offline else "",
+                            leader=not not_leader, online=not offline, job=job, level=level))
+        return decode_name(d[4:28]), out
+    except (struct.error, IndexError):
+        return None
+
+
+def parse_party_pos(d):
+    """0x0107: (aid, x, y) de um membro do grupo no minimapa."""
+    try:
+        return struct.unpack_from("<Ihh", d, 2)
+    except struct.error:
+        return None
+
+
+def parse_name_all(d):
+    """0x0a30: (aid, nome, grupo, clã, cargo no clã, id do título)."""
+    try:
+        aid = struct.unpack_from("<I", d, 2)[0]
+        title = struct.unpack_from("<I", d, 102)[0] if len(d) >= 106 else 0
+        return (aid, decode_name(d[6:30]), decode_name(d[30:54]), decode_name(d[54:78]), decode_name(d[78:102]),
+                title)
+    except struct.error:
+        return None
+
+
+def parse_look(d):
+    """0x01d7: (aid, tipo, valor, valor 2). Os tipos que interessam estão em LOOK_TYPES."""
+    try:
+        return struct.unpack_from("<IBii", d, 2)
+    except struct.error:
+        return None
+
+
+def parse_ground_unit_old(d):
+    """0x011f (formato antigo, o das unidades já no chão no começo da gravação): (id da unidade, quem lançou, x, y,
+    tipo, raio, nível). Não traz raio nem nível."""
+    try:
+        unit, caster, x, y = struct.unpack_from("<IIhh", d, 2)
+        return unit, caster, x, y, d[14], 0, 0
+    except (struct.error, IndexError):
+        return None
+
+
+def spawn_extra(pid, d):
+    """O resto do pacote de aparecer de um jogador: dict(level, guild, emblem, sex, weapon, shield, head_top,
+    head_mid, head_bottom, robe). No andando (0x09fd) o tempo do passo entra depois do chapéu de baixo."""
+    try:
+        walk = pid in (P_SPAWN_WALK, P_SPAWN_NEW)
+        tail = 69 if pid == P_SPAWN_STAND else (75 if walk else 68)
+        weapon, shield, bottom = struct.unpack_from("<IIH", d, 27)
+        top, mid = struct.unpack_from("<HH", d, 41 if walk else 37)
+        robe = struct.unpack_from("<H", d, 51 if walk else 47)[0]
+        guild, emblem = struct.unpack_from("<Ih", d, 53 if walk else 49)
+        return dict(level=struct.unpack_from("<h", d, tail)[0], guild=guild, emblem=emblem, sex=d[66 if walk else 62],
+                    weapon=weapon, shield=shield, head_top=top, head_mid=mid, head_bottom=bottom, robe=robe)
+    except (struct.error, IndexError):
+        return None
 
 
 def parse_party_hp(d):

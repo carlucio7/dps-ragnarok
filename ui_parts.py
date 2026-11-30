@@ -239,6 +239,36 @@ class Icons:
         return self.cache[key]
 
 
+def item_photo(win, item_id, px):
+    """O ícone do item (24 × 24 no jogo) no tamanho `px`, redimensionado com qualidade (GDI+) e guardado por janela.
+    None sem o desenho; com o jogo ainda sendo lido, win.icons.waiting fica ligado e quem desenha tenta de novo."""
+    cache = win.__dict__.setdefault("_item_px", {})
+    key = (item_id, int(px))
+    if key in cache:
+        return cache[key]
+    art = xp.GEAR.art.get(item_id)
+    book = sprites.MONSTERS.book
+    if not art or book is None:
+        if (xp.GEAR.table is None or book is None) and clientdata.NAMES.grf and sprites.MONSTERS.error is None:
+            start_loaders()
+            win.icons.waiting = True
+            return None
+        if not art:
+            cache[key] = None
+        return None
+    img = book.icon(art)
+    if not img:
+        cache[key] = None
+        return None
+    w, h, pix = img
+    n = max(8, int(px))
+    raw = gdip.resize(w, h, b"".join(bytes(p) for p in pix), n, n) if gdip.ready() else None
+    data = (base64.b64encode(sprites.png_rgba(n, n, raw)).decode("ascii") if raw is not None
+            else sprites.png_b64(n, n, sprites.resize(w, h, pix, n, n)))
+    cache[key] = tk.PhotoImage(master=win.top, data=data, format="png")
+    return cache[key]
+
+
 class Tip:
     """Dica flutuante (uma janelinha sem moldura) que segue o que está sob o mouse."""
 
@@ -570,7 +600,12 @@ class Butterfly(tk.Canvas):
     """Comparação lado a lado: o nome de cada medida no meio, o valor de A à esquerda e o de B à direita, com uma
     barra de cada lado crescendo a partir do centro. O lado melhor fica em verde, com a diferença em %.
 
-    Linhas: dict(kind="head", name=título) ou dict(name, a, b, a_txt, b_txt, better="high" | "low" | None)."""
+    Linhas: dict(kind="head", name=título), dict(kind="note", name=aviso, tone="warn" (âmbar) | "info" (azul) | None)
+    (o texto inteiro, em quantas linhas precisar), dict(kind="boxes", name=legenda do meio, a=[(rótulo, valor, detalhe)], b=... ou None)
+    (um quadro de cada lado, como os quadros do topo da análise, com a faixa da cor do teste: azul o A, verde o B) ou
+    dict(name, a, b, a_txt, b_txt, better="high" | "low" | None, group=True (a soma das linhas logo abaixo: o nome em
+    destaque), plain=True (o lado melhor só em verde, sem a diferença em % e sem negrito: texto comprido)) ou
+    dict(kind="rule") (uma linha de lado a lado, que divide os grupos)."""
 
     def __init__(self, parent, win, bg="panel"):
         super().__init__(parent, bg=win.c[bg], highlightthickness=0, bd=0, height=10)
@@ -594,20 +629,65 @@ class Butterfly(tk.Canvas):
         self.delete("all")
         W = max(self.winfo_width(), int(200 * z))
         rh = int(26 * z)
-        names = [r["name"] for r in self.rows if r.get("kind") != "head"]
-        mid_w = min(int(W * 0.34), max([f["small"].measure(n) for n in names] + [int(90 * z)]) + int(18 * z))
+        names = [(f["head"] if r.get("group") else f["small"]).measure(r["name"]) for r in self.rows
+                 if r.get("kind") not in ("head", "note", "boxes", "rule")]
+        mid_w = min(int(W * 0.42), max(names + [int(90 * z)]) + int(18 * z))
         cx = W / 2
         lx, rx = cx - mid_w / 2, cx + mid_w / 2          # onde as barras começam, de cada lado
         side_w = lx - int(8 * z)
         y = int(4 * z)
         for r in self.rows:
+            if r.get("kind") == "rule":
+                y += int(5 * z)
+                self.create_line(int(8 * z), y, W - int(8 * z), y, width=max(1, int(2 * z)),
+                                 fill=mix(c["panel"], c["muted"], 0.6))
+                y += int(5 * z)
+                continue
             if r.get("kind") == "head":
                 y += int(6 * z)
                 self.create_line(int(8 * z), y + rh / 2, W - int(8 * z), y + rh / 2, fill=c["grid"])
-                tw = f["head"].measure(r["name"]) + int(16 * z)
+                title = fit(f["head"], r["name"], W - int(32 * z))       # um combo comprido não passa da borda
+                tw = f["head"].measure(title) + int(16 * z)
                 self.create_rectangle(cx - tw / 2, y + 2, cx + tw / 2, y + rh - 2, fill=c["panel"], outline="")
-                self.create_text(cx, y + rh / 2, text=r["name"], font=f["head"], fill=c["fg"])
+                self.create_text(cx, y + rh / 2, text=title, font=f["head"], fill=c["fg"])
                 y += rh
+                continue
+            if r.get("kind") == "boxes":
+                pad, ls_s, ls_h = int(5 * z), f["small"].metrics("linespace"), f["head"].metrics("linespace")
+                bh = pad * 2 + ls_s * 2 + ls_h
+                y += int(4 * z)
+                for side, cells, color in ((-1, r.get("a"), c["accent"]), (1, r.get("b"), c["good"])):
+                    if not cells:
+                        continue
+                    x0, x1 = (int(8 * z), lx - int(6 * z)) if side < 0 else (rx + int(6 * z), W - int(8 * z))
+                    self.create_rectangle(x0, y, x1, y + bh, fill=c["tile"], outline="")
+                    strip = int(4 * z)                    # a faixa na borda de fora, na cor do teste
+                    if side < 0:
+                        self.create_rectangle(x0, y, x0 + strip, y + bh, fill=color, outline="")
+                    else:
+                        self.create_rectangle(x1 - strip, y, x1, y + bh, fill=color, outline="")
+                    cw = (x1 - x0 - strip) / float(len(cells))
+                    left = x0 + (strip if side < 0 else 0)
+                    for i, (label, value, sub) in enumerate(cells):
+                        mx, room = left + cw * i + cw / 2, cw - int(8 * z)
+                        self.create_text(mx, y + pad, anchor="n", text=fit(f["small"], label.upper(), room),
+                                         font=f["small"], fill=c["muted"])
+                        self.create_text(mx, y + pad + ls_s, anchor="n", text=fit(f["head"], value, room),
+                                         font=f["head"], fill=c["fg"])
+                        if sub:
+                            self.create_text(mx, y + pad + ls_s + ls_h, anchor="n", text=fit(f["small"], sub, room),
+                                             font=f["small"], fill=c["muted"])
+                if r.get("name"):
+                    self.create_text(cx, y + bh / 2, text=fit(f["small"], r["name"], mid_w - int(6 * z)),
+                                     font=f["small"], fill=c["muted"])
+                y += bh + int(6 * z)
+                continue
+            if r.get("kind") == "note":
+                tone = {"warn": c["mid"], "info": c["accent"]}.get(r.get("tone"), c["muted"])
+                item = self.create_text(int(12 * z), y + int(4 * z), anchor="nw", text=r["name"], font=f["small"],
+                                        fill=tone, width=W - int(24 * z))
+                box = self.bbox(item)
+                y = (box[3] if box else y + rh) + int(6 * z)
                 continue
             a, b = r.get("a"), r.get("b")
             better = r.get("better")
@@ -617,8 +697,10 @@ class Butterfly(tk.Canvas):
                 win_a = (a > b) if better == "high" else (a < b)
                 win_b = not win_a
             top = max(abs(a) if isinstance(a, (int, float)) else 0, abs(b) if isinstance(b, (int, float)) else 0)
-            self.create_text(cx, y + rh / 2, text=fit(f["small"], r["name"], mid_w - int(6 * z)), font=f["small"],
-                             fill=c["muted"])
+            grp = r.get("group")
+            nf = f["head"] if grp else f["small"]
+            self.create_text(cx, y + rh / 2, text=fit(nf, r["name"], mid_w - int(6 * z)), font=nf,
+                             fill=c["fg"] if grp else c["muted"])
             for side, val, txt, won in ((-1, a, r.get("a_txt"), win_a), (1, b, r.get("b_txt"), win_b)):
                 x0 = lx if side < 0 else rx
                 if top and isinstance(val, (int, float)) and r.get("bar", True):
@@ -626,13 +708,14 @@ class Butterfly(tk.Canvas):
                     col = mix(c["panel"], c["good"] if won else c["accent"], 0.30 if won else 0.16)
                     self.create_rectangle(x0, y + int(4 * z), x0 + side * bw, y + rh - int(4 * z), fill=col, outline="")
                 text = txt if txt is not None else "—"
-                if won and isinstance(a, (int, float)) and isinstance(b, (int, float)):
+                if won and isinstance(a, (int, float)) and isinstance(b, (int, float)) and not r.get("plain"):
                     other = b if side < 0 else a
                     if other:
                         text += "  " + dec("%+.1f%%" % ((val - other) * 100.0 / abs(other)))
                 self.create_text(x0 + side * int(8 * z), y + rh / 2, anchor="e" if side < 0 else "w",
                                  text=fit(f["text"], text, side_w - int(12 * z)),
-                                 font=f["head"] if won else f["text"], fill=c["good"] if won else c["fg"])
+                                 font=f["head"] if won and not r.get("plain") else f["text"],
+                                 fill=c["good"] if won else c["fg"])
             y += rh
         self.configure(height=max(10, y + int(6 * z)))
 

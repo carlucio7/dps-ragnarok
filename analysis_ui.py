@@ -14,7 +14,7 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
-from tkinter import colorchooser, simpledialog, ttk
+from tkinter import colorchooser, messagebox, simpledialog, ttk
 
 import analysis as an
 import clientdata
@@ -47,7 +47,7 @@ SESSION, LATEST = _("Sessão inteira"), _("Último encontro (acompanha)")
 ZOOMS = (0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6)
 # abas pelo nome (a configuração antiga guardava a posição, na ordem de OLD_TABS)
 TABS = ["resumo", "jogadores", "equip", "visuais", "monstros", "drops", "xp", "linha", "buffs", "mortes", "testes",
-        "dedo", "cartoes"]
+        "producao", "dedo", "cartoes", "historico"]
 KEEP_LABELS = [("all", "em todos os personagens"), ("char", "só neste personagem"),
                ("session", "só até fechar o programa")]      # para quem valem os itens marcados (aviso de item)
 # ao vivo, a aba à vista é refeita com dados novos no máximo a cada LIVE_MIN_S, ou a cada LIVE_COST × o que levou
@@ -342,6 +342,8 @@ class Tiles(tk.Frame):
 class ScrollFrame:
     """Área com barra de rolagem vertical (a roda do mouse rola, exceto sobre tabelas)."""
 
+    WATCH_MS = 250                # conteúdo mais baixo que a área: de quanto em quanto tempo ver se ele cresceu
+
     def __init__(self, parent, win, bg="panel"):
         self.canvas = tk.Canvas(parent, bg=win.c[bg], highlightthickness=0, bd=0)
         sb = ttk.Scrollbar(parent, orient="vertical", command=self.canvas.yview, style="An.Vertical.TScrollbar")
@@ -350,8 +352,10 @@ class ScrollFrame:
         self.canvas.pack(side="left", fill="both", expand=True)
         self.inner = tk.Frame(self.canvas, bg=win.c[bg])
         self.item = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
+        self._watch = None
         self.inner.bind("<Configure>", lambda e: self._fit())
         self.canvas.bind("<Configure>", lambda e: self._fit())
+        self.canvas.bind("<Destroy>", lambda e: self._stop_watch(), add="+")
         self.canvas.bind("<Enter>", lambda e: self.canvas.bind_all("<MouseWheel>", self._wheel))
         self.canvas.bind("<Leave>", lambda e: self.canvas.unbind_all("<MouseWheel>"))
 
@@ -360,9 +364,32 @@ class ScrollFrame:
         need, room = self.inner.winfo_reqheight(), c.winfo_height()
         # conteúdo mais alto que a área: o quadro fica com a altura que pede (0) e cresce sozinho quando algo cresce
         # depois (com a altura fixada aqui, o que crescesse ficava cortado no fim, sem <Configure> para refazer a
-        # rolagem); mais baixo que a área: ocupa a área toda
+        # rolagem); mais baixo que a área: ocupa a área toda (as tabelas que esticam vão até embaixo). Preso assim, o
+        # quadro não avisa quando o conteúdo passa a pedir mais: a rolagem ficava na altura da tela e o resto, cortado
+        # (a aba Testes depois de uma comparação curta, a Linha do tempo). _check confere de tempos em tempos
         c.itemconfigure(self.item, width=c.winfo_width(), height=0 if need > room else room)
         c.configure(scrollregion=(0, 0, c.winfo_width(), max(need, room)))
+        if need <= room and self._watch is None:
+            self._watch = c.after(self.WATCH_MS, self._check)
+
+    def _check(self):
+        """O quadro está preso na altura da área: se o conteúdo passou a pedir mais, solta e refaz a rolagem."""
+        self._watch = None
+        try:
+            if self.inner.winfo_reqheight() > self.canvas.winfo_height():
+                self._fit()
+            else:
+                self._watch = self.canvas.after(self.WATCH_MS, self._check)
+        except tk.TclError:                       # a janela fechou
+            pass
+
+    def _stop_watch(self):
+        if self._watch is not None:
+            try:
+                self.canvas.after_cancel(self._watch)
+            except tk.TclError:
+                pass
+            self._watch = None
 
     def _wheel(self, e):
         if e.state & 0x4 or isinstance(e.widget, ttk.Treeview):
@@ -922,6 +949,8 @@ class AnalysisWindow:
         for tiles in self.all_tiles:
             tiles.cols = 0
             tiles.reflow()
+        for board in getattr(self, "boards", ()):    # os quadros desenhados (página "Como funciona" da XP)
+            board.redraw()
         self.tab_pad, self.tab_font = 16, "head"     # a letra mudou: recalcula o que cabe
         self.fit_tabs()
         self.refresh(force=True)
@@ -1068,12 +1097,18 @@ class AnalysisWindow:
         self.build_buffs()
         self.build_deaths()
         self.build_tests()
+        import ui_production
+        self.prod_tab = ui_production.ProductionTab(self, self.nb)
         self.build_dedo()
         import ui_cards
         self.cards_tab = ui_cards.CardsTab(self, self.nb)
+        import ui_history                     # farm, caça de MVPs e produção (teste59)
+        self.history_tab = ui_history.HistoryTab(self, self.nb)
         saved = self.app.cfg.get("an_tab", 0)
         if isinstance(saved, int) and 0 <= saved < len(OLD_TABS):
             saved = OLD_TABS[saved]
+        if saved == "xp" and not self.app.cfg.get("xp_notice_seen"):
+            saved = None          # o usuário (teste53): a aba XP só abre pelo clique enquanto o aviso não foi lido
         if saved in TABS:
             self.select_tab(saved)
 
@@ -1108,6 +1143,7 @@ class AnalysisWindow:
                               "de chão conta para o dono"))
         self.t_players = Table(upper, self, [
             ("name", _("Jogador"), 150, "w", "text"), ("job", _("Classe"), 115, "w", "text"),
+            ("level", _("Nv."), 45, "e", "int"),
             ("total", _("Dano"), 112, "e", "big"), ("dps", "DPS", 95, "e", "big"),
             ("adps", _("DPS ativo"), 95, "e", "big"), ("share", "%", 55, "e", "pct"),
             ("crit_pct", _("Crít."), 55, "e", "pct"), ("max_hit", _("Maior golpe"), 100, "e", "big"),
@@ -1120,6 +1156,12 @@ class AnalysisWindow:
         sub.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.player_nb = sub
         sub.bind("<<NotebookTabChanged>>", lambda e: self.refresh(force=True))
+        # quem é: classe, nível, clã, grupo, o que veste e a Redenção (o que o replay diz de cada um)
+        fp = tk.Frame(sub, bg=self.c["panel"])
+        sub.add(fp, text=_("Perfil"))
+        self.t_pprofile = Table(fp, self, [("key", _("Informação"), 170, "w", "text"),
+                                           ("value", _("Valor"), 420, "w", "text")], height=6)
+        self.t_pprofile.pack(fill="both", expand=True, padx=4, pady=6)
         f1 = tk.Frame(sub, bg=self.c["panel"])
         sub.add(f1, text=_("Habilidades"))
         self.t_pskills = Table(f1, self, [
@@ -1786,8 +1828,8 @@ class AnalysisWindow:
 
     def play_ping(self):
         """Toca o aviso de item com o volume e o tom escolhidos (o som é o do widget)."""
-        import dpsmeter
-        dpsmeter.play_ping(self.app.cfg.get("ping_volume", 40), self.app.cfg.get("ping_tone"))
+        mod = sys.modules[type(self.app).__module__]       # o programa que está rodando (no exe, o __main__)
+        mod.play_ping(self.app.cfg.get("ping_volume", 40), self.app.cfg.get("ping_tone"))
 
     # ------------------------------------------------------------ XP
 
@@ -1799,16 +1841,55 @@ class AnalysisWindow:
             ("est", _("XP estimada no recorte")), ("min", _("XP por minuto")), ("hour", _("XP por hora")),
             ("kills", _("Abates")), ("factor", _("Fator de bônus")), ("level", _("Nível")),
             ("eta", _("Até o próximo nível")), ("real", _("XP real até a próxima gravação"))], min_w=140, dense=True)
+        # o aviso amarelo da XP estimada (o usuário, teste51/52): no alto da aba, da primeira vez que ela abre (para
+        # todo mundo, até quem já usava o programa), até "Entendi"; o texto do usuário, com "ajudou a matar" em
+        # destaque e o "clique aqui" que abre a página "Como funciona"
+        warn = "#f59e0b"
+        box = self.xp_notice_box = tk.Frame(tab, bg=c["tile"], highlightthickness=2, highlightbackground=warn,
+                                            padx=12, pady=8)
+        head = tk.Frame(box, bg=c["tile"])
+        head.pack(fill="x")
+        tk.Label(head, text="⚠", bg=c["tile"], fg=warn, font=("Segoe UI Symbol", -int(20 * self.dpi))).pack(side="left")
+        tk.Label(head, text=_("A XP é uma estimativa"), bg=c["tile"], fg=warn, font=self.f["head"]).pack(side="left",
+                                                                                                        padx=6)
+        note = self.xp_notice_text = tk.Text(box, bg=c["tile"], fg=c["fg"], font=self.f["text"], wrap="word",
+                                             relief="flat", highlightthickness=0, bd=0, height=4, cursor="arrow",
+                                             padx=2, pady=4)
+        bold = tkfont.Font(self.top, font=self.f["text"])
+        bold.configure(weight="bold")
+        link = tkfont.Font(self.top, font=self.f["text"])
+        link.configure(weight="bold", underline=1)
+        self.xp_notice_fonts = (bold, link)
+        note.tag_configure("hl", foreground=warn, font=bold)
+        note.tag_configure("link", foreground=warn, font=link)
+        note.tag_bind("link", "<Button-1>", lambda e: self.show_xp_how())
+        note.tag_bind("link", "<Enter>", lambda e: note.configure(cursor="hand2"))
+        note.tag_bind("link", "<Leave>", lambda e: note.configure(cursor="arrow"))
+        for i, para in enumerate(self.app.xp_notice_parts()):
+            for text, style in para:
+                note.insert("end", text, () if style == "n" else (style,))
+            if i < 2:
+                note.insert("end", "\n")
+        note.configure(state="disabled")
+        note.pack(fill="x", pady=(4, 0))
+        note.bind("<Configure>", lambda e: self.fit_text_height(note))
+        ttk.Button(box, text=_("Entendi"), style="AnAccent.TButton",
+                   command=lambda: self.app.xp_notice_ok()).pack(anchor="e", pady=(6, 0))
         # no alto da aba, sempre à vista: como a conta é feita (abre e fecha) e o relatório de aprendizado
-        acts = tk.Frame(tab, bg=c["panel"])
+        acts = self.xp_acts = tk.Frame(tab, bg=c["panel"])
         acts.pack(fill="x", padx=10, pady=(8, 0))
         ttk.Button(acts, text=_("Relatório de aprendizado…"), style="AnAccent.TButton",
                    command=lambda: self.app.open_report()).pack(side="right")
         self.label(acts, _("o que o programa aprendeu sobre XP e drops; você lê e manda se quiser"), "small", "muted",
                    "panel").pack(side="right", padx=8)
+        # a leitura da XP (teste56): o % da barra do jogo, digitado, calibra na hora
+        # (só numa gravação em andamento: refresh_xp mostra e esconde)
+        self.xp_read_btn = ttk.Button(acts, text=_("Informar a XP agora…"), style="An.TButton",
+                                      command=lambda: self.app.xp_read_open())
+        self.xp_read_shown = False
         self.xp_how = self.label(acts, "", "small", "accent", "panel", anchor="w", cursor="hand2")
         self.xp_how.pack(side="left")
-        self.xp_how.bind("<Button-1>", lambda e: self.xp_toggle_how())
+        self.xp_how.bind("<Button-1>", lambda e: self.show_xp_how())   # a página "Como funciona" (teste52)
         self.xp_how_open = False
         self.xp_tiles.pack(fill="x", padx=10, pady=(6, 0))
         # mapa sem medida depois de 10 min de farm: o aviso de calibrar (só nesta aba e na aba XP do widget)
@@ -1835,6 +1916,7 @@ class AnalysisWindow:
         self.xp_anchor = tk.Frame(tab, bg=c["panel"], height=1)
         self.xp_anchor.pack(fill="x")
         self.xp_toggle_how(False)
+        self.xp_how.configure(text=_("Como a XP é estimada: o que sabemos e o que presumimos ›"))
         pw = ttk.PanedWindow(tab, orient="horizontal", style="An.TPanedwindow")
         pw.pack(fill="both", expand=True, pady=(4, 0))
         left_box = tk.Frame(pw, bg=c["tile"])
@@ -1985,6 +2067,12 @@ class AnalysisWindow:
         self.t_xp_cmp.pack(fill="both", expand=True, padx=6, pady=(0, 6))
         self.label(cmp_tab, _("As duas usam a mesma lista de bônus. A outra gravação é sempre inteira."), "small",
                    "muted", "tile", anchor="w").pack(fill="x", padx=8, pady=(0, 6))
+        # a página "Como funciona" (o usuário, teste52: "uma página na análise, aba de xp, que detalha como tudo
+        # funciona e suas limitações"; teste53: o quadro de como os bônus se combinam, a divisão do grupo explicada e
+        # quando a estimativa é mais e menos precisa)
+        import ui_xphow
+        self.xp_how_page = ui_xphow.build(self, sub)
+        sub.add(self.xp_how_page, text=_("Como funciona"))
         import ui_xpsim
         self.xp_sim = ui_xpsim.XpSim(self, sub)
         sub.add(self.xp_sim.frame, text=_("Simulador"))
@@ -1998,9 +2086,10 @@ class AnalysisWindow:
         self.xp_loaded = False
 
     def xp_sub_changed(self):
-        """Com o Simulador aberto, o gráfico da XP sai da frente (o simulador precisa da altura toda)."""
+        """Com o Simulador ou a página "Como funciona" aberta, o gráfico da XP sai da frente (eles precisam da altura
+        toda)."""
         try:
-            sim = self.xp_sub.index(self.xp_sub.select()) == self.xp_sub.index("end") - 1
+            sim = self.xp_sub.select() in (str(self.xp_sim.frame), str(self.xp_how_page))
         except tk.TclError:
             return
         if sim != self.xp_sim_open:
@@ -2083,6 +2172,42 @@ class AnalysisWindow:
             except tk.TclError:
                 pass
         self._xp_after = self.top.after(600, self.xp_save)
+
+    @staticmethod
+    def fit_text_height(widget):
+        """Um tk.Text só com a altura do que mostra (as linhas quebradas na largura de agora)."""
+        try:
+            n = widget.count("1.0", "end", "displaylines")
+            n = n[0] if isinstance(n, tuple) else n
+            if n and int(widget.cget("height")) != int(n):
+                widget.configure(height=int(n))
+        except (tk.TclError, TypeError, ValueError):
+            pass
+
+    def show_xp_how(self):
+        """A página "Como funciona" da aba XP: o que sabemos e o que presumimos, as limitações e como calibrar."""
+        try:
+            self.select_tab("xp")
+            self.xp_sub.select(self.xp_how_page)
+        except tk.TclError:
+            pass
+
+    def show_xp_notice(self, force=False):
+        """O aviso de que a XP é estimada no alto da aba XP: da primeira vez (até "Entendi") ou, com `force`, pelo
+        "Como calibrar" do widget."""
+        if not force and self.app.cfg.get("xp_notice_seen"):
+            return
+        try:
+            if not self.xp_notice_box.winfo_ismapped():
+                self.xp_notice_box.pack(fill="x", padx=10, pady=(8, 0), before=self.xp_acts)
+        except tk.TclError:
+            pass
+
+    def hide_xp_notice(self):
+        try:
+            self.xp_notice_box.pack_forget()
+        except tk.TclError:
+            pass
 
     def xp_toggle_how(self, open_=None):
         """Abre ou fecha o texto de como a XP é estimada (fechado de início: com a janela baixa ele tomava o espaço
@@ -2179,18 +2304,45 @@ class AnalysisWindow:
             self.xp_calibrated.add(id(c))
             self.app.xp_calibrate(c)
         cfg = self.app.cfg
+        live = self.app.xp_read_live(c)
+        if live != self.xp_read_shown:
+            self.xp_read_shown = live
+            if live:
+                self.xp_read_btn.pack(side="right", padx=(0, 8), before=self.xp_how)
+            else:
+                self.xp_read_btn.pack_forget()
         hint = xp.calibration_hint(c, cfg)
         stale = None if hint else xp.stale_hint(c, cfg)
-        if hint or stale:
-            if hint:
-                text = _("⟳ %s ainda não tem medida de XP exata. Para a previsão valer neste mapa: pare a gravação no "
-                         "jogo e comece outra em até 3 minutos (as duas seguidas dão a XP exata).") % hint
+        # no grupo com a divisão igual, sem ritmo medido ainda: os abates vistos ficam abaixo do real (teste58)
+        party = xp.unseen_now(c, cfg) and xp.party_rate(c, cfg) is None    # membros matando longe (teste65)
+        if party or hint or stale:
+            if party:
+                text = _("⟳ Em grupo com “Dividido igualmente”, os abates dos membros longe de você não aparecem na "
+                         "gravação: a XP pelos abates vistos fica abaixo da real. A XP por hora, o nível e o tempo até "
+                         "o próximo passam a vir das suas leituras da barra de XP do jogo.")
+                if live:
+                    text += " " + _("Clique em “Informar a XP agora…” (acima) quando a faixa “Ajude a calibrar” "
+                                    "pedir.")
+            elif hint:
+                # com a melhor forma de calibrar (o usuário, teste52: "gravar sessões de 10 minutos e imediatamente
+                # começar outra")
+                text = _("⟳ %s ainda não tem medida de XP exata: a previsão aqui é só a da lista de bônus. A melhor "
+                         "forma de calibrar: farme 10 minutos neste mapa, pare a gravação no jogo e comece outra "
+                         "imediatamente (o programa aceita até 3 minutos entre as duas), sem trocar de mapa nem de "
+                         "bônus. Cada gravação seguida dá a XP exata do trecho anterior, e o modo Automático passa a "
+                         "usar essa medida neste mapa. Repita algumas vezes para a medida ficar firme.") % hint
             else:
                 band = ((_("personagens de nível %d+") if xp.band_of(c.session.base_level) == "200+" else
                          _("personagens abaixo do nível %d")) % xp.BAND_LEVEL)
                 text = _("⟳ A última medida de XP exata (%s) é de %d dias atrás. Se o evento do servidor mudou ou "
-                         "acabou, a previsão só acerta depois de uma medida nova: pare a gravação no jogo e comece "
-                         "outra em até 3 minutos (as duas seguidas dão a XP exata).") % (band, stale)
+                         "acabou, a previsão só acerta depois de uma medida nova. A melhor forma de calibrar: farme 10 "
+                         "minutos, pare a gravação no jogo e comece outra imediatamente (o programa aceita até 3 "
+                         "minutos entre as duas). Cada gravação seguida dá a XP exata do trecho anterior.") % (band,
+                                                                                                      stale)
+            if live and not party:      # gravando: a leitura da barra do jogo (teste56) mede sem parar a gravação
+                # (no grupo o texto já diz como)
+                text += " " + _("Mais rápido: clique em “Informar a XP agora…” (acima) e digite o % que a barra de XP "
+                                "do jogo mostra; duas ou três leituras, uma a cada 10 minutos, deixam a medida firme.")
             self.xp_hint.configure(text=text)
             if not self.xp_hint_shown:
                 self.xp_hint.pack(fill="x", padx=12, pady=(6, 0), before=self.xp_anchor)
@@ -2214,10 +2366,15 @@ class AnalysisWindow:
             self.xp_auto_note.pack_forget()
             self.xp_auto_shown = False
         series, est = xp.timeline(c, cfg, self.rng)
+        est = xp.party_est(c, cfg, est, self.rng)      # no grupo: pelas leituras (modo passivo, teste58)
         put = self.xp_tiles.put
         put("est", full(round(est["xp"])), short=num(est["xp"]), color=self.c["accent"])
         if est["pct"] is not None:              # % do nível primeiro, número depois (como no jogo)
             sub = _("do nível · %s XP") % full(round(est["xp"]))
+            if est.get("party") == "leituras":
+                sub += " · " + _("pelas suas leituras")
+            elif est.get("party") == "vistos":
+                sub += " · " + _("só os abates vistos")
             if est["quests"]:
                 sub += " · " + (_("com %d missão(ões)") % len(est["quests"]) if not est["quests_unknown"] else
                                 _("sem a XP de %d missão(ões)") % est["quests_unknown"])
@@ -2253,6 +2410,8 @@ class AnalysisWindow:
         kind, info = est["source"]
         if kind == "medido" and info == "nivel":
             how = _("lista × %s, da subida de nível desta gravação") % dec("%.3f" % est["correction"])
+        elif kind == "medido" and info == "leitura":
+            how = _("lista × %s, da sua leitura da XP nesta gravação") % dec("%.3f" % est["correction"])
         elif kind == "medido":                  # cada mapa usa as medidas dele; senão as de outros personagens nele
             how = {"mapa": _("lista × %s, de %d medidas neste mapa"),
                    "personagens": _("lista × %s, deste mapa medido por outros personagens (%d medidas)"),
@@ -2270,7 +2429,9 @@ class AnalysisWindow:
         prog = meter.level_progress(ses)
         pr = xp.progress(c, cfg)
         if pr is not None and pr["pct"] is not None:   # agora: o último ponto exato + a XP estimada desde ele
+            rs = xp.readings(c, cfg)
             sub = (_("%s agora (sem a XP das missões)") if xp.quests_uncounted(c, cfg)
+                   else _("%s agora (pela sua leitura)") if rs and pr.get("since") == rs[-1][0]
                    else _("%s agora (estimado)")) % dec("%.2f%%" % min(99.99, pr["pct"]))
             if pr.get("deaths") and pr.get("need"):
                 sub += " · " + xp.death_text(pr["deaths"], 100.0 * pr["lost"] / pr["need"])
@@ -2327,7 +2488,8 @@ class AnalysisWindow:
             elif b["status"] is None:
                 text = _("marque se valia")
             elif b["key"] == "gear":
-                pct, who = xp.gear_bonus(c.worn_at(self.rng[1] if self.rng else c.now), event_on, event_off=off)
+                at = self.rng[1] if self.rng else c.now
+                pct, who = xp.gear_bonus(c.worn_at(at), event_on, event_off=off, level=xp.level_at(c, at))
                 if xp.GEAR.loading or xp.GEAR.table is None:
                     text = _("lendo os itens do jogo…")
                     self.refresh_when("gear", "xp", lambda: not xp.GEAR.loading, 800)
@@ -2352,6 +2514,8 @@ class AnalysisWindow:
         corr, how = xp.correction(c, cfg)
         if corr and how == "nivel":
             text = _("lista × %s (subida de nível nesta gravação)") % dec("%.3f" % corr)
+        elif corr and how == "leitura":
+            text = _("lista × %s (pela sua leitura da XP nesta gravação)") % dec("%.3f" % corr)
         elif corr:
             text = {"mapa": _("lista × %s (%d medidas neste mapa)"),
                     "personagens": _("lista × %s (este mapa medido por outros personagens: %d medidas)"),
@@ -2472,13 +2636,8 @@ class AnalysisWindow:
         m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
 
     def xp_toggle_event(self, item):
-        off = set(self.app.cfg.get("xp_event_off") or [])
-        if item in off:
-            off.discard(item)
-        else:
-            off.add(item)
-        self.app.cfg["xp_event_off"] = sorted(off)
-        if item not in off:                        # marcou um item: os bônus de evento passam a contar
+        """Marca ou desmarca o item e os do mesmo evento (o mesmo bloco "[Durante o Evento]" no texto do item)."""
+        if xp.event_toggle(self.app.cfg, item):    # marcou um item: os bônus de evento passam a contar
             self.xp_on["gear_event"].set(True)
         self.xp_save()
 
@@ -2721,6 +2880,8 @@ class AnalysisWindow:
             self.app.cfg["an_tab"] = self.tab_name()
         except tk.TclError:
             pass
+        if self.tab_name() == "xp":
+            self.show_xp_notice()             # da primeira vez que a aba XP abre (teste51)
         # ao abrir a janela o caderno avisa duas vezes (a primeira aba entrando e a última usada): a mesma aba, acabada
         # de refazer, não precisa ser refeita de novo
         if self.tab_name() == getattr(self, "_refreshed_tab", None) and time.monotonic() - self._last < 0.5:
@@ -2798,6 +2959,10 @@ class AnalysisWindow:
             self.refresh_tests()              # o histórico não depende do replay aberto
         elif tab == "cartoes":
             self.cards_tab.refresh()          # nem o gerenciador de cartões
+        elif tab == "historico":
+            self.history_tab.refresh(force=force)     # os históricos valem sem replay
+        elif tab == "producao":
+            self.prod_tab.refresh(c, force=force)     # a Bancada e os cartões valem sem replay
         elif tab == "visuais":
             self.visuals_tab.refresh(c)       # nem o simulador de visuais (sem replay parte de um aprendiz)
         if c is None:
@@ -2889,8 +3054,10 @@ class AnalysisWindow:
             if row["deaths"]:
                 bits.append(_("%d morte(s)") % row["deaths"])
         self.player_title.configure(text="  ·  ".join(b for b in bits if b))
-        sub = self.player_nb.index(self.player_nb.select())
-        if sub == 0:
+        sub = self.player_nb.index(self.player_nb.select()) - 1      # 0 = Perfil
+        if sub < 0:
+            self.t_pprofile.set_rows(an.player_profile(c, aid), lambda r: r["key"])
+        elif sub == 0:
             self.t_pskills.set_rows(an.player_skills(c, self.rng, aid, self.dur_ms), lambda r: r["name"])
         elif sub == 1:
             self.t_ptargets.set_rows(an.player_targets(c, self.rng, aid, self.group_var.get()), lambda r: r["key"])
@@ -3069,13 +3236,16 @@ class AnalysisWindow:
                 now = (_("ativo · %s") % dur(r["left"])) if r["left"] is not None else _("ativo")
             out.append(dict(key=r["name"], name=r["name"], contrib=e["contrib"] if e else None,
                             share=e["share"] if e else None, uptime=r["uptime"], kind_txt=_(r["kind"]), now_txt=now,
-                            kind=r["kind"], desc=e["rule"] if e else meter.status_desc(r.get("efst"))))
+                            kind=r["kind"], desc=e["rule"] if e else an.buff_desc(r), tf=r.get("mob") is not None))
         for e in est.values():
             out.append(dict(key=e["name"], name=e["name"], contrib=e["contrib"], share=e["share"], uptime=e["uptime"],
                             kind_txt=e.get("kind_txt", ""), now_txt="", kind="", desc=e["rule"]))
-        # hierarquia: o que rendeu dano estimado; depois suporte do grupo, buffs de classe, consumíveis e serviços
+        # hierarquia: o que rendeu dano estimado; a Transformação Grand Pere da Carta Jitterbug (+200% contra Neutro,
+        # em rajadas de 5 s: o tempo ativo é pouco, mas é o buff que mais pesa nos golpes dados nela); depois suporte
+        # do grupo, buffs de classe, consumíveis e serviços
         tier = {"Grupo/suporte": 0, "Classe/outros": 1, "Consumível": 2, "Outro": 3, "Serviço": 4}
-        out.sort(key=lambda r: (-(r["contrib"] or 0), tier.get(r["kind"], 1), -(r["uptime"] or 0), r["name"]))
+        out.sort(key=lambda r: (-(r["contrib"] or 0), not r.get("tf"), tier.get(r["kind"], 1), -(r["uptime"] or 0),
+                                r["name"]))
         for i, r in enumerate(out):
             r["rank"] = i + 1
         title = _("Buffs de %s na luta — %% do tempo em combate, vivo (%s)") if buff_rng is not rng else             _("Buffs de %s — %% do tempo em combate, vivo (%s)")
@@ -3380,6 +3550,14 @@ class AnalysisWindow:
                                    style="An.TCombobox", font=self.f["text"])
         self.dd_box.pack(side="left", padx=6)
         self.dd_box.bind("<<ComboboxSelected>>", lambda e: self.dd_pick())
+        # fase: o que faltou em cada uma (os alertas dela e os da luta inteira; nas tabelas, só a coluna dela)
+        self.label(bar, _("Fase:"), color="muted", bg="panel").pack(side="left", padx=(12, 0))
+        self.dd_phase = tk.StringVar(self.top, "")
+        self.dd_phase_box = ttk.Combobox(bar, textvariable=self.dd_phase, width=14, state="readonly",
+                                         style="An.TCombobox", font=self.f["text"])
+        self.dd_phase_box.pack(side="left", padx=6)
+        self.dd_phase_box.bind("<<ComboboxSelected>>", lambda e: self.refresh(force=True))
+        self.dd_view = None
         self.dd_copy = ttk.Button(bar, text=_("Copiar relatório"), style="An.TButton", command=self.copy_dedo)
         self.dd_copy.pack(side="right")
         self.dd_hp = HpPicker(bar, self)
@@ -3489,8 +3667,10 @@ class AnalysisWindow:
                 bar = tk.Frame(f, bg=c["panel"])
                 bar.pack(fill="x", padx=4, pady=(6, 0))
                 self.dd_only = tk.BooleanVar(self.top, True)
-                ttk.Checkbutton(bar, text=_("Só o que faltou (abaixo de 50% em alguma fase)"), variable=self.dd_only,
-                                style="An.TCheckbutton", command=lambda: self.refresh(force=True)).pack(side="left")
+                self.dd_only_box = ttk.Checkbutton(bar, text=_("Só o que faltou (abaixo de 50% em alguma fase)"),
+                                                   variable=self.dd_only, style="An.TCheckbutton",
+                                                   command=lambda: self.refresh(force=True))
+                self.dd_only_box.pack(side="left")
             if key == "risk":
                 note = self.label(f, _("Só na fase 3 do Betelgeuse, de 1 s antes a 16 s depois de ele aparecer. "
                                        "Zona segura: a coluna 2 ← abaixo do Betel (de 2 ← 1 ↓ a 2 ← 6 ↓), 1 → 1 ↓ "
@@ -3521,7 +3701,10 @@ class AnalysisWindow:
         if self.dd_var.get() != label:
             self.dd_var.set(label)
         if self.dd_key is None:
-            self.dd_result = None
+            self.dd_result = self.dd_view = None
+            self.dd_phase_box["values"] = []
+            self.dd_phase.set("")
+            self.dd_phase_box.configure(state="disabled")
             self.dd_hp.sync(c, None)
             self.dd_title.configure(text=_("Nenhuma luta contra chefe neste recorte"))
             self.dd_sub.configure(text=_("O Dedo Duro olha as lutas contra MVPs, chefes de instância e bonecos de treino."))
@@ -3539,7 +3722,17 @@ class AnalysisWindow:
             self.dd_cache = (sig, dd.analyze(c, self.dd_key, self.rng))
         r = self.dd_result = self.dd_cache[1]
         if r is None:
+            self.dd_view = None
             return
+        # a fase escolhida: a luta nova volta para "Todas as fases" se não tiver a fase que estava escolhida
+        names = r.get("phase_names") or []
+        values = [r["whole"]] + names if len(names) > 1 else [r["whole"]]
+        if list(self.dd_phase_box["values"]) != values:
+            self.dd_phase_box["values"] = values
+        if self.dd_phase.get() not in values:
+            self.dd_phase.set(r["whole"])
+        self.dd_phase_box.configure(state="readonly" if len(values) > 1 else "disabled")
+        v = self.dd_view = dd.phase_view(r, self.dd_phase.get())
         f = next(f for f in fights if f["key"] == self.dd_key)
         kind = _("MVP") if f["mvp"] else (_("boneco de treino") if f["dummy"] else _("chefe"))
         self.dd_title.configure(text="%s%s — %s" % ("★ " if f["mvp"] else "", r["name"].replace(" ★", ""), kind),
@@ -3558,11 +3751,12 @@ class AnalysisWindow:
         if r["reflect"]["used"]:
             bits.append(_("usa Dor Máxima (reflete dano)"))
         self.dd_sub.configure(text=" · ".join(bits))
-        counts = collections.Counter(a["sev"] for a in r["alerts"])
-        self.dd_counts.configure(text=_("grupo: ● %d grave%s   ◐ %d atenção") % (
-            counts[2], "s" if counts[2] != 1 else "", counts[1]))
-        self.dd_fill(self.dd_group, r, party=True)
-        self.dd_fill(self.dd_other, r, party=False)
+        counts = collections.Counter(a["sev"] for a in v["alerts"])
+        self.dd_counts.configure(text=(("%s · " % v["phase"]) if v.get("phase") else "")
+                                 + _("grupo: ● %d grave%s   ◐ %d atenção") % (counts[2], "s" if counts[2] != 1 else "",
+                                                                             counts[1]))
+        self.dd_fill(self.dd_group, v, party=True)
+        self.dd_fill(self.dd_other, v, party=False)
         try:
             self.dd_nb.tab(0, text=_("Grupo (%d)") % len(r["party"]))
             self.dd_nb.tab(1, text=_("Fora do grupo (%d)") % len(r["others"]))
@@ -3595,22 +3789,41 @@ class AnalysisWindow:
             if multi or p.get("marked"):
                 titles["p%d" % (i + 1)] = _("Fase %d") % p["n"]
         phase_keys = ["p1", "p2", "p3"][:max(1, min(3, n))]
+        pi = r.get("phase_i")                         # fase escolhida no filtro: só a coluna dela
+        if pi is not None and pi < 3:
+            phase_keys = ["p%d" % (pi + 1)]
+
+        def low(b):
+            """O buff ficou abaixo de 50% (na fase escolhida, ou em alguma fase)?"""
+            if pi is None:
+                return b["worst"] is not None and b["worst"] < dd.BAD
+            ups = b.get("ups") or ()
+            return pi < len(ups) and isinstance(ups[pi], float) and ups[pi] < dd.BAD
         color = lambda row: self.color_of(row.get("aid"))
         t = side["tables"]
         if party:
+            self.dd_only_box.configure(text=_("Só o que faltou (abaixo de 50% nesta fase)") if pi is not None
+                                       else _("Só o que faltou (abaixo de 50% em alguma fase)"))
             rows = r["buffs"]
             if self.dd_only.get():
-                rows = [b for b in rows if b["worst"] is not None and b["worst"] < dd.BAD]
+                rows = [b for b in rows if low(b)]
             for b in rows:
                 b["kind_txt"] = _(b["kind"])
             tb = t["buffs"]
             tb.show([k for k, *_x in tb.columns if not k.startswith("p") or k in phase_keys], titles)
             tb.set_rows(rows, lambda b: b["key"],
-                        lambda b: ["bad"] if b["worst"] is not None and b["worst"] < dd.BAD and b["kind"] == "grupo"
-                        else (["me"] if b["me"] else []), color)
+                        lambda b: ["bad"] if low(b) and b["kind"] == "grupo" else (["me"] if b["me"] else []), color)
             td = t["debuffs"]
             td.show([k for k, *_x in td.columns if not k.startswith("p") or k in phase_keys], titles)
-            td.set_rows(r["debuffs"], lambda d: d["key"], lambda d: ["bad"] if d["bad"] else [])
+
+            def dbad(d):
+                """Debuff abaixo do que precisa na fase escolhida (a Lex, sem "ups", vale pela luta toda)."""
+                ups = d.get("ups")
+                if pi is None or ups is None:
+                    return d["bad"]
+                u = ups[pi] if pi < len(ups) else None
+                return isinstance(u, float) and u < d.get("need", dd.BAD)
+            td.set_rows(r["debuffs"], lambda d: d["key"], lambda d: ["bad"] if dbad(d) else [])
             t["poison"].set_rows(r["poison"], lambda x: x["key"], lambda x: ["mid"] if x["bad"] else [], color)
         claw = r["claw"] if party else r["o_claw"]
         for g in claw:
@@ -3637,7 +3850,7 @@ class AnalysisWindow:
         if c is None or self.dd_result is None:
             return
         self.top.clipboard_clear()
-        self.top.clipboard_append(dd.report_text(c, self.dd_result))
+        self.top.clipboard_append(dd.report_text(c, self.dd_view or self.dd_result))
         self.dd_copy.configure(text=_("Copiado!"))
         self.top.after(1500, lambda: self.dd_copy.configure(text=_("Copiar relatório")))
 
@@ -3714,7 +3927,18 @@ class AnalysisWindow:
         rec = self.tests_tab.focused()
         if rec is not None:
             self.store().delete([rec["id"]])
+            self.app.tests_seen.add(rec.get("key"))     # a gravação ainda aberta não salva a luta de novo
             self.refresh(force=True)
+
+    def clear_tests(self):
+        """Apaga todos os testes salvos, depois de confirmar."""
+        n = len(self.store().records)
+        if not n or not messagebox.askyesno(
+                _("Limpar todos os testes"), _("Apagar os %d testes salvos? Não dá para desfazer.") % n,
+                icon="warning", parent=self.top):
+            return
+        self.app.tests_seen.update(self.store().clear())
+        self.refresh(force=True)
 
     def copy_ranking(self):
         c = self.combat()

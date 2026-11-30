@@ -73,6 +73,10 @@ class Shooter:
         import tkinter as tk
         import analysis_ui
         import dpsmeter
+        # o script que importou o dpsmeter antes do Shooter (para trocar o load_config) leu o caminho da configuração
+        # da pessoa: tudo passa a ir para a pasta do teste (os históricos, o aprendizado, a configuração)
+        dpsmeter.CONFIG_PATH = os.environ["RODPS_CONFIG"]
+        dpsmeter.LEARN_PATH = os.path.join(out, "aprendizado.json")
 
         def quiet(win):                  # nos testes a análise abre atrás das outras janelas (não toma a frente)
             try:

@@ -1,5 +1,6 @@
 """Agregacao de dano (encontros, ranking, skills) e leitura ao vivo da pasta Replay."""
 
+import array
 import bisect
 import collections
 import json
@@ -12,6 +13,7 @@ import time
 
 import clientdata
 import i18n
+import production
 import rrf
 from i18n import _
 from fmt import num as _num
@@ -30,15 +32,27 @@ MAX_PHASE_GAP_MS = 60000
 PHASE_MARKERS = {20351: 3}
 MARKER_JOBS = {20112, 20351}
 MARK_EARLY_MS = 3000
+# A marca vale só no começo da fase: na última, até 10 s depois de ela aparecer. Sem esse limite, um disco visto
+# minutos depois (a fase 3 de outra tentativa) virava "Fase 3" de uma luta anterior que nem chegou lá, e os chefes
+# menores da Torre (Quimera, Baronesa) saíam como "Fase 3" (testebetel.rrf, 2026-11-25)
+MARK_LATE_MS = 10000
 # Milagre Solar, Lunar e Estelar (Mestre Taekwon/Imperador Celeste): o servidor liga o status 160 por 1 hora,
 # sem ícone no cliente; enquanto dura, todo monstro é alvo estelar (+XP com a Bênção Estelar)
 MIRACLE_EFST = 160
 MIRACLE_MIN_MS = 3000000
 MIRACLE_SAME_PROC_MS = 5000           # dois "ligou" em menos de 5 s são o mesmo proc
+# Transformação em monstro de uma carta ou item ao atacar (ACTIVE_MONSTER_TRANSFORM; val1 = o monstro). A do
+# Grand Pere é o "piano" da Carta Jitterbug (com as Cartas Pere Cantante e Pere Dançante): +200% de dano físico e
+# mágico contra Neutro e 2.000 de HP. O jogo manda o começo sem o tempo (9999) e o fim 5 s depois em todas as
+# gravações (sdad.rrf e as dos outros clientes da mesma luta, 2026-11-24), embora a carta diga 6 s
+TRANSFORM_EFST = 665
+PIANO_MOB = 3073
+TRANSFORM_MS = {PIANO_MOB: 5000}      # duração medida por monstro, para o contador e o fim sem o aviso
 # O jogo avisa o fim de um buff quando ele acaba, também antes da hora (em 80 gravações, 13.482 avisos assim);
 # 31 de ~32.600 passaram do tempo sem o aviso (Magnificat, Proteção Lunar...): passado STATUS_GRACE_MS do fim
 # pelo tempo que o jogo mandou, ele acaba ali (antes ficava "ativo" até o fim da gravação)
 STATUS_GRACE_MS = 5000
+PARTY_SEEN_MS = 20000                    # os sinais de um membro do grupo no mapa: um a cada 20 s (divisão igual)
 NO_TIMER_MS = (9999, 999999)         # "falta 9999 ms" / "999999": o jogo não diz quanto falta
 LOOT_KILL_MS = 2000           # o item cai até isso depois de o monstro morrer
 LOOT_MATCH_MS = 1500          # sumiu do chão e entrou na bolsa de quem grava com essa diferença: foi ele que pegou          # a unidade marcadora aparece até isso antes do monstro da fase (Betelgeuse: ~0,9 s)
@@ -88,8 +102,10 @@ clientdata.NAMES.pt_monsters = {int(k): v["name"] for k, v in MONSTERS.items() i
 def game_name(kind, ident, pt=None):
     """Nome do jogo no idioma escolhido: o português da base do medidor, ou o do cliente (instalação
     do jogador, depois a cópia do pacote) em inglês e espanhol. Em português, o cliente só completa
-    o que a base não tem (conteúdo novo)."""
-    if i18n.LANG == "pt" and pt:
+    o que a base não tem (conteúdo novo). Itens são a exceção: o jogo renomeia itens (a base dizia "Espada
+    Básica do Glaciar Sombrio [1]" onde o jogo mostra "Espada Vil Invernal [1]"), então o nome do jogo
+    instalado vem primeiro e a base fica para quando o jogo não está instalado."""
+    if i18n.LANG == "pt" and pt and kind != "item":
         return pt
     return clientdata.NAMES.game_name(kind, ident) or BUNDLED_NAMES.get(kind, {}).get(str(ident)) or pt
 
@@ -239,6 +255,11 @@ def rathena_boss(mob_id):
 
 STATUSES = _load("status.json")
 EFST = _load("efst.json")             # id -> nome interno e skills que aplicam (gerado do rAthena)
+# status da LATAM que o rAthena não tem: o efeito de uma skill em quem a usou, nomeado pela skill. Nos replays
+# (2026-11-26) ligam no mesmo instante do uso e duram ~4,5 s: 1404 Constelação e 1406 Explosão Galáctica (Mestre
+# Celestial); antes apareciam como "Status 1404" e "Status 1406"
+for _k, _v in {"1404": {"c": "LATAM_SKILL_5471", "s": [5471]}, "1406": {"c": "LATAM_SKILL_5473", "s": [5473]}}.items():
+    EFST.setdefault(_k, _v)
 ITEMS = _load("item.json")
 RANDOM_OPTIONS = _load("randomopt.json")
 
@@ -288,10 +309,21 @@ MOB_DEBUFFS.add(129)                  # Prisão de Teia: a base não nomeia o st
 # Status de sistema que não são buff de verdade (tempo de pós-conjuração, recarga de item...)
 SYSTEM_EFST = ("POSTDELAY", "REUSE_", "PLAYTIME", "HEAD_EQUIPMENT", "SPECIALZONE", "WEIGHTOVER", "_PLACE",
                "ACTIONDELAY", "ENSEMBLEFATIGUE", "ASSISTANT_VENDING", "MONSTER_TRANSFORM", "USE_SKILL_SP_SPA",
-               "GET_CNT_UNREAD", "STAR_MONSTER")
-SERVICE_EFST = ("AID_PERIOD_", "PERIOD_PLUSEXP", "PERIOD_RECEIVEITEM", "CASH_PLUS")
+               "GET_CNT_UNREAD", "STAR_MONSTER", "CLIENT_ONLY")     # CLIENT_ONLY_EQUIP_ARROW: a flecha equipada
+# status de serviço, fora do combate: bônus de XP e de drop (de período, da loja, de recompensa, exclusivos) e o
+# espaço a mais de memória do Portal (o usuário viu "Al Warp Addslot" e "Cash Receiveitem" entre os buffs do teste)
+SERVICE_EFST = ("AID_PERIOD_", "PERIOD_PLUSEXP", "PERIOD_RECEIVEITEM", "CASH_PLUS", "RECEIVEITEM", "PLUSEXP",
+                "PLUSONLYJOBEXP", "WARP_ADDSLOT")
 # o ícone da pós-conjuração: o jogo manda a duração de base e quanto falta já com as reduções
 POSTDELAY_EFST = next((int(k) for k, v in EFST.items() if v.get("c") == "POSTDELAY"), 46)
+# Arranjo Musical (Trovador e Musa): marca o alvo, e a Fúria Estridente num alvo marcado faz a marca explodir. O jogo
+# manda a explosão num segundo pacote, no mesmo instante e com o número da Fúria, do tipo "em área" (5); a Fúria sem
+# marca vem só do tipo "skill" (6). No jogo são dois números, também no registro de batalha, e a explosão é do Arranjo
+# Musical (a do fim do tempo da marca já vem com o número dele). Visto em 2026-11-26: RagnarokReplay_0172 (13 Fúrias,
+# cada uma com os dois pacotes; a marca sai logo depois deles) e 0009 (Fúrias sem marca, só do tipo 6)
+FURY_SKILL, BLEND_SKILL = 5356, 5357
+BLEND_EFST = next((int(k) for k, v in EFST.items() if v.get("c") == "SOUNDBLEND"), 1258)
+BLEND_POP_MS = 100            # a marca que saiu até isso antes do pacote ainda conta (a ordem pode variar)
 # códigos (rAthena) de status que vêm de item: poções, comidas, sucos, pergaminhos...
 ITEM_EFST = ("POTION", "FOOD", "STEW", "NOODLE", "JUICE", "BLOOD", "SCROLL", "CANDY", "DRINK", "COCKTAIL", "ELIXIR",
              "PLUSATTACKPOWER", "PLUSMAGICPOWER", "ABYSS_", "C_BUFF", "GM_BATTLE", "EXTRACT_", "ATKER_", "MATKER_",
@@ -308,6 +340,8 @@ def status_name(efst):
     """Nome do buff/debuff na tela (no idioma escolhido)."""
     if efst == MIRACLE_EFST:
         return _("Milagre Solar, Lunar e Estelar")
+    if efst == TRANSFORM_EFST:                     # o jogo não dá nome a este ícone; o de cada vez é transform_name
+        return _("Transformação Grand Pere e outras")
     if i18n.LANG != "pt":
         name = clientdata.NAMES.game_name("status", efst) or BUNDLED_NAMES.get("status", {}).get(str(efst))
         if name and name.isupper():
@@ -372,8 +406,37 @@ def status_name_pt(efst):
     return "Status %d" % efst
 
 
+def transform_mob_name(mob):
+    """O monstro de uma transformação ("Grand Pere"), ou None."""
+    name = monster_name(mob) if mob else None
+    return name or (_("Grand Pere") if mob == PIANO_MOB else None)
+
+
+def transform_name(mob):
+    """O nome de uma transformação pelo monstro: "Transformação Grand Pere" (a da Carta Jitterbug, que os jogadores
+    chamam de piano; o usuário preferiu o nome formal), "Transformação Celia Alde"..."""
+    name = transform_mob_name(mob)
+    return _("Transformação %s") % name if name else status_name(TRANSFORM_EFST)
+
+
+def transform_tag(mob):
+    """Para o detalhe de um golpe dado transformado: "transformado em Grand Pere"."""
+    name = transform_mob_name(mob)
+    return _("transformado em %s") % name if name else _("transformado")
+
+
+def transform_desc(mob):
+    """O que a transformação faz (a do Grand Pere, pelo texto da carta e pelo tempo medido; as outras, pelo item)."""
+    if mob == PIANO_MOB:
+        return _("+200% de dano físico e mágico contra Neutro e cura de 2.000 HP ao começar; dura 5 s (a carta diz 6). "
+                 "Vem da Carta Jitterbug com as Cartas Pere Cantante e Pere Dançante")
+    return _("Transformação de uma carta ou item ao atacar: o efeito é o do item")
+
+
 def status_kind(efst):
     const = (EFST.get(str(efst)) or {}).get("c", "")
+    if efst == TRANSFORM_EFST:
+        return "Classe/outros"        # a Transformação Grand Pere e as outras de carta são buffs de verdade
     if any(p in const for p in SYSTEM_EFST):
         return "Sistema"
     if efst in PARTY_BUFFS:
@@ -394,6 +457,9 @@ def status_desc(efst):
     """O que o status faz, com o texto do próprio jogo (descrição do ícone) no idioma escolhido."""
     if efst == MIRACLE_EFST:
         return _("Todos os monstros viram alvos estelares por 1 hora (+XP com a Bênção Estelar)")
+    if efst == TRANSFORM_EFST:
+        return _("Transformação de uma carta ou item ao atacar (a Transformação Grand Pere, da Carta Jitterbug: +200% "
+                 "de dano contra Neutro por 5 s)")
     return clientdata.NAMES.game_name("status_desc", efst) or ""
 
 
@@ -476,6 +542,7 @@ class Stat:
 
 # chefe que muda: Mudar Propriedade (skill -> elemento novo) e Imunidade a uma propriedade (status -> elemento)
 POINTS_KEY = "gQdADQ"         # "A dificuldade atual de Betelgeuse é de {0} pontos."
+FURY_KEY = "mAdADQ"           # "Betelgeuse sai de cima da área selada e libera todo o seu poder por um breve período."
 LEVEL_SAY_KEY = "qJbNDA"      # Oscar no fim da Glast Heim Infernal: "vocês derrotaram a {1} na dificuldade {0}"
 PROP_SKILLS = {162: "Water", 163: "Earth", 164: "Fire", 165: "Wind", 166: "Poison", 167: "Holy", 168: "Dark",
                169: "Ghost"}
@@ -493,6 +560,8 @@ RELIEVE_EFST = 1166           # Alívio (redução de dano do chefe): val = %
 DEFENSE_PCT = 99              # Alívio de 99% = modo defesa (Aquila sem éter verde)
 RELIEF_HIGH = 90              # nos outros chefes (Betelgeuse) o Alívio sobe 10% por Alma viva: avisa a partir disto
 RELIEF_REPEAT_MS = 15000      # o Alívio oscila (uma Alma morre, outra nasce): o aviso não repete antes disso
+RELIEVE_BIRTH_MS = 30         # o Alívio do começo chega junto com o nascimento do chefe (até 18 ms nos replays);
+                              # nascido à vista sem ele = Aliviar 0 (Defesa selada)
 DEF_BREAK_SKILLS = {2218, 2219, 2220, 2221}   # Tetra Vortex que o Aquila usa em si mesmo quando a defesa cai
 DEF_BREAK_BOSSES = {21531, 21588}
 MECH_REPEAT_MS = 3000         # o mesmo aviso do mesmo chefe não repete antes disso
@@ -504,6 +573,9 @@ SELF_DESTRUCT = 173           # Autodestruição (os Robovacs do Aquila tiram HP
 # para quem vê, só o uso (que vem duas vezes, 1 s uma da outra)
 DAMAGE_HEAL = 753
 DAMAGE_HEAL_MECH = {1: "heal_phys", 2: "heal_magic", 3: "heal_misc"}
+# Curar num monstro: o pacote traz, no lugar do nível, quanto ele curou de verdade (a Juncea de Simulação se cura até
+# o cheio: 123.643.560 = o que faltava, na RagnarokReplay_0138; o Drenar Sangue dela chega como Curar sem quem lançou)
+HEAL_SKILL = 28
 DAMAGE_HEAL_S = 30
 # anúncios da sala do Aquila (chave do texto, igual em todo idioma): o éter amarelo acabou / foi fornecido, e a
 # recarga do éter verde terminou (a defesa do núcleo some por 5 s: a quebra de defesa)
@@ -519,6 +591,20 @@ HATE_SKILL = 434              # Oposição Solar, Lunar e Estelar: o nível do u
 HIDE_NAMES = False            # ligado só enquanto se copia uma imagem sem nomes: cada jogador aparece como a classe
 BOSS_ALERT_HP = 50000000      # sem marca de MVP, só avisa de chefe com pelo menos isto de HP na tabela
 MVP_REPEAT_MS = 2000          # o aviso de MVP (0x010c) chega repetido, até 70 vezes em 8 ms: um só por MVP
+DEVOTION_MAX = 5              # o Sacrifício protege até 5 jogadores por Guardião Real
+
+
+def _setting_at(log, t):
+    """Valor de uma opção do grupo em t, de [(quando mudou, valor)]. O jogo só manda ao entrar num mapa ou quando
+    muda: o primeiro valor vale desde o começo da gravação. None se não veio."""
+    if not log:
+        return None
+    v = log[0][1]
+    for when, val in log:
+        if when > t:
+            break
+        v = val
+    return v
 
 
 class Hit:
@@ -567,6 +653,7 @@ class Combat:
         self.party = set()            # membros do grupo (quem recebe 0x080e) — você entra à parte
         self.res_log = []             # (t, aid) de cada ressurreição
         self.spawned = {}             # AID -> quando apareceu pela primeira vez (começo de cada fase de um MVP)
+        self.at_start = set()         # AIDs que já estavam na tela quando a gravação começou (a foto do começo)
         self.job_marks = {}           # monstro (id) -> marca de chefe do último pacote de aparecer (0, 1, 2)
         self.announced_hp = {}        # AID -> (vida anunciada, estrelas da Barreira de Aura): adversário da arena
         self._arena_next = None       # (t, vida, estrelas) anunciados para o próximo adversário que aparecer
@@ -584,6 +671,9 @@ class Combat:
         self._names = {}              # aid -> (marca, nome para mostrar): name_of era chamado ~260 mil vezes na Linha
         self.name_jobs = {}           # nome que o jogo mandou -> ids de monstro que o usam (disfarces)
         self.owner = {}               # unidade/invocacao -> dono
+        # as unidades de chão com dono (0x09ca): o número volta a ser usado por outra coisa quando ela some (o Ifrit
+        # do 0197 nasceu com o de uma magia de chão de outro jogador, e o dono dela fazia dele um aliado)
+        self.ground_ids = set()
         self.skill_aegis = {}         # nomes da lista de skills do proprio jogador
         self.current = None
         self.history = []             # encontros encerrados (mais recente no fim)
@@ -613,10 +703,15 @@ class Combat:
         # o jogo reaproveita o AID: o mesmo monstro ao renascer e, depois de trocar de mapa, outro monstro qualquer.
         # Na hora de cada morte fica anotado quem era: (t, AID) -> (tipo, id do monstro)
         self.death_who = {}
+        # o monstro da última vida de cada AID que morreu: o jogo reaproveita os AIDs depois de trocar de mapa (os do
+        # farm viram NPCs da cidade), e o dano do alvo fica com o monstro em que ele foi dado (teste72)
+        self.last_mob = {}
+        self.mob_raw = {}             # monstro -> o nome que o jogo mandou num monstro desse tipo (os novos da LATAM)
         self.off_dmg = {}             # AID -> [dano de quem grava, dano de todos] nos monstros fora do filtro de dano
         self.off_life = {}            # (t, AID) -> o off_dmg da vida que acabou nessa morte
         self.off_last = None          # quando quem grava bateu por último num monstro fora do filtro (ms do replay)
         self.boss_points = []         # (t, pontos) da dificuldade anunciada na sala do chefe (Betelgeuse)
+        self.boss_fury = []           # quando a sala anunciou que o Betelgeuse saiu da área selada (fúria)
         self.said_level = []          # (t, dificuldade) dita por um NPC depois do abate (Oscar, Glast Heim Infernal)
         # drops: itens que caíram ou estavam no chão, o que entrou na bolsa de quem grava e prêmios de MVP
         self.ground = {}              # id do item no chão -> drop (enquanto está no chão)
@@ -635,6 +730,7 @@ class Combat:
         self.status_seen = {}         # (aid, efst) -> quando chegou o último "ligou" (o restante conta a partir dali)
         self.status_due = {}          # (aid, efst) -> quando acaba pelo tempo do último "ligou" que trouxe tempo
         self.status_log = []          # (aid, efst, início, fim) dos que já acabaram
+        self._blend_off = {}          # monstro -> quando a marca do Arranjo Musical saiu dele
         self.hp_log = collections.defaultdict(list)   # aid -> [(t, hp, hp máx.)]
         self.alerts = collections.deque(maxlen=50)    # (nº, t, tipo, texto) para o widget mostrar
         self.miracle_starts = set()   # inícios do Milagre em quem grava
@@ -668,13 +764,38 @@ class Combat:
         self.overloads = []           # [começo, fim ou None] da sobrecarga do Aquila, pelos anúncios da sala
         self.def_breaks = []          # instantes das quebras de defesa do Aquila, pelos anúncios da sala
         self.sight = collections.defaultdict(list)   # chefe -> [(t, à vista?)]: o golpe de fora da tela não chega
+        self.sight_out = collections.defaultdict(list)   # chefe -> [(t, tipo)]: como sumiu (0 visão, 1 morto, 3 tele)
+        self.boss_info = []           # [(t, tipo, x, y, tempos, nome)] do Espelho Convexo (0x0293, rrf.parse_boss_info)
+        self.teleports = []           # instantes em que quem grava teleportou no mesmo mapa (Asa de Mosca, Teleporte)
+        self.tombs = {}               # túmulo de MVP (NPC 565) -> dict(t, pos, mapa, name, died (h, m), gone (t, tipo))
         self._relieve_base = {}       # chefe -> Alívio (%) com que apareceu (o nível sem nenhuma Alma)
         self._relieve_last = {}       # chefe -> último Alívio (%) visto
         self._relieve_off = {}        # chefe -> quando o Alívio desligou pela última vez
+        self._born = {}               # chefe -> quando nasceu à vista (0x09fe; os outros só dizem que entrou na visão)
+        self.sense = []               # (t, classe, HP atual, nível): Sentido usado por alguém do grupo (0x018c)
+        self.mob_heals = []           # (t, monstro, quanto curou): Curar num monstro, com o valor do pacote
+        self.devotion = {}            # Guardião Real -> [(t, (protegidos...), distância)], a lista a cada mudança
+        # (t, 0/1): divisão de EXP do grupo (1 = dividida igual entre os do mapa), desde o instante 0 pelo cabeçalho
+        self.exp_share = [(0, int(session.party_exp))] if getattr(session, "party_exp", None) is not None else []
+        self.item_share = []          # (t, 0/1): itens do grupo (1 = o que um pega é dividido no grupo; só o 0x07d8)
+        self.party_info = {}          # aid -> dict(name, job, level, map, online, leader): o que o jogo diz do grupo
+        self.party_maps = collections.defaultdict(list)   # aid -> [(t, mapa ou "" se offline)]
+        self.party_name = ""
+        self.party_pos = collections.defaultdict(list)    # aid -> [(t, x, y)]: membro do grupo no minimapa
+        # aid -> [t]: o membro do grupo deu sinal no mapa de quem grava (a vida e a posição no minimapa, que o jogo só
+        # manda de quem está no mesmo mapa), um a cada PARTY_SEEN_MS: os membros no mapa na divisão igual da XP
+        self.party_seen = collections.defaultdict(list)
+        self.mvp_exp = []             # (t, EXP): bônus de MVP de quem grava (0x010b)
+        self.sys_msgs = []            # (t, número da mensagem, valor): mensagens do sistema (tabela do jogo)
+        self.name_info = {}           # aid -> (grupo, clã, cargo no clã, título): o nome completo (0x0a30)
+        self.looks = {}               # aid -> dict(level, guild, sex, weapon, shield, head_*, robe) dos jogadores
+        self.hp_pct = collections.defaultdict(list)       # aid -> [(t, %)]: barra de HP dos monstros comuns
+        self.broken = []              # (t, aid, posição): equipamento quebrado
         self._mask = {}               # aid -> (nº de entidades, nome sem identificar) para HIDE_NAMES
         self.fight_ends = {}          # nº do aviso -> (chave do chefe, t da morte), para o resumo da luta no widget
         self._alerted = {}
         self.bag = {}                 # slot da bolsa -> Item
+        self.prod = production.Tracker(session.aid)       # criação de itens (aba Produtividade)
         self.worn = {}                # bit do slot -> Item
         self.equip_log = [(0, {})]    # (t, {bit: Item}) a cada troca
         self.options = collections.defaultdict(list)   # aid -> [(t, opções)] (União = OPTION_FLYING)
@@ -693,17 +814,27 @@ class Combat:
         self.self_hits = []
         self.cast_stops = []          # (t, quem) de cada conjuração interrompida
         self.skill_fails = []         # (t, skill, causa) de cada vez que a skill de quem grava não saiu
+        # chegada de cada golpe de quem grava x relógio do servidor no pacote: a diferença só muda com o atraso
+        # (rede ou o jogo travado). tick_late = (chegada - relógio do servidor) menos a do primeiro golpe, em ms
+        self.tick_t = array.array("i")
+        self.tick_late = array.array("i")
+        self._tick0 = None
         if session.option:
             self.options[self.me].append((0, session.option))
 
     # --- nomes ---------------------------------------------------------
 
     def add_entity(self, e):
+        if e.aid in self.ground_ids:              # o número de uma unidade de chão que sumiu sem aviso: agora é isto
+            self.ground_ids.discard(e.aid)
+            self.owner.pop(e.aid, None)
         old = self.entities.get(e.aid)
         if old and not e.name and old.name:
             e.name = old.name
         self.entities[e.aid] = e
         self._ent_rev += 1
+        if e.kind == "mob" and e.name and e.job:
+            self.mob_raw.setdefault(e.job, e.name)
         if e.kind == "mob" and e.name and "#" not in e.name:
             # o mesmo nome em monstros diferentes: é um rótulo da instância, não o nome deles (os rótulos "nome#n"
             # ficam de fora: o jogo mostra o rótulo, "2 Zone Patrol", e é por ele que o jogador conhece o monstro)
@@ -806,6 +937,9 @@ class Combat:
             name = clientdata.NAMES.resolve(e.name) if e.name else None
             if name:
                 return name
+        p = self.party_info.get(aid)
+        if p and p.get("name") and not HIDE_NAMES:
+            return p["name"]                    # do grupo, nunca apareceu na tela
         return "#%d" % aid
 
     def is_mvp(self, aid):
@@ -853,6 +987,25 @@ class Combat:
     def counts_target(self, aid):
         return self.targets != "mvp" or self.is_mvp(aid)
 
+    def target_mob(self, aid):
+        """O monstro (id) de um alvo: o que tem o AID agora, ou, se agora ele é de outra coisa (o jogo reaproveita os
+        AIDs depois de trocar de mapa: os monstros do farm viram NPCs da cidade), o da última vida dele que morreu.
+        None sem saber."""
+        aid = self.alias.get(aid, aid)
+        e = self.entities.get(aid)
+        if e is not None and e.kind == "mob" and e.job:
+            return e.job
+        return self.last_mob.get(aid)
+
+    def job_name(self, job):
+        """O nome de um tipo de monstro: o que o jogo mandou num monstro desse tipo na gravação (sem o "#..." dos
+        rótulos), senão o da base do programa (os monstros novos da LATAM só têm o do jogo)."""
+        raw = self.mob_raw.get(job)
+        name = clientdata.NAMES.resolve(raw) if raw else None
+        if name and "#" in name:
+            name = name.split("#", 1)[0].strip()
+        return name or monster_name(job)
+
     def target_rank(self, aid):
         """A ordem da aba Alvos (o usuário, 2026-11-20: "MVPs > Monstros chefes > Monstros normais", como um
         favorito automático): 0 MVP (e boneco de treino, is_mvp), 1 monstro chefe (marca 1 no pacote de aparecer;
@@ -890,10 +1043,16 @@ class Combat:
     def handle(self, t, pid, d):
         if t > self.now:
             self.now = t
+        if pid in rrf.PROD_PACKETS:
+            self.prod.feed(t, pid, d)
         if pid in rrf.DAMAGE_PACKETS:
             x = rrf.parse_damage(t, pid, d)
             if x is not None:
+                if x.skill == FURY_SKILL and x.action == rrf.DMG_SPLASH and self._blend_popped(t):
+                    x.skill = BLEND_SKILL             # a explosão da marca do Arranjo Musical
                 self.on_damage(x)
+                if x.src == self.me:
+                    self.note_tick(t, rrf.server_tick(pid, d))
             elif pid in rrf.ACT_OFFSET:
                 r = rrf.parse_pickup_action(pid, d)
                 drop = self.drop_ids.get(r[1]) if r is not None else None
@@ -907,6 +1066,10 @@ class Combat:
             if e is not None:
                 first = e.aid not in self.spawned
                 self.spawned.setdefault(e.aid, t)
+                if pid == rrf.P_SPAWN_IDLE and e.boss and first and e.aid not in self.at_start:
+                    # 0x09fe como 1º pacote dele: nasceu agora (o chefe de cada fase nasce assim). O mesmo pacote vem
+                    # quando o Aquila volta de um teleporte: aí ele já existia e não conta
+                    self._born.setdefault(e.aid, t)
                 if e.kind == "mob":
                     if first and self._arena_next is not None and not self.is_friendly(e.aid):
                         at, hp, stars = self._arena_next
@@ -919,6 +1082,9 @@ class Combat:
                     self._marker_job[e.aid] = e.job          # cada passo dela repete o pacote: conta só a troca
                     if e.job in PHASE_MARKERS:
                         self.phase_marks.append((t, PHASE_MARKERS[e.job]))
+                if e.job == rrf.TOMB_JOB and e.kind == "npc":
+                    mv = rrf.spawn_move(pid, d)
+                    self.tomb_seen(e.aid, t, mv[1] if mv else None)
                 if e.kind == "pc" or e.boss:          # chefes menores e bonecos também: as áreas no chão valem pela posição
                     mv = rrf.spawn_move(pid, d)
                     if mv is not None:
@@ -932,6 +1098,12 @@ class Combat:
                 self.add_entity(e)
                 if e.kind == "pc":
                     self.set_option(e.aid, t, e.option)
+                    # nível, clã e visual: na primeira vez e a cada entrada na tela (o andar repete o pacote a
+                    # cada passo; as trocas de visual vêm pelo 0x01d7)
+                    if first or pid != rrf.P_SPAWN_NEW:
+                        extra = rrf.spawn_extra(pid, d)
+                        if extra is not None:
+                            self.looks[e.aid] = dict(self.looks.get(e.aid) or {}, **extra)
         elif pid == rrf.P_MOVE_SELF:
             if len(d) >= 12:
                 a, b = rrf.movedata(d[6:12])
@@ -988,11 +1160,16 @@ class Combat:
             r = rrf.parse_ground_unit(d)
             if r and r[0] != r[1]:
                 self.owner[r[0]] = r[1]
+                self.ground_ids.add(r[0])
             if r and r[4] in AREA_SKILLS:
                 self.area_unit(t, *r)
         elif pid == rrf.P_GROUND_GONE:
             if len(d) >= 6:
-                hit = self._area_units.get(struct.unpack_from("<I", d, 2)[0])
+                gid = struct.unpack_from("<I", d, 2)[0]
+                if gid in self.ground_ids:            # a unidade sumiu: o número dela fica livre
+                    self.ground_ids.discard(gid)
+                    self.owner.pop(gid, None)
+                hit = self._area_units.get(gid)
                 if hit is not None and hit[1][1] is None:
                     hit[1][1] = t
                     self.version += 1
@@ -1009,11 +1186,18 @@ class Combat:
                     self.uses.append((t, self.actor(r[0], t), r[0], 0, r[1]))
                     self.ground_cells[(t, r[0], r[1])] = cell
                     self.version += 1
-        elif pid == rrf.P_MAPMOVE:
+        elif pid in (rrf.P_MAPMOVE, rrf.P_SERVERMOVE, rrf.P_SERVERMOVE_OLD):
+            # a troca de servidor de mapa também é troca de mapa (o mesmo começo: mapa, x, y); antes o programa só via
+            # o 0x0091 e seguia no mapa antigo (ida ao salão de leilões, a Al de Baran, à entrada de uma instância)
             name = rrf.decode_name(d[2:18])
             name = name[:-4] if name.lower().endswith(".gat") else name
             self.on_map(t, name)
             self.close_areas(t)
+            for gid in self.ground_ids:               # as unidades de chão da tela de antes ficaram para trás
+                self.owner.pop(gid, None)
+            self.ground_ids.clear()
+            if pid == rrf.P_MAPMOVE and name.lower() == (self.map or "").lower():
+                self.teleports.append(t)       # o mesmo mapa: teleporte (a Caça de MVPs conta)
             if name.lower() != (self.map or "").lower():
                 self.on_room(t, "overload", False)
                 self.map_log.append((t, name))
@@ -1029,6 +1213,11 @@ class Combat:
                 self._last_xy.pop(aid, None)
                 if aid in self.sight:
                     self.see(aid, t, False)
+                    self.sight_out[aid].append((t, d[6]))
+                if aid in self.tombs and self.tombs[aid].get("gone") is None:
+                    self.tombs[aid]["gone"] = (t, d[6])
+                    self.tombs[aid].setdefault("vis", []).append((t, False))
+                    self.version += 1
                 if d[6] == 1 or (e is not None and e.kind == "mob"):
                     self.end_statuses(aid, t)          # monstro morto/sumido perde os debuffs
                 left = self.survived(aid) if d[6] == 1 and e is not None and e.kind == "mob" else None
@@ -1042,6 +1231,8 @@ class Combat:
                     self.death_log.append((t, aid))
                     if e is not None:
                         self.death_who[(t, aid)] = (e.kind, e.job)
+                        if e.kind == "mob" and e.job:
+                            self.last_mob[aid] = e.job
                     if aid in self.off_dmg:        # a próxima vida desse AID começa do zero
                         self.off_life[(t, aid)] = self.off_dmg.pop(aid)
                     self.version += 1
@@ -1055,10 +1246,19 @@ class Combat:
             r = rrf.parse_status(pid, d)
             if r is not None:
                 self.on_status(t, *r)
+        elif pid == rrf.P_BOSS_INFO:
+            r = rrf.parse_boss_info(d)
+            if r is not None:
+                kind, x, y, times, raw = r
+                self.boss_info.append((t, kind, x, y, times, raw))
+                self.version += 1
         elif pid == rrf.P_BROADCAST:
             for key in rrf.broadcast_keys(d):
                 if key in ROOM_KEYS:
                     self.on_room(t, *ROOM_KEYS[key])
+                elif key == FURY_KEY and (not self.boss_fury or t - self.boss_fury[-1] > 2000):
+                    self.boss_fury.append(t)
+                    self.version += 1
             for key, args in rrf.broadcast_arglist(d):
                 if key == ARENA_HP_KEY and len(args) >= 2 and args[0].isdigit() and args[1].isdigit():
                     self._arena_next = (t, int(args[0]), int(args[1]))
@@ -1104,10 +1304,113 @@ class Combat:
                 self.quests_added.append((t, struct.unpack_from("<I", d, 2)[0]))
                 self.version += 1
         elif pid == rrf.P_NPC_SAY:
+            ts = rrf.tomb_say(d)
+            if ts is not None and ts[0] in self.tombs:
+                tomb = self.tombs[ts[0]]
+                if ts[1]:
+                    tomb["name"] = ts[1]
+                if ts[2]:
+                    tomb["died"] = ts[2]
+                    tomb["said"] = t
+                self.version += 1
             for key, args in rrf.npc_say_args(d):
                 if key == LEVEL_SAY_KEY and args and args[0].isdigit():
                     self.said_level.append((t, int(args[0])))
                     self.version += 1
+        elif pid == rrf.P_MONSTER_INFO:
+            r = rrf.parse_monster_info(d)
+            if r is not None:
+                self.sense.append((t, r[0], r[3], r[1]))
+                self.version += 1
+        elif pid == rrf.P_DEVOTION:
+            r = rrf.parse_devotion(d)
+            if r is not None:
+                log = self.devotion.setdefault(r[0], [])
+                if not log or log[-1][1] != r[1]:
+                    log.append((t, r[1], r[2]))
+                    self.version += 1
+        elif pid in (rrf.P_GROUP_EXP, rrf.P_GROUP_EXP2):
+            v = rrf.parse_group_exp(d)
+            if v is not None and (not self.exp_share or self.exp_share[-1][1] != v):
+                self.exp_share.append((t, v))
+                self.version += 1
+            if pid == rrf.P_GROUP_EXP2 and len(d) >= 7 and (not self.item_share or self.item_share[-1][1] != d[6]):
+                self.item_share.append((t, d[6]))
+                self.version += 1
+        elif pid == rrf.P_PARTY_MEMBER:
+            m = rrf.parse_party_member(d)
+            if m is not None:
+                self.on_party_member(t, m)
+        elif pid == rrf.P_PARTY_LIST:
+            r = rrf.parse_party_list(d)
+            if r is not None:
+                self.party_name = r[0] or self.party_name
+                for m in r[1]:
+                    self.on_party_member(t, m)
+                # a lista é o grupo inteiro: quem não está nela saiu do grupo (não divide mais a XP do mapa)
+                listed = {m["aid"] for m in r[1]}
+                if listed:
+                    for aid in self.party - listed - {self.me}:
+                        log = self.party_maps[aid]
+                        if not log or log[-1][1] != "":
+                            log.append((t, ""))
+                            self.version += 1
+        elif pid == rrf.P_PARTY_LEAVE:
+            # um membro saiu do grupo (ou foi expulso): não divide mais a XP. Se quem saiu foi quem grava, ninguém
+            # mais é do grupo dele. O jogo também passa a divisão de EXP para individual (vem pelo 0x0101)
+            if len(d) >= 6:
+                aid = struct.unpack_from("<I", d, 2)[0]
+                for gone in (set(self.party) if aid == self.me else {aid} if aid else set()):
+                    log = self.party_maps[gone]
+                    if not log or log[-1][1] != "":
+                        log.append((t, ""))
+                        self.version += 1
+        elif pid == rrf.P_PARTY_POS:
+            r = rrf.parse_party_pos(d)
+            if r is not None and r[0] != self.me:
+                self.party.add(r[0])
+                self.see_party(t, r[0])
+                log = self.party_pos[r[0]]
+                log.append((t, r[1], r[2]))
+                if len(log) > 4000:
+                    del log[:1000]
+        elif pid == rrf.P_MVP_EXP:
+            if len(d) >= 6:
+                self.mvp_exp.append((t, struct.unpack_from("<I", d, 2)[0]))
+                self.version += 1
+        elif pid == rrf.P_MSG:
+            if len(d) >= 4:
+                self.sys_msgs.append((t, struct.unpack_from("<H", d, 2)[0], None))
+        elif pid == rrf.P_MSG_VALUE:
+            if len(d) >= 8:
+                msg, value = struct.unpack_from("<Hi", d, 2)
+                self.sys_msgs.append((t, msg, value))
+        elif pid == rrf.P_NAME_ALL:
+            r = rrf.parse_name_all(d)
+            if r is not None:
+                self.name_info[r[0]] = r[2:]
+        elif pid == rrf.P_LOOK:
+            r = rrf.parse_look(d)
+            key = rrf.LOOK_TYPES.get(r[1]) if r is not None else None
+            if key:
+                self.looks.setdefault(r[0], {})[key] = r[2]
+        elif pid == rrf.P_HP_PCT:
+            if len(d) >= 7:
+                log = self.hp_pct[struct.unpack_from("<I", d, 2)[0]]
+                if not log or log[-1][1] != d[6]:
+                    log.append((t, d[6]))
+        elif pid == rrf.P_SKILL_ENTRY_OLD:
+            r = rrf.parse_ground_unit_old(d)          # só no começo da gravação (o que já estava no chão)
+            if r and r[0] != r[1]:
+                self.owner[r[0]] = r[1]
+                self.ground_ids.add(r[0])
+            if r and r[4] in AREA_SKILLS:
+                self.area_unit(t, *r)
+        elif pid == rrf.P_EQUIP_DAMAGED:
+            if len(d) >= 8:
+                pos, aid = struct.unpack_from("<HI", d, 2)
+                self.broken.append((t, aid, pos))
+                self.version += 1
         elif pid == rrf.P_MVP_ITEM:
             if len(d) >= 6:
                 self.mvp_items.append((t, struct.unpack_from("<I", d, 2)[0]))
@@ -1136,6 +1439,8 @@ class Combat:
             if r is not None:
                 self.party.add(r[0])
                 self.on_hp(t, r[0], r[1], r[2])
+                if r[0] != self.me:
+                    self.see_party(t, r[0])
         elif pid == rrf.P_RESURRECT:
             aid = rrf.parse_resurrect(d)
             if aid is not None:
@@ -1158,6 +1463,8 @@ class Combat:
                 src = self.actor(r[0], t)
                 self.uses.append((t, src, r[0], self.alias.get(r[1], r[1]), r[2]))
                 self.version += 1
+                if r[0] == self.me and r[2] in production.CRAFT_SKILLS:
+                    self.prod.use(t, r[2], rrf.skill_use_level(pid, d))
                 if r[2] == SELF_DESTRUCT and not self.is_friendly(r[0]):
                     self.booms.append((t, r[0], self.mob_xy(r[0])))
                 if r[2] in PROP_SKILLS and self.boss_like(r[0]):
@@ -1170,6 +1477,12 @@ class Combat:
                         self.mech(t, r[0], "def_break")
                 elif r[2] == DAMAGE_HEAL and r[0] == r[1] and self.boss_like(r[0]):
                     self.mech(t, r[0], DAMAGE_HEAL_MECH.get(rrf.skill_use_level(pid, d), "heal_phys"))
+                elif r[2] == HEAL_SKILL:
+                    dst = self.alias.get(r[1], r[1])
+                    e = self.entities.get(dst)
+                    amount = rrf.skill_use_level(pid, d)
+                    if amount > 0 and e is not None and e.kind == "mob" and not self.is_friendly(dst):
+                        self.mob_heals.append((t, dst, amount))
         elif pid in rrf.CAST_PACKETS:
             r = rrf.parse_cast(d)
             if r is not None and self.fresh(("c",) + r[:3], t):
@@ -1286,6 +1599,8 @@ class Combat:
         area = None
         if old is not None and old[0]["src"] == src and old[0]["skill"] == skill and old[1][2:4] == [x, y]:
             if old[1][1] is None:
+                if level and not old[0]["level"]:
+                    old[0]["level"] = level      # a do começo da gravação não dizia o nível
                 return                            # ainda no chão: o servidor só repetiu o pacote
             if old[1][1] == self._area_cut and t - old[1][1] <= AREA_BACK_MS:
                 old[1][1] = None                  # só sumiu da tela num teleporte e voltou logo: seguiu no chão
@@ -1449,7 +1764,12 @@ class Combat:
         sobe 10% por Alma viva a partir do valor com que o chefe aparece: avisa quando passa de 90%, com o número
         de Almas (nível de agora − nível do começo; em 99% podem ser mais)."""
         e = self.entities.get(aid)
-        base = self._relieve_base.setdefault(aid, val)
+        if aid not in self._relieve_base:
+            # o Alívio do começo chega junto com o nascimento: chefe que nasceu à vista sem ele veio com Aliviar 0
+            # (Defesa selada) e este já é de uma Alma. Se ele só entrou na visão, o primeiro visto vale como começo.
+            born = self._born.get(aid)
+            self._relieve_base[aid] = 0 if born is not None and t - born > RELIEVE_BIRTH_MS else val
+        base = self._relieve_base[aid]
         last, self._relieve_last[aid] = self._relieve_last.get(aid, 0), val
         if t - self._relieve_off.get(aid, t) > 1000:
             last = 0                              # ficou um tempo sem Alívio (defesa caída): começa de novo
@@ -1460,7 +1780,15 @@ class Combat:
             level = 10 if val >= DEFENSE_PCT else val // 10
             self.mech(t, aid, "relief", pct=val, souls=max(0, level - base // 10), more=val >= DEFENSE_PCT)
 
+    def _blend_popped(self, t):
+        """A marca do Arranjo Musical está num alvo agora (ela só sai depois dos pacotes da explosão) ou acabou de
+        sair?"""
+        return (any(k[1] == BLEND_EFST for k in self.status_on)
+                or any(0 <= t - off <= BLEND_POP_MS for off in self._blend_off.values()))
+
     def on_status(self, t, aid, efst, on, total=0, left=0, val1=0):
+        if efst == BLEND_EFST and not on:
+            self._blend_off[aid] = t
         if on and efst in IMMUNE_EFST and self.boss_like(aid) and not self.status_on.get((aid, efst)):
             self.boss_change(t, aid, immune=IMMUNE_EFST[efst])
         if efst in (MAX_PAIN_EFST, RELIEVE_EFST) and self.boss_like(aid):
@@ -1482,7 +1810,11 @@ class Combat:
             elif not on:
                 self.miracle_off(t)
         if efst == POSTDELAY_EFST and aid == self.me and on and total:
-            self.post_delays.append((t, total, left or total))
+            # com mais de 100% de redução o servidor manda o tempo negativo (-90 ms na pós de 3 s do Ressuscitar com
+            # 103%, 2026-11-26): não há pós-conjuração. Lido sem sinal virava 4.294.967.206 ms e segurava tudo
+            self.post_delays.append((t, rrf._s32(total), max(0, rrf._s32(left or total))))
+        if efst == TRANSFORM_EFST and on and val1 in TRANSFORM_MS and (not (left or total) or (left or total) in NO_TIMER_MS):
+            total = left = TRANSFORM_MS[val1]        # a do Grand Pere vem sem tempo: vale o medido (contador e fim)
         key = (aid, efst)
         first = key not in self.status_first
         if first:
@@ -1642,9 +1974,113 @@ class Combat:
             return max(start, due)
         return self.now
 
+    def status_label(self, aid, efst, start):
+        """O nome de um trecho de status: o da transformação pelo monstro dela (Grand Pere), os outros pelo status."""
+        if efst == TRANSFORM_EFST:
+            return transform_name(self.status_val.get((aid, efst, start)))
+        return status_name(efst)
+
+    def transform_spans(self, aid=None):
+        """{jogador: [(início, fim, monstro)]} das transformações de carta ou item (Grand Pere), em ordem."""
+        out = collections.defaultdict(list)
+        for a, ef, s, e in self.statuses(aid):
+            if ef == TRANSFORM_EFST:
+                out[a].append((s, e, self.status_val.get((a, ef, s)) or 0))
+        for spans in out.values():
+            spans.sort()
+        return dict(out)
+
     def status_active(self, key):
         """Se o status (aid, efst) está ativo agora (ligado e, se o jogo mandou o tempo, ainda dentro dele)."""
         return key in self.status_on and self.active_end(key, 0) >= self.now
+
+    def on_party_member(self, t, m):
+        """Um membro do grupo (lista do grupo ou atualização dele): classe, nível, mapa e se está online."""
+        aid = m["aid"]
+        if not aid:
+            return
+        old = self.party_info.get(aid) or {}
+        self.party_info[aid] = dict(old, **{k: v for k, v in m.items() if k != "party"})
+        if m.get("party"):
+            self.party_name = m["party"]
+        if aid != self.me:
+            self.party.add(aid)
+        where = m["map"] if m.get("online") else ""
+        log = self.party_maps[aid]
+        if not log or log[-1][1] != where:
+            log.append((t, where))
+        self.version += 1
+
+    def share_at(self, t):
+        """Divisão de EXP do grupo em t: 1 = igual entre os do mapa, 0 = cada um com a sua, None = não se sabe. O
+        cabeçalho traz a do começo da gravação (Session.party_exp); depois o jogo manda quando muda e ao entrar num
+        servidor de mapa. Sem o cabeçalho, o primeiro valor vale desde o começo da gravação."""
+        return _setting_at(self.exp_share, t)
+
+    def note_tick(self, t, tick):
+        """Guarda o atraso de chegada de um golpe de quem grava (o relógio do servidor dá a volta em 49 dias)."""
+        if not tick:
+            return                                        # 0 = sem relógio (o servidor nunca manda 0)
+        diff = (t - tick) & 0xFFFFFFFF
+        if self._tick0 is None:
+            self._tick0 = diff
+        rel = ((diff - self._tick0 + 0x80000000) & 0xFFFFFFFF) - 0x80000000
+        if -10 ** 9 < rel < 10 ** 9:
+            self.tick_t.append(t)
+            self.tick_late.append(rel)
+
+    def item_share_at(self, t):
+        """Itens do grupo em t: 1 = o que um pega é dividido no grupo (quem é do grupo de quem tem a vez também
+        pega na vez dele), 0 = cada um fica com o que pega, None = não se sabe."""
+        return _setting_at(self.item_share, t)
+
+    def devotion_links(self, t0=0, t1=None):
+        """{Guardião Real: {protegido: [(início, fim)]}} do Sacrifício entre t0 e t1. Cada pacote traz a lista
+        inteira; o vínculo acaba quando some da lista, quando o Guardião ou o protegido morre ou na troca de mapa."""
+        t1 = self.now if t1 is None else t1
+        deaths = collections.defaultdict(list)
+        for td, a in self.death_log:
+            deaths[a].append(td)
+        cuts = [tm for tm, _m in self.map_log]
+        out = {}
+        for src, log in self.devotion.items():
+            links = collections.defaultdict(list)
+            for i, (t, targets, _dist) in enumerate(log):
+                end = log[i + 1][0] if i + 1 < len(log) else t1
+                for a in targets:
+                    if links[a] and links[a][-1][1] >= t:
+                        continue                  # segue o vínculo que já estava aberto
+                    stop = end
+                    for j in range(i + 1, len(log)):
+                        if a not in log[j][1]:
+                            stop = log[j][0]
+                            break
+                    else:
+                        stop = t1
+                    cut = [x for x in list(deaths.get(a, ())) + list(deaths.get(src, ())) + cuts if t < x < stop]
+                    if cut:
+                        stop = min(cut)
+                    if stop > t0 and t < t1:
+                        links[a].append((max(t, t0), min(stop, t1)))
+            if links:
+                out[src] = {a: sp for a, sp in links.items() if sp}
+        return out
+
+    def sense_reads(self, job, t0=0, t1=None):
+        """[(t, HP atual)] do Sentido usado em monstros da classe `job` entre t0 e t1."""
+        t1 = self.now if t1 is None else t1
+        return [(t, hp) for t, cls, hp, _lv in self.sense if cls == job and t0 <= t <= t1]
+
+    def insured_msg(self, t, window=3000):
+        """O jogo avisou que o Seguro Estendido foi consumido logo depois de t (a morte de quem grava em t)."""
+        return any(msg == rrf.MSG_INSURANCE and t - 200 <= tm <= t + window for tm, msg, _v in self.sys_msgs)
+
+    def see_party(self, t, aid):
+        """Um sinal de que o membro do grupo está no mapa de quem grava; guarda um a cada PARTY_SEEN_MS, e sempre o
+        primeiro depois de cada troca de mapa de quem grava (cada trecho de mapa conta à parte: xp.member_on_map)."""
+        log = self.party_seen[aid]
+        if not log or t - log[-1] >= PARTY_SEEN_MS or log[-1] < self.map_log[-1][0]:
+            log.append(t)
 
     def on_hp(self, t, aid, hp, max_hp):
         log = self.hp_log[aid]
@@ -1870,6 +2306,7 @@ class Combat:
         self.deaths = {}
         self.death_log = []
         self.death_who = {}
+        self.last_mob = {}
         self.off_dmg, self.off_last, self.off_life = {}, None, {}
         self.drops, self.pickups, self.mvp_items, self.drop_ids = [], [], [], {}
         self.mvp_log, self.item_left = [], []
@@ -1944,6 +2381,21 @@ class Combat:
 
     # --- posições ---------------------------------------------------------
 
+    def tomb_seen(self, aid, t, pos):
+        """O túmulo de um MVP à vista (no cabeçalho ou no fluxo): onde ele morreu e em que mapa."""
+        tomb = self.tombs.get(aid)
+        if tomb is None:
+            self.tombs[aid] = dict(t=t, pos=pos, map=self.map or self.session.map, name=None, died=None, gone=None,
+                                   vis=[(t, True)])
+            self.version += 1
+            return
+        if pos is not None and tomb.get("pos") is None:
+            tomb["pos"] = pos
+        if tomb.get("gone") is not None:              # voltou à vista (quem grava se afastou e voltou): ainda está lá
+            tomb["gone"] = None
+            tomb.setdefault("vis", []).append((t, True))
+            self.version += 1
+
     def add_pos(self, aid, t, a, b):
         ev, ts = self.pos_ev[aid], self.pos_t[aid]
         ev.append((t, a[0], a[1], b[0], b[1]))
@@ -1979,15 +2431,17 @@ class Combat:
         [1, 3]; gravação que começou já na fase 3 -> [3]."""
         out = []
         for i, s in enumerate(starts):
-            e = starts[i + 1] - MARK_EARLY_MS if i + 1 < len(starts) else None
-            marks = [n for t, n in self.phase_marks if s - MARK_EARLY_MS <= t and (e is None or t < e)]
+            e = starts[i + 1] - MARK_EARLY_MS if i + 1 < len(starts) else s + MARK_LATE_MS
+            marks = [n for t, n in self.phase_marks if s - MARK_EARLY_MS <= t < e]
             prev = out[-1] if out else 0
             out.append(max(max(marks) if marks else 0, prev + 1))
         return out
 
     def phase_marked(self, start, end=None):
-        """Se alguma unidade marcadora apareceu no começo dessa fase (o número dela é conhecido)."""
-        return any(start - MARK_EARLY_MS <= t and (end is None or t < end) for t, _n in self.phase_marks)
+        """Se alguma unidade marcadora apareceu no começo dessa fase (o número dela é conhecido); sem `end` (a última
+        fase), até MARK_LATE_MS depois do começo."""
+        end = start + MARK_LATE_MS if end is None else end
+        return any(start - MARK_EARLY_MS <= t < end for t, _n in self.phase_marks)
 
     def encounters(self):
         """Encontros do mais antigo ao mais novo."""
@@ -2052,7 +2506,7 @@ class Combat:
             dur = enc.duration_ms(self.now if live else None)
         rows = sorted(enc.by_source.items(), key=lambda kv: -kv[1].total)
         group_total = sum(s.total for _, s in rows) or 1
-        players = [dict(aid=a, name=self.name_of(a), me=a == self.me, total=s.total,
+        players = [dict(aid=a, name=self.name_of(a), me=a == self.me, party=self.in_party(a), total=s.total,
                         dps=s.total * 1000.0 / dur, share=s.total / group_total,
                         adps=s.total * 1000.0 / s.active_ms(), active_ms=s.active_ms(),
                         hits=s.hits, max_hit=s.max_hit) for a, s in rows]
@@ -2078,7 +2532,8 @@ class Combat:
             dps_now=self.dps_now() if live else 0.0,
             group_total=group_total if rows else 0,
             players=players, skills=skill_rows,
-            targets=[dict(name=self.target_name(a), total=v, rank=self.target_rank(a)) for a, v in targets],
+            targets=[dict(name=self.target_name(a), total=v, rank=self.target_rank(a), aid=a, mob=self.target_mob(a))
+                     for a, v in targets],
             target=self.target_name(main_target) if main_target else "",
         )
 
@@ -2418,10 +2873,25 @@ class ReplayFile:
                     self.reader = rrf.StreamReader(h.keys, rrf.WANTED)
                     self.combat = Combat(self.session, self.gap_ms, self.targets)
                     self.combat.path = self.path
-                    for e in rrf.initial_entities(h, buf):
+                    # o grupo quando a gravação começou: o mapa de cada membro desde o primeiro instante (a lista do
+                    # fluxo só chega quando alguém troca de mapa ou sai do jogo)
+                    for m in rrf.party_at_start(h, buf):
+                        self.combat.on_party_member(0, m)
+                    first_pos = rrf.initial_positions(h, buf)
+                    for e in rrf.initial_entities(h, buf) + rrf.moving_entities(h, buf):
                         self.combat.add_entity(e)
+                        self.combat.at_start.add(e.aid)
+                        if e.job == rrf.TOMB_JOB and e.kind == "npc":     # o túmulo já à vista (testetumulo.rrf)
+                            self.combat.tomb_seen(e.aid, 0, first_pos.get(e.aid))
+                    for pid0, d0 in rrf.snapshot_packets(h, buf):
+                        if pid0 in (rrf.P_ITEM_ENTRY, rrf.P_SKILL_ENTRY_OLD):
+                            self.combat.handle(0, pid0, d0)
+                    for aid0, efst0, total0, left0, val0 in rrf.others_statuses_at_start(h, buf):
+                        if aid0 != self.combat.me:
+                            self.combat.on_status(0, aid0, efst0, True, total0, left0, val0)
                     self.combat.start_statuses(rrf.statuses_at_start(h, buf))
                     self.combat.set_items(*rrf.items_at_start(h, buf))
+                    self.combat.prod.set_bag(production.bag_at_start(h, buf))
                     self.pos = h.stream_offset
                     catching_up = True
                     self.error = None

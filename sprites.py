@@ -484,6 +484,9 @@ class Layer:
         self.rot = rot                # giro em graus (os monstros montados em peças usam)
 
 
+ACT_UNIT_MS = 24.0            # o tempo de um quadro no .act vem em unidades de 24 ms
+
+
 class Act:
     """Ações de um .act: actions[i] = [(camadas, âncoras)], delays[i] = ms por quadro."""
 
@@ -543,7 +546,9 @@ class Act:
                 n_ev = struct.unpack_from("<i", data, pos)[0]
                 pos += 4 + 40 * max(0, n_ev)
             if ver >= 0x202:
-                self.delays = [max(40.0, 25.0 * d) for d in struct.unpack_from("<%df" % n_act, data, pos)]
+                # cada unidade do .act vale 24 ms (Ragnarok Research Lab, medido; o mob_db do rAthena dá 2592 ms ao
+                # ataque do Grand Pere = 27 quadros x 4 x 24, e os replays do Inquisidor batem com isso, não com 25)
+                self.delays = [max(40.0, ACT_UNIT_MS * d) for d in struct.unpack_from("<%df" % n_act, data, pos)]
         except struct.error:
             pass
 
@@ -590,7 +595,7 @@ def walk_speed(fast, replay_speed=None):
 
 
 def part_delay(part, act_i):
-    """ms por quadro da ação na parte (cada chapéu e capa animados têm o seu: 100, 125, 175, 200, 250, 300...)."""
+    """ms por quadro da ação na parte (cada chapéu e capa animados têm o seu: 96, 120, 168, 192, 240, 288...)."""
     d = part.act.delays
     return float(d[act_i] if act_i < len(d) else (d[act_i % len(d)] if d else 100.0))
 
@@ -1658,6 +1663,31 @@ class MonsterLoader:
         if spec[0] == "icon":
             return self.book.has_icon(spec[2])
         return self.book.has_trap() if spec[0] == "trap" else self.book.has(spec[1])
+
+    def prefetch(self, specs):
+        """Faz de antemão os desenhos dos monstros pedidos, um por vez numa thread só (a aba Spawn: a faixa aberta já
+        tem o desenho do MVP; o usuário, teste66: "Quando clico na faixa do mvp está um pouco lento para abrir")."""
+        b = self.book
+        if b is None:
+            return
+        todo = []
+        for spec in specs:
+            key = repr(spec)
+            if spec and spec[0] == "mob" and key not in self.cache and key not in self._busy:
+                self._busy.add(key)
+                todo.append((key, spec[1]))
+        if not todo:
+            return
+
+        def run():
+            for key, mob in todo:
+                try:
+                    self.cache[key] = b.idle(mob)
+                except Exception:  # noqa: BLE001 - desenho que falhou: a faixa abre sem ele
+                    self.cache[key] = None
+                finally:
+                    self._busy.discard(key)
+        threading.Thread(target=run, daemon=True).start()
 
     def image(self, spec):
         """A imagem pronta, ou None; se ainda não foi feita, começa numa thread e o próximo desenho pega."""

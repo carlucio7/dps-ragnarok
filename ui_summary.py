@@ -73,6 +73,44 @@ class SummaryTab:
         self.t_phase.pack(fill="x", padx=6)
         self.phase_key = None         # luta escolhida na lista de chefes (None: a de mais dano)
         self.phase_cache = (None, None)
+        # MVP e saque da luta escolhida: quem ficou com cada um e por quê (as regras do jogo, conferidas com o
+        # anúncio de MVP das gravações: 106 de 106)
+        # duas partes separadas, cada uma com a sua conta (o dano causado aparece nas duas): o MVP (só chefe MVP) e
+        # o saque, com a vez de cada um e o que cada um pegou
+        self.mvp_lbl = win.section(tab, _("MVP e saque"))
+        self.mvp_common = win.label(tab, "", "small", "muted", "panel", anchor="w", justify="left")
+        self.mvp_common.pack(fill="x", padx=10, pady=(0, 2))
+
+        def part(text):
+            box = tk.Frame(tab, bg=c["panel"])
+            box.pack(fill="x")
+            win.label(box, text.upper(), "small", "muted", "panel", anchor="w").pack(fill="x", padx=10, pady=(6, 2))
+            lbl = win.label(box, "", "small", "muted", "panel", anchor="w", justify="left")
+            lbl.pack(fill="x", padx=10, pady=(0, 4))
+            ui_parts.follow_wrap(tab, lbl, 24, 200)
+            return box, lbl
+        self.mvp_box, self.mvp_sum = part(_("MVP"))
+        self.t_mvp = Table(self.mvp_box, win, [
+            ("name", _("Jogador"), 150, "w", "text"), ("job", _("Classe"), 120, "w", "text"),
+            ("dealt", _("Dano causado"), 115, "e", "big"), ("tanked", _("Dano recebido"), 105, "e", "big"),
+            ("score", _("Conta do MVP"), 115, "e", "big"), ("state", _("Na hora"), 65, "w", "text"),
+            ("mvp_txt", _("Ficou com"), 300, "w", "text")], height=5, swatch=True)
+        self.t_mvp.pack(fill="x", padx=6)
+        self.loot_box, self.loot_sum = part(_("Saque"))
+        self.t_lootp = Table(self.loot_box, win, [
+            ("name", _("Jogador"), 150, "w", "text"), ("job", _("Classe"), 120, "w", "text"),
+            ("dealt", _("Dano causado"), 115, "e", "big"), ("bonus", _("Bônus do 1º"), 105, "e", "big"),
+            ("loot", _("Conta do saque"), 115, "e", "big"), ("state", _("Na hora"), 65, "w", "text"),
+            ("turn_txt", _("Vez de pegar"), 175, "w", "text"), ("got_txt", _("Ficou com"), 260, "w", "text")],
+            height=5, swatch=True)
+        self.t_lootp.pack(fill="x", padx=6)
+        self.t_loot = Table(self.loot_box, win, [
+            ("name", _("Item do chefe"), 210, "w", "text"), ("count", _("Qtd."), 45, "e", "int"),
+            ("by_name", _("Quem pegou"), 150, "w", "text"), ("after", _("Depois de"), 75, "e", "text"),
+            ("turn_txt", _("De quem era a vez"), 280, "w", "text")], height=4)
+        self.t_loot.pack(fill="x", padx=6, pady=(4, 0))
+        self.mvp_shown = True
+        self.mvp_cache = (None, None)
         both = tk.Frame(tab, bg=c["panel"])
         both.pack(fill="both", expand=True, padx=4, pady=(4, 8))
         for col in range(3):
@@ -96,6 +134,7 @@ class SummaryTab:
         self.t_items.pack(fill="both", expand=True, padx=6)
         ui_parts.follow_wrap(tab, self.sub, 24, 200)
         ui_parts.follow_wrap(tab, self.phase_sum, 24, 200)
+        ui_parts.follow_wrap(tab, self.mvp_common, 24, 200)
         self.cache = (None, None)
         self.sum_cache = (None, None, None, None)
         self.fight_cache = (None, [], 0, None)
@@ -145,6 +184,63 @@ class SummaryTab:
             c = self.win.combat()
             if c is not None:
                 self.fill_phases(c, self.fight_cache[3] or [])
+                self.fill_mvp(c, self.fight_cache[3] or [])
+
+    def picked_key(self, rows):
+        """A luta escolhida na lista de chefes; sem escolha, a de mais dano."""
+        keys = [r["key"] for r in rows]
+        if self.phase_key in keys:
+            return self.phase_key
+        return max(rows, key=lambda r: r["total"])["key"] if rows else None
+
+    def fill_mvp(self, c, rows):
+        """Quem ficou com o MVP e com o saque na luta escolhida, e por quê (o dano que conta, quem estava vivo, o
+        bônus do primeiro da lista e de quem era a vez em cada item do chefe)."""
+        key = self.picked_key(rows)
+        data = None
+        if key is not None:
+            sig = (id(c), c.version, self.win.rng, key, meter.HIDE_NAMES)
+            if self.mvp_cache[0] != sig:
+                self.mvp_cache = (sig, an.mvp_loot(c, key, self.win.rng))
+            data = self.mvp_cache[1]
+        if not data:
+            self.mvp_lbl.configure(text=_("MVP e saque"))
+            self.mvp_common.configure(text=_("o chefe da luta escolhida não morreu no recorte") if key is not None
+                                      else _("nenhuma luta contra chefe no recorte"))
+            self.show_mvp_part(False)
+            self.loot_box.pack_forget()
+            for t in (self.t_mvp, self.t_lootp, self.t_loot):
+                t.set_rows([], lambda r: 0)
+            return
+        self.mvp_lbl.configure(text=_("MVP e saque — %s") % data["name"])
+        self.mvp_common.configure(text="\n".join(data["common"]))
+        self.show_mvp_part(data["mvp_boss"])  # chefe que não é MVP: só a parte do saque
+        if not self.loot_box.winfo_manager():
+            self.loot_box.pack(fill="x", after=self.mvp_box if self.mvp_shown else self.mvp_common)
+        tags = lambda r: (["me"] if r["me"] else []) + (["muted"] if r["dead"] else [])     # noqa: E731
+        color = lambda r: self.win.color_of(r["aid"])                                       # noqa: E731
+        self.mvp_sum.configure(text="\n".join(data["mvp_lines"]))
+        self.t_mvp.set_rows([r for r in data["rows"] if not r.get("outside")], lambda r: r["key"], tags, color)
+        self.loot_sum.configure(text="\n".join(data["loot_lines"]))
+        loot_rows = sorted(data["rows"], key=lambda r: (r["loot"] is None, -(r["loot"] or 0), r["name"]))
+        self.t_lootp.set_rows(loot_rows, lambda r: r["key"], tags, color)
+        self.t_loot.set_rows(data["drops"], lambda r: r["key"],
+                             lambda r: ["bad"] if r["ok"] is False else (["muted"] if r["by"] is None else []))
+        # sem item do chefe no chão, a lista de itens some (a frase do saque já diz isso)
+        if data["drops"] and not self.t_loot.frame.winfo_manager():
+            self.t_loot.frame.pack(fill="x", padx=6, pady=(4, 0), after=self.t_lootp.frame)
+        elif not data["drops"]:
+            self.t_loot.frame.pack_forget()
+
+    def show_mvp_part(self, on):
+        """Mostra ou esconde a parte do MVP (chefe que não é MVP só tem a do saque), no lugar dela."""
+        if on == self.mvp_shown:
+            return
+        self.mvp_shown = on
+        if on:
+            self.mvp_box.pack(fill="x", after=self.mvp_common)
+        else:
+            self.mvp_box.pack_forget()
 
     def fill_phases(self, c, rows):
         """O dano de cada jogador por fase na luta escolhida (como a sub-aba "Dano por fase" da Linha do tempo)."""
@@ -255,7 +351,7 @@ class SummaryTab:
                  _("tentativas antes de a skill voltar") if x["blocked"] else "")
         # XP e drops
         gain = self.gain
-        est = xp.estimate(c, win.app.cfg, rng)
+        est = xp.party_est(c, win.app.cfg, xp.estimate(c, win.app.cfg, rng), rng)   # no grupo: pelas leituras
         if est["pct"] is not None:
             gain.put("xp", dec("%.2f%%" % est["pct"]), _("do nível · %s") % num(est["xp"]), win.c["accent"])
         else:
@@ -284,6 +380,7 @@ class SummaryTab:
         self.boss_lbl.configure(text=_("Chefes do recorte") if rows else _("Chefes do recorte: nenhuma luta contra chefe"))
         self.t_boss.set_rows(rows, lambda r: r["key"], lambda r: ["good"] if r["dead"] else ["mid"])
         self.fill_phases(c, rows)
+        self.fill_mvp(c, rows)
         self.t_tophits.set_rows(top_hits, lambda r: "%d|%d" % (r["t"], r["dmg"]))
         self.t_taken.set_rows(taken_rows, lambda r: "%s|%s" % (r["source"], r["name"]))
         self.t_items.set_rows(used, lambda r: r["item"])

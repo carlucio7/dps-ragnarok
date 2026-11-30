@@ -20,6 +20,7 @@ import random
 import struct
 import sys
 import threading
+import time
 import tkinter as tk
 
 import gdip
@@ -29,19 +30,31 @@ import streffect
 from ui_parts import mix
 
 CLASS_FX = ("bulwark", "lex_double", "buff_wings", "credit_boss", "aoe_blast", "revive", "served_ks", "served_mvp",
-            "no_elixir")
+            "no_elixir", "mad_lab", "elixir_party", "broke_mountain", "capital_spin", "kapital", "canteen", "ogh_kiss",
+            "mess_bag", "thinker", "fofo_poring", "podium", "friends_foes", "workday", "herb_tale", "workday_hunt")
+# as cenas da produção sem monstro (os itens da sessão no lugar dele)
+NO_MOB = ("elixir_party", "broke_mountain", "capital_spin", "kapital", "canteen", "mess_bag", "thinker", "podium",
+          "friends_foes", "workday")
 # altura do palco de cada cena (zoom 1): os personagens têm 38 de altura e os ícones e números vão por cima
 STAGE_HS = {"bulwark": 62, "lex_double": 62, "buff_wings": 66, "credit_boss": 62, "aoe_blast": 60, "revive": 62,
-            "served_ks": 62, "served_mvp": 64, "no_elixir": 62}
+            "served_ks": 62, "served_mvp": 64, "no_elixir": 62, "mad_lab": 64, "elixir_party": 66,
+            "broke_mountain": 82, "capital_spin": 64, "kapital": 72, "canteen": 66, "ogh_kiss": 64, "mess_bag": 76,
+            "thinker": 68, "fofo_poring": 60, "podium": 76, "friends_foes": 66, "workday": 70,
+            "herb_tale": 70, "workday_hunt": 70}
 # o cartão de cada cena (para o personagem de exemplo, sem o visual de quem grava)
 KIND_KEY = {"bulwark": "redeemer", "lex_double": "lex", "buff_wings": "buffed", "credit_boss": "credit",
             "aoe_blast": "aoe", "revive": "revive", "served_ks": "served", "served_mvp": "served",
-            "no_elixir": "no_elixir"}
+            "no_elixir": "no_elixir", "mad_lab": "mad_scientist", "elixir_party": "potou_lindo",
+            "broke_mountain": "broke", "capital_spin": "capital", "kapital": "das_kapital", "canteen": "bandejao",
+            "ogh_kiss": "ogh", "mess_bag": "mess", "thinker": "thinker", "fofo_poring": "potou_fofo",
+            "podium": "record", "friends_foes": "friends_foes", "workday": "workday", "herb_tale": "herbs",
+            "workday_hunt": "workday"}
 HERO_H = 38                   # altura do corpo com a cabeça (zoom 1)
 ALLY_H = 34
 MOB_BOX = (46, 44)            # o chefe cabe nesta caixa
 CROWD_BOX = (22, 20)          # os monstros do "Oi, tchau"
 EMOTE_BOX = 22                # os emotes do jogo
+LIE_DY = 6                    # caído (a pose de morte), o corpo fica em volta da origem: sobe isto para deitar no chão
 SCENE_KEEP = 6                # cenas montadas guardadas (a prévia da aba Cartões passa de uma para a outra)
 RIGHT, LEFT, FRONT = 6, 2, 0  # direções do .act (6 = olhando para a direita)
 EFF = "data\\texture\\effect\\"
@@ -72,6 +85,22 @@ STR_FRAMES = 16               # quadros guardados de cada efeito
 STR_KEEP = 4                  # efeitos (quadros crus) guardados ao mesmo tempo
 # os emotes do jogo (emotion.spr, a ação de cada um): /omg, o joinha com piscadinha, o /swt (gota de suor) e o "!!"
 EMOTE_OMG, EMOTE_WINK, EMOTE_SWEAT, EMOTE_HUK = 75, 21, 5, 23
+EMOTE_CRY, EMOTE_GRIN = 28, 29   # o /sob (o balão com as lágrimas escorrendo) e o sorrisinho maroto
+EMOTE_NOTE, EMOTE_HEART, EMOTE_MONEY = 2, 3, 9   # a nota musical (/ho), o coração (/lv) e o "$" (vistos na folha)
+EMOTE_BANG, EMOTE_DOTS, EMOTE_QUESTION, EMOTE_KISS, EMOTE_BLUSH = 0, 10, 1, 31, 33   # "!", "...", "?", o beijinho e
+# as bochechas coradas (vistos numa folha ampliada do emotion.act, 2026-11-26)
+EMOTE_ANGRY = 7                  # a cara brava (/an)
+# os emotes de cada cena da produção
+SCENE_EMOTES = {"elixir_party": (EMOTE_WINK, EMOTE_NOTE, EMOTE_HEART), "broke_mountain": (EMOTE_MONEY, EMOTE_SWEAT),
+                "mad_lab": (EMOTE_CRY, EMOTE_GRIN), "capital_spin": (EMOTE_MONEY,),
+                "kapital": (EMOTE_MONEY, EMOTE_WINK), "canteen": (EMOTE_HUK, EMOTE_HEART),
+                "ogh_kiss": (EMOTE_KISS, EMOTE_SWEAT), "mess_bag": (EMOTE_SWEAT, EMOTE_HUK, EMOTE_DOTS),
+                "friends_foes": (EMOTE_HEART, EMOTE_ANGRY, EMOTE_QUESTION),
+                "thinker": (EMOTE_DOTS, EMOTE_QUESTION), "fofo_poring": (EMOTE_HEART, EMOTE_BLUSH),
+                "podium": (EMOTE_WINK,), "workday": (EMOTE_SWEAT, EMOTE_NOTE),
+                "herb_tale": (EMOTE_NOTE, EMOTE_GRIN), "workday_hunt": (EMOTE_SWEAT, EMOTE_NOTE)}
+# a cor dos fogos de cada elixir (a mesma do quadro da aba Produtividade); os outros produtos, lilás
+ELIXIR_TONES = {1100005: "#fbbf24", 1100004: "#60a5fa", 1100003: "#f87171"}
 # um personagem de cada classe para quando não há o visual (a prévia e os aliados): classe, sexo, cabelo, cor do
 # cabelo, arma (o tipo) e escudo
 LOOKS = {
@@ -345,7 +374,8 @@ class ClassScenes:
         look = self.cs_hero_look(scene, kind)
         allies = self.cs_ally_jobs(scene, kind)
         key = (kind, repr(sorted(look.items())), tuple(allies), scene.get("mob"), scene.get("effect"),
-               tuple(scene.get("skills") or scene.get("buffs") or ()), scene.get("item"), zoom)
+               tuple(scene.get("skills") or scene.get("buffs") or ()), scene.get("item"), tuple(scene.get("items") or ()),
+               zoom)
         cache = getattr(self, "_class_scenes", None)
         if cache is None:
             cache = self._class_scenes = {}
@@ -375,8 +405,10 @@ class ClassScenes:
     def cs_ally_jobs(scene, kind):
         """As classes dos outros personagens da cena: os aliados do grupo; no "Bem servido", os outros jogadores (quem
         levou o KS, quem bateu no MVP antes)."""
+        if kind == "friends_foes":             # dois amigos e dois rivais (outros jogadores)
+            return [DEFAULT_ALLIES[0], DEFAULT_ALLIES[2], DEFAULT_OTHERS[0], DEFAULT_OTHERS[1]]
         n = {"bulwark": 3, "lex_double": 2, "buff_wings": 4, "credit_boss": 2, "revive": 3, "served_ks": 1,
-             "served_mvp": 2}.get(kind, 0)
+             "served_mvp": 2, "canteen": 4}.get(kind, 0)
         if kind in ("served_ks", "served_mvp"):
             jobs, fill = [j for j in (scene.get("others") or []) if j], DEFAULT_OTHERS
         else:
@@ -392,16 +424,26 @@ class ClassScenes:
     def cs_build(self, w, scene, kind, look, allies):
         s = self.s
         out = dict(hero={}, allies=[], mob={}, crowd={}, icons={}, fx={}, digits=None, angel=None, emotes={},
-                   item=None)
-        hero_dir = {"buff_wings": FRONT, "served_ks": LEFT}.get(kind, RIGHT)
+                   item=None, items={})
+        hero_dir = {"buff_wings": FRONT, "served_ks": LEFT, "elixir_party": FRONT, "broke_mountain": FRONT,
+                    "capital_spin": FRONT, "kapital": FRONT, "thinker": FRONT, "podium": FRONT,
+                    "friends_foes": FRONT}.get(kind, RIGHT)
         # "hit": o ataque da classe (attack_act): a arma das classes físicas, o soco das de punho, a magia das outras
         hit = ("hit", attack_act(w, look, hero_dir))
         hero_acts = {"bulwark": (sprites.READY, sprites.HURT), "lex_double": (sprites.CAST,),
                      "buff_wings": (sprites.CAST,), "credit_boss": (sprites.CAST,),
                      "aoe_blast": (sprites.CAST, hit), "revive": (sprites.CAST,),
                      "served_ks": (hit,), "served_mvp": (sprites.WALK, hit),
-                     "no_elixir": (hit, sprites.HURT, sprites.SIT)}[kind]
-        out["hero"] = self.cs_actor(w, look, (sprites.IDLE,) + hero_acts, hero_dir, HERO_H * s)
+                     "no_elixir": (hit, sprites.HURT, sprites.SIT), "mad_lab": (sprites.CAST,),
+                     "elixir_party": (sprites.CAST,), "broke_mountain": (sprites.CAST, sprites.SIT),
+                     "capital_spin": (sprites.CAST,), "kapital": (sprites.CAST,), "canteen": (sprites.CAST,),
+                     "ogh_kiss": (sprites.CAST,), "mess_bag": (sprites.WALK, sprites.HURT, sprites.DEAD),
+                     "thinker": (sprites.SIT,),
+                     "fofo_poring": (sprites.CAST,), "podium": (sprites.CAST,), "friends_foes": (sprites.CAST,),
+                     "workday": (sprites.CAST, sprites.SIT), "herb_tale": (sprites.CAST,),
+                     "workday_hunt": (sprites.CAST, hit, sprites.SIT)}[kind]
+        out["hero"] = self.cs_actor(w, look, (sprites.IDLE,) + hero_acts, hero_dir,
+                                    HERO_H * s * {"broke_mountain": 0.82, "podium": 0.86}.get(kind, 1.0))
         if not out["hero"]:
             return None
         for i, job in enumerate(allies):
@@ -412,6 +454,10 @@ class ClassScenes:
                 d, acts = RIGHT, (sprites.IDLE, ("hit", attack_act(w, ally)))
             elif kind == "revive":
                 d, acts = FRONT, (sprites.IDLE, sprites.DEAD, sprites.SIT)
+            elif kind == "friends_foes":       # os amigos à esquerda e os rivais à direita, olhando para quem grava
+                d, acts = (RIGHT if i < 2 else LEFT), (sprites.IDLE,)
+            elif kind == "canteen":            # os famintos chegam andando pela direita
+                d, acts = LEFT, (sprites.IDLE, sprites.WALK)
             else:
                 d, acts = RIGHT, (sprites.IDLE, sprites.HURT)
             got = self.cs_actor(w, ally, acts, d, ALLY_H * s)
@@ -429,8 +475,13 @@ class ClassScenes:
                                                int(CROWD_BOX[1] * s), {}) if part is not None else None
                     if made and made[0]:
                         out["crowd"][action] = made
+            elif kind in NO_MOB:                  # sem monstro: os itens da sessão (logo abaixo)
+                pass
             elif not (kind == "buff_wings" and scene.get("rounds")):
-                fallback = 1002 if kind == "served_ks" else 1039
+                fallback = 1002 if kind in ("served_ks", "fofo_poring", "workday_hunt") else (
+                    2476 if kind in ("mad_lab", "ogh_kiss")
+                                                                              else 1190 if kind == "herb_tale"
+                                                                              else 1039)
                 target = mob if mob and book.has(mob) else (fallback if book.has(fallback) else None)
                 part = book.part(target) if target else None
                 actions = (sprites.MOB_IDLE, sprites.MOB_ATTACK, sprites.MOB_HURT)
@@ -438,12 +489,33 @@ class ClassScenes:
                     actions += (sprites.MOB_DIE,)
                 elif kind == "no_elixir":           # só bate (o Betelgeuse levava 0,4 s para montar as três)
                     actions = (sprites.MOB_IDLE, sprites.MOB_ATTACK)
-                box = (MOB_BOX[0] * 0.8, MOB_BOX[1] * 0.8) if kind == "served_ks" else MOB_BOX
+                elif kind in ("mad_lab", "ogh_kiss", "herb_tale"):   # o Amdarais (chorando, mandando beijinho) e o
+                    actions = (sprites.MOB_IDLE,)                     # líder da tribo (o sorrisinho) só ficam parados
+                elif kind == "fofo_poring":         # o Poring pulando
+                    actions = (sprites.MOB_IDLE, sprites.MOB_WALK)
+                elif kind == "workday_hunt":        # os monstros da caçada: chegam, apanham e caem
+                    actions = (sprites.MOB_IDLE, sprites.MOB_HURT, sprites.MOB_DIE)
+                box = (MOB_BOX[0] * 0.8, MOB_BOX[1] * 0.8) if kind in ("served_ks", "workday_hunt") else (26, 24) \
+                    if kind == "fofo_poring" else (50, 50) if kind == "herb_tale" else MOB_BOX
+                # o líder da tribo do "Erva uma vez" de frente para a esquerda (1: o Senhor dos Orcs olhando para o
+                # oeste ficava de costas)
+                mdir = 1 if kind == "herb_tale" else LEFT
                 for action in actions:
-                    made = ui_parts.mob_frames(self.root, part, action, LEFT, int(box[0] * s), int(box[1] * s),
+                    made = ui_parts.mob_frames(self.root, part, action, mdir, int(box[0] * s), int(box[1] * s),
                                                {}) if part is not None else None
                     if made and made[0]:
                         out["mob"][action] = made
+            if scene.get("items") or scene.get("item"):   # o ícone de qualquer item vem da lista de itens do jogo:
+                import xp                                      # se ela ainda não carregou, espera um pouco (uma vez)
+                if xp.GEAR.table is None:
+                    xp.gear_ready()
+                    end = time.time() + 1.5
+                    while xp.GEAR.table is None and time.time() < end:
+                        time.sleep(0.05)
+            for item in (scene.get("items") or [])[:3]:      # os itens da sessão nas cenas da produção
+                icon = self.cs_item_icon(book, item, 12 * s)
+                if icon is not None:
+                    out["items"][item] = icon
             try:
                 out["digits"] = book.digits()
             except Exception:  # noqa: BLE001 - sem os números do jogo: os escritos
@@ -458,6 +530,10 @@ class ClassScenes:
                                                else (EMOTE_SWEAT,))
             if kind == "no_elixir" and scene.get("item"):
                 out["item"] = self.cs_item_icon(book, scene["item"], 15 * s)
+            if kind in SCENE_EMOTES:
+                out["emotes"] = self.cs_emotes(book, SCENE_EMOTES[kind])
+                if scene.get("item"):
+                    out["item"] = self.cs_item_icon(book, scene["item"], 12 * s)
         out["photos"] = {}
         # efeitos e ícones do jogo
         if KIT.wait(1.5):
@@ -1326,6 +1402,970 @@ class ClassScenes:
         else:
             self.cs_label(px + 18 * s, py, "×%d" % left, mix(bg, "#e5e7eb", fade), bg, 11, anchor="w")
         self.cs_emote(a, EMOTE_SWEAT, hx - 24 * s, base - HERO_H * s + 8 * s, k - empty - 0.15)   # ao lado da cabeça
+
+    def cs_mad_lab(self, k, box, fade, sc, a, bg, col):
+        """Cientista louco: quem grava cria Poções X sem parar (a pose de criar do jogo; cada poção pula para o monte e
+        o placar sobe até as da sessão) e o Fantasma de Amdarais, do outro lado do palco, cai no choro (o /sob do jogo,
+        com as lágrimas escorrendo, repetindo); no fim, quem grava dá o sorrisinho maroto."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        hx, pile, mx = x0 + W * 0.2, x0 + W * 0.45, x0 + W * 0.76
+        every, stop, fly = 0.42, 4.2, 0.38             # uma criação a cada 0,42 s até 4,2 s; a poção voa 0,38 s
+        made = int(min(k, stop) / every) + 1 if k >= 0 else 0
+        if k < stop:                                    # a pose de criar, de novo a cada criação
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % every, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        icon = a.get("item")
+        floor = base - 6 * s
+        slots = [(0, 0), (-11, 0), (11, 0), (-5.5, -10), (5.5, -10), (0, -20)]     # o monte: 3, 2 e 1
+        landed = sum(1 for i in range(made) if k - i * every >= fly)
+        for j in range(min(len(slots), landed)):
+            self.cs_potion(icon, pile + slots[j][0] * s, floor + slots[j][1] * s, bg, fade)
+        for i in range(made):                           # as que estão no ar: um arco de quem grava até o monte
+            dt = k - i * every
+            if 0 <= dt < fly:
+                u = dt / fly
+                sx, sy = hx + 10 * s, base - HERO_H * s * 0.55
+                tx, ty = pile + slots[min(i, len(slots) - 1)][0] * s, floor + slots[min(i, len(slots) - 1)][1] * s
+                self.cs_potion(icon, sx + (tx - sx) * u, sy + (ty - sy) * u - math.sin(u * math.pi) * 22 * s, bg,
+                               fade)
+        n = sc.get("n") or 0                            # o placar sobe até as Poções X da sessão
+        u = min(1.0, max(0.0, k) / stop)
+        self.cs_pill(pile, y1 - STAGE_HS["mad_lab"] * s + 11 * s, "×" + self.cs_full(round(n * (1 - (1 - u) ** 2))),
+                     "#a3e635", bg, fade, side="center")
+        photo = self.cs_mob(a["mob"], sprites.MOB_IDLE, k)
+        top = base - MOB_BOX[1] * s
+        if photo is not None:
+            c.create_image(mx, base, anchor="s", image=photo)
+            top = base - photo.height()
+        cry = a.get("emotes", {}).get(EMOTE_CRY)
+        if cry and k >= 0.9:                            # o choro começa logo e repete enquanto a cena dura
+            period = len(cry[0]) * max(40.0, cry[1]) / 1000.0 + 0.3
+            self.cs_emote(a, EMOTE_CRY, mx - 3 * s, top + 10 * s, (k - 0.9) % period)    # em cima da cabeça
+        self.cs_emote(a, EMOTE_GRIN, hx + 6 * s, base - HERO_H * s - 1 * s, k - (stop + 0.2))
+
+    def cs_elixir_party(self, k, box, fade, sc, a, bg, col):
+        """Potou lindo, potou lindíssimo (mais de 1600 elixires por minuto): quem grava comemora no meio do palco, de
+        frente, com pulinhos na pose de conjurar e os emotes do joinha, da nota musical e do coração; os elixires da
+        sessão sobem como rojões e estouram em fogos da cor de cada um, com confete caindo e o placar da média."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        hx = x0 + W * 0.5
+        self.draw_session_fx("confetti", k, box, "#fbbf24", y0, (x0, y0), bg=bg)
+        items = list(sc.get("items") or []) or [None]
+        rnd = random.Random(17)
+        rockets = [(0.2 + j * 0.5 + rnd.uniform(-0.08, 0.08), rnd.uniform(0.1, 0.9), rnd.uniform(0.0, 1.0),
+                    rnd.uniform(0, 6.3)) for j in range(9)]
+        st = y1 - STAGE_HS["elixir_party"] * s      # os estouros ficam perto do palco: o título e a frase continuam legíveis
+        for j, (t0, fx_, fy_, spin) in enumerate(rockets):
+            item = items[j % len(items)]
+            tone = ELIXIR_TONES.get(item, "#c084fc")
+            lx, peak = x0 + 14 * s + (W - 28 * s) * fx_, st - 4 * s + fy_ * 20 * s
+            dt, rise = k - t0, 0.55
+            if 0 <= dt < rise:                      # subindo, com o rastro
+                u = dt / rise
+                yy = base - 6 * s - (base - 6 * s - peak) * (1 - (1 - u) ** 2)
+                c.create_line(lx, yy + 5 * s, lx, yy + 16 * s, fill=mix(bg, tone, 0.55 * fade),
+                              width=max(1, int(2 * s)))
+                self.cs_potion(a.get("items", {}).get(item), lx, yy, bg, fade)
+            elif rise <= dt < rise + 1.35:          # o estouro: o clarão, o anel de faíscas caindo e as estrelinhas
+                u = (dt - rise) / 1.35
+                if u < 0.2:
+                    rr = 11 * s * (1 - u / 0.2)
+                    c.create_oval(lx - rr, peak - rr, lx + rr, peak + rr, outline="",
+                                  fill=mix(bg, "#ffffff", 0.6 * fade * (1 - u / 0.2)))
+                reach = (5 + 25 * (1 - (1 - u) ** 2)) * s
+                dot = max(1.0, 2.4 * s * (1 - 0.55 * u))
+                for p in range(18):
+                    ang = spin + 2 * math.pi * p / 18
+                    px = lx + math.cos(ang) * reach
+                    py = peak + math.sin(ang) * reach * 0.8 + 16 * s * u * u
+                    c.create_oval(px - dot, py - dot, px + dot, py + dot, outline="",
+                                  fill=mix(bg, tone if p % 3 else "#ffffff", fade * (1 - u)))
+                if u > 0.35:
+                    for p in range(4):
+                        ang = spin + p * 1.7
+                        tw = 0.5 + 0.5 * math.sin(k * 14 + p)
+                        c.create_text(lx + math.cos(ang) * reach * 0.6, peak + math.sin(ang) * reach * 0.5,
+                                      text="✦", font=("Segoe UI Symbol", -max(5, int(7 * s))),
+                                      fill=mix(bg, "#fff7d6", fade * tw * (1 - u)))
+        beat = 0.7                                  # os pulinhos: a pose de conjurar a cada 0,7 s
+        if k < 5.0:
+            hop = abs(math.sin(k * math.pi / beat)) * 4 * s
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % beat, loop=False)
+        else:
+            hop, fr = 0, self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base - hop)
+        head = base - hop - HERO_H * s - 1 * s
+        for emote, at in ((EMOTE_WINK, 0.5), (EMOTE_NOTE, 2.1), (EMOTE_HEART, 3.7)):
+            self.cs_emote(a, emote, hx + 6 * s, head, k - at)
+        if sc.get("rate"):
+            self.cs_pill(x0 + W * 0.2, y1 - STAGE_HS["elixir_party"] * s + 11 * s, "%s/min" % sc["rate"], "#fbbf24",
+                         bg, fade, side="center")
+
+    def cs_broke_mountain(self, k, box, fade, sc, a, bg, col):
+        """Falido até amanhã (mais de 500M gastos no NPC): quem grava cria do lado e a montanha do que saiu cresce de
+        baixo para cima; depois pula para o alto dela e senta lá em cima, com o "$" do jogo e, quando as moedas
+        começam a rolar montanha abaixo, a gota de suor."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 8 * s
+        mx = x0 + W * 0.46
+        items = list(sc.get("items") or []) or [None]
+        icons = a.get("items", {})
+        step, lift = 11 * s, 9 * s
+        slots = []
+        for r, n in enumerate((7, 6, 5, 4, 3)):
+            for j in range(n):
+                slots.append((mx + (j - (n - 1) / 2.0) * step + (r % 2) * 0.5 * s, base - 6 * s - r * lift))
+        build = 2.4
+        every = build / float(len(slots))
+        for idx, (sx, sy) in enumerate(slots):
+            t = k - idx * every
+            if t < 0:
+                continue
+            drop = min(1.0, t / 0.22)               # cada uma cai no lugar
+            self.cs_potion(icons.get(items[idx % len(items)]), sx, sy - (1 - drop) * 26 * s, bg, fade)
+        top = slots[-1][1] - 5 * s
+        hero_h = HERO_H * 0.82 * s
+        side_x = x1 - 26 * s
+        land = build + 0.55
+        if k < build:                               # criando do lado, enquanto a montanha cresce
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % 0.42, loop=False)
+            hx, hy = side_x, base
+        elif k < land:                              # o pulo para o alto da montanha
+            u = (k - build) / (land - build)
+            hx = side_x + (mx - side_x) * u
+            hy = base + (top - base) * u - math.sin(u * math.pi) * 22 * s
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        else:                                       # sentado lá em cima
+            hx, hy = mx, top
+            fr = self.cs_frame(a["hero"], sprites.SIT, 0, loop=False)
+        self.cs_put(fr, hx, hy)
+        if k >= land + 0.3:                         # as moedas rolando montanha abaixo, para os dois lados
+            for j in range(12):
+                dt = k - (land + 0.3 + j * 0.22)
+                if not 0 <= dt < 1.0:
+                    continue
+                side = -1 if j % 2 else 1
+                u = dt / 1.0
+                cx = mx + side * (6 * s + 62 * s * u)
+                cy = top + 2 * s + (base - 4 * s - top) * u * u - math.sin(u * math.pi * 3) * 3 * s * (1 - u)
+                r = 3.2 * s
+                turn = abs(math.cos(k * 9 + j))
+                c.create_oval(cx - max(1.0, r * turn), cy - r, cx + max(1.0, r * turn), cy + r,
+                              fill=mix(bg, "#fbbf24", fade), outline=mix(bg, "#b45309", fade))
+        head = hy - hero_h * (0.62 if k >= land else 1.0) - 1 * s      # sentado, a cabeça fica mais baixa
+        self.cs_emote(a, EMOTE_MONEY, hx + 5 * s, head, k - (land + 0.1))
+        self.cs_emote(a, EMOTE_SWEAT, hx + 5 * s, head, k - (land + 2.0))
+        if sc.get("spent"):
+            from fmt import num
+            self.cs_pill(x0 + 10 * s, y1 - STAGE_HS["broke_mountain"] * s + 11 * s, "−" + num(sc["spent"]), "#f87171",
+                         bg, fade, side="left")
+
+    def cs_capital_spin(self, k, box, fade, sc, a, bg, col):
+        """Capital Girando: o capital gira mesmo. Quem grava cria no meio do palco, de frente, e as moedas giram em volta
+        dele numa órbita que acelera (as de trás passam atrás dele, com o rastro); os ingredientes que mais pesaram no
+        bolso chegam voando dos dois lados e somem nele, e o placar mostra o investido."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        hx = x0 + W * 0.5
+        oy = base - HERO_H * s * 0.42
+        rx, ry = min(74 * s, W * 0.32), 12 * s
+        ang = 2.0 * k + 1.3333 * k * k if k < 1.5 else 6.0 * k - 3.0          # acelera até 1,5 s
+
+        def coin(t, j, size):
+            for back in (0.2, 0.4):                 # o rastro
+                tb = t - back
+                qx, qy = hx + math.cos(tb) * rx, oy + math.sin(tb) * ry
+                rr = size * (1 - back)
+                c.create_oval(qx - rr, qy - rr * 0.9, qx + rr, qy + rr * 0.9, outline="",
+                              fill=mix(bg, "#fbbf24", fade * (0.5 - back)))
+            px, py = hx + math.cos(t) * rx, oy + math.sin(t) * ry
+            turn = max(0.25, abs(math.cos(k * 8 + j)))
+            c.create_oval(px - size * turn, py - size, px + size * turn, py + size, fill=mix(bg, "#fbbf24", fade),
+                          outline=mix(bg, "#b45309", fade), width=max(1, int(s)))
+        coins = sorted((math.sin(ang + 2 * math.pi * j / 12), ang + 2 * math.pi * j / 12, j) for j in range(12))
+        for depth, t, j in coins:
+            if depth < 0:
+                coin(t, j, 3.0 * s)
+        if k < 5.2:
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % 0.6, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        for depth, t, j in coins:
+            if depth >= 0:
+                coin(t, j, 4.0 * s)
+        icons = a.get("items", {})
+        items = [i for i in (sc.get("items") or []) if i in icons] or [None]
+        for j in range(8):                          # os ingredientes chegando e sumindo em quem grava
+            dt = k - (0.3 + j * 0.55)
+            if not 0 <= dt < 0.5:
+                continue
+            u = dt / 0.5
+            sx = hx + (-1 if j % 2 else 1) * W * 0.46
+            px = sx + (hx - sx) * u
+            py = base - 26 * s + (oy - base + 26 * s) * u - math.sin(u * math.pi) * 16 * s
+            self.cs_potion(icons.get(items[j % len(items)]), px, py, bg, fade)
+        self.cs_emote(a, EMOTE_MONEY, hx + 6 * s, base - HERO_H * s - 1 * s, k - 2.4)
+        if sc.get("label"):
+            self.cs_pill(x1 - 8 * s, y1 - STAGE_HS["capital_spin"] * s + 11 * s, sc["label"], "#fcd34d", bg, fade)
+
+    def cs_kapital(self, k, box, fade, sc, a, bg, col):
+        """Das Kapital: quem grava, de frente, ao lado de três montes de moedas que crescem; o lucro sobe dos montes em
+        números verdes do jogo (como uma cura), e o livro vermelho de capa dourada desce, flutua do lado dele e se abre
+        com estrelinhas ("Marx faria um livro sobre você"); o "$" no começo e o joinha no fim."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        hx = x0 + W * 0.2
+        st = y1 - STAGE_HS["kapital"] * s
+        piles = [x0 + W * f for f in (0.5, 0.66, 0.82)]
+        th, rx, ry = 2.8 * s, 8 * s, 2.6 * s
+        rnd = random.Random(29)
+        heights, coins = [0, 0, 0], []
+        for i in range(33):
+            j = rnd.randrange(3)
+            coins.append((0.15 + i * 0.09 + rnd.uniform(0, 0.04), j, heights[j]))
+            heights[j] += 1
+        grown = [0, 0, 0]
+        for t0, j, level in coins:                  # as moedas caem e se empilham
+            t = k - t0
+            if t < 0:
+                continue
+            x, top = piles[j], base - level * th
+            if t < 0.3:
+                y = st + (top - st) * (t / 0.3) ** 2
+                w = max(1.0, 5 * s * abs(math.cos(t * 9 + level)))
+                c.create_oval(x - w, y - 5 * s, x + w, y + 5 * s, fill=mix(bg, "#fbbf24", fade),
+                              outline=mix(bg, "#b45309", fade))
+                continue
+            grown[j] = max(grown[j], level + 1)
+            c.create_oval(x - rx, top - ry + 1.5 * s, x + rx, top + ry + 1.5 * s, fill=mix(bg, "#b45309", fade),
+                          outline="")
+            c.create_oval(x - rx, top - ry, x + rx, top + ry, fill=mix(bg, "#fbbf24", fade),
+                          outline=mix(bg, "#d97706", fade), width=max(1, int(s)))
+        gain = sc.get("profit") or 0
+        for i, f in enumerate((0.8, 1.15, 0.95, 1.25, 0.9, 1.05, 1.1)):   # o lucro subindo em números verdes
+            dt = k - (1.0 + i * 0.5)
+            if 0 <= dt < 0.9 and gain > 0:
+                j = i % 3
+                self.cs_number(piles[j], base - grown[j] * th - 10 * s - 18 * s * dt / 0.9, gain / 6.0 * f, a,
+                               HEAL_TINT)
+        open_t = 2.6
+        if open_t <= k < open_t + 1.2:              # levanta os braços quando o livro abre
+            fr = self.cs_frame(a["hero"], sprites.CAST, k - open_t, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        if k >= 1.4:                                # o livro: desce, flutua e abre
+            u = min(1.0, (k - 1.4) / 0.6)
+            rest = base - HERO_H * s - 12 * s
+            by = st + (rest - st) * (1 - (1 - u) ** 2) + math.sin(k * 3) * 2 * s
+            bx = hx + 32 * s
+            self.cs_book(bx, by, min(1.0, max(0.0, (k - open_t) / 0.4)), bg, fade)
+            if k >= open_t:
+                self.cs_sparkles(bx, by, k, 10, 26 * s, 14 * s, bg, fade, "#fde68a")
+        head = base - HERO_H * s - 1 * s
+        self.cs_emote(a, EMOTE_MONEY, hx + 6 * s, head, k - 0.5)
+        self.cs_emote(a, EMOTE_WINK, hx + 6 * s, head, k - 4.1)
+        if gain:
+            from fmt import num
+            self.cs_pill(x1 - 8 * s, st + 11 * s, "+" + num(gain), "#4ade80", bg, fade)
+
+    def cs_book(self, x, y, u, bg, fade):
+        """O livro vermelho de capa dourada, centrado em (x, y): fechado (u = 0) ou aberto em leque (u até 1)."""
+        c, s = self.canvas, self.s
+        red, dark, gold, page = (mix(bg, tone, fade) for tone in ("#b91c1c", "#7f1d1d", "#fbbf24", "#fef3c7"))
+        if u <= 0:
+            w, h = 14 * s, 18 * s
+            c.create_rectangle(x - w / 2, y - h / 2, x + w / 2, y + h / 2, fill=red, outline=dark)
+            c.create_rectangle(x - w / 2, y - h / 2, x - w / 2 + 3 * s, y + h / 2, fill=dark, outline="")
+            for yy in (y - h / 2 + 4 * s, y + h / 2 - 4 * s):
+                c.create_line(x - w / 2 + 5 * s, yy, x + w / 2 - 3 * s, yy, fill=gold)
+            c.create_text(x + 1.5 * s, y, text="★", fill=gold, font=("Segoe UI Symbol", -max(5, int(7 * s))))
+            return
+        spread, h = 14 * s * u, 16 * s
+        for side in (-1, 1):                        # a capa por trás e as duas páginas
+            c.create_polygon(x + side * (spread + 2 * s), y - h / 2 - 1 * s, x, y - h / 2 + 2 * s, x, y + h / 2 + 2 * s,
+                             x + side * (spread + 2 * s), y + h / 2 - 1 * s, fill=red, outline=dark)
+        for side in (-1, 1):
+            c.create_polygon(x + side * spread, y - h / 2, x, y - h / 2 + 3 * s, x, y + h / 2,
+                             x + side * spread, y + h / 2 - 2 * s, fill=page, outline=mix(bg, "#d6c9a3", fade))
+            for i in range(3):                      # as linhas de texto
+                yy = y - h / 2 + (5 + i * 3.5) * s
+                c.create_line(x + side * 3 * s, yy + 1 * s, x + side * (spread - 3 * s), yy,
+                              fill=mix(bg, "#a8a29e", fade))
+
+    def cs_canteen(self, k, box, fade, sc, a, bg, col):
+        """Bandejão: quem grava cozinha na ponta do balcão (a pose de conjurar); muitos pratos da sessão vão enchendo o
+        balcão um atrás do outro, cada um na bandeja, e a fila de personagens famintos chega andando pela direita, para
+        atrás do balcão e comemora quando chega a comida (o "!!" e depois o coração)."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        cook = x0 + 22 * s
+        cx0, cx1 = x0 + W * 0.2, x1 - 10 * s
+        top_y = base - 13 * s
+        allies = a.get("allies") or []
+        spots = [cx0 + (cx1 - cx0) * (i + 0.5) / max(1, len(allies)) for i in range(len(allies))]
+        arrived = []
+        for i, actor in enumerate(allies):          # a fila chegando (atrás do balcão)
+            t0, walk = 0.2 + i * 0.5, 1.1
+            dt = k - t0
+            if dt < 0:
+                arrived.append(None)
+                continue
+            if dt < walk:
+                xx = x1 + 24 * s + (spots[i] - x1 - 24 * s) * dt / walk
+                fr = self.cs_frame(actor, sprites.WALK, dt)
+            else:
+                xx = spots[i]
+                fr = self.cs_frame(actor, sprites.IDLE, k)
+            self.cs_put(fr, xx, base - 3 * s)
+            arrived.append(t0 + walk)
+        wood, wood_dark = mix(bg, "#92400e", fade), mix(bg, "#78350f", fade)
+        c.create_rectangle(cx0 - 4 * s, top_y + 4 * s, cx1 + 2 * s, base, fill=mix(bg, "#7c2d12", 0.75 * fade),
+                           outline="")                              # a frente do balcão (cobre as pernas deles)
+        c.create_polygon(round_pts(cx0 - 6 * s, top_y, cx1 + 4 * s, top_y + 5 * s, 2 * s), smooth=True, fill=wood,
+                         outline=wood_dark)                         # o tampo
+        icons = a.get("items", {})
+        items = [i for i in (sc.get("items") or []) if i in icons] or [None]
+        n = 14
+        for j in range(n):                          # os pratos saindo da cozinha para o balcão
+            dt = k - (0.4 + j * 0.27)
+            if dt < 0:
+                continue
+            tx, ty = cx0 + 4 * s + (cx1 - cx0 - 8 * s) * (j + 0.5) / n, top_y - 4 * s
+            if dt < 0.35:
+                u = dt / 0.35
+                sx, sy = cook + 8 * s, base - 24 * s
+                px, py = sx + (tx - sx) * u, sy + (ty - sy) * u - math.sin(u * math.pi) * 18 * s
+            else:
+                px, py = tx, ty
+            self.cs_plate(icons.get(items[j % len(items)]), px, py, bg, fade)
+        if k < 4.6:
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % 0.5, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, cook, base)
+        for i, at in enumerate(arrived):            # a comida chegou: "!!" e depois o coração
+            if at is not None:
+                head = base - 3 * s - ALLY_H * s - 1 * s
+                self.cs_emote(a, EMOTE_HUK, spots[i] + 4 * s, head, k - at - 0.1)
+                self.cs_emote(a, EMOTE_HEART, spots[i] + 4 * s, head, k - at - 1.7)
+        if sc.get("n"):
+            self.cs_pill(x0 + W * 0.55, y1 - STAGE_HS["canteen"] * s + 10 * s, "×" + sc["n"], "#fb923c", bg, fade,
+                         side="center")
+
+    def cs_plate(self, icon, x, y, bg, fade):
+        """Um prato na bandeja (a bandeja cinza do bandejão e o prato da sessão)."""
+        c, s = self.canvas, self.s
+        c.create_polygon(round_pts(x - 8 * s, y + 3 * s, x + 8 * s, y + 7 * s, 2 * s), smooth=True,
+                         fill=mix(bg, "#cbd5e1", fade), outline=mix(bg, "#64748b", fade))
+        if icon is not None:
+            c.create_image(x, y, image=icon)
+        else:
+            c.create_oval(x - 6 * s, y - 2 * s, x + 6 * s, y + 4 * s, fill=mix(bg, "#f8fafc", fade),
+                          outline=mix(bg, "#94a3b8", fade))
+            c.create_oval(x - 3.5 * s, y - 1 * s, x + 3.5 * s, y + 2.5 * s, fill=mix(bg, "#f97316", fade), outline="")
+
+    def cs_ogh_kiss(self, k, box, fade, sc, a, bg, col):
+        """Era melhor fazer OGH: quem grava tenta criar e a poção falha (a fumacinha com o ✗); do outro lado do palco,
+        o Amdarais manda beijinhos (o emote do jogo) e os coraçõezinhos voam até quem grava, que ganha a gota na cabeça
+        (o /swt do jogo) a cada beijinho (o usuário, teste36)."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        hx, mx = x0 + W * 0.22, x0 + W * 0.76
+        every = 1.1
+        if k < 4.6:
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % every, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        for j in range(4):                          # cada criação, uma falha: a fumacinha e o ✗
+            dt = k - (0.45 + j * every)
+            if not 0 <= dt < 0.7:
+                continue
+            u = dt / 0.7
+            px, py = hx + 16 * s, base - HERO_H * s * 0.55 - 10 * s * u
+            for p in range(3):
+                rr = (3 + 5 * u) * s * (1 - 0.2 * p)
+                c.create_oval(px - rr + p * 4 * s, py - rr - p * 2 * s, px + rr + p * 4 * s, py + rr - p * 2 * s,
+                              outline="", fill=mix(bg, "#9ca3af", 0.6 * fade * (1 - u)))
+            c.create_text(px + 4 * s, py - 2 * s, text="✗", fill=mix(bg, "#f87171", fade * (1 - u)),
+                          font=("Segoe UI Symbol", -max(6, int(9 * s)), "bold"))
+        photo = self.cs_mob(a["mob"], sprites.MOB_IDLE, k)
+        top = base - MOB_BOX[1] * s
+        if photo is not None:
+            c.create_image(mx, base, anchor="s", image=photo)
+            top = base - photo.height()
+        kiss = a.get("emotes", {}).get(EMOTE_KISS)
+        if kiss and k >= 0.6:                       # o beijinho, de novo e de novo
+            period = len(kiss[0]) * max(40.0, kiss[1]) / 1000.0 + 0.4
+            self.cs_emote(a, EMOTE_KISS, mx - 3 * s, top + 10 * s, (k - 0.6) % period)
+        for j in range(9):                          # os coraçõezinhos voando até quem grava
+            dt = k - (1.0 + j * 0.42)
+            if not 0 <= dt < 1.1:
+                continue
+            u = dt / 1.1
+            sx, sy = mx - 14 * s, top + 16 * s
+            tx, ty = hx + 6 * s, base - HERO_H * s * 0.7
+            px = sx + (tx - sx) * u
+            py = sy + (ty - sy) * u - math.sin(u * math.pi) * 14 * s + math.sin(u * 9 + j) * 3 * s
+            c.create_text(px, py, text="♥", fill=mix(bg, "#f472b6" if j % 2 else "#fb7185", fade * min(1.0, (1 - u) * 3)),
+                          font=("Segoe UI Symbol", -max(6, int((7 + 3 * math.sin(k * 8 + j)) * s))))
+        if kiss and k >= 1.1:                       # a gota na cabeça de quem grava, a cada beijinho
+            period = len(kiss[0]) * max(40.0, kiss[1]) / 1000.0 + 0.4
+            self.cs_emote(a, EMOTE_SWEAT, hx + 6 * s, base - HERO_H * s - 1 * s, (k - 1.1) % period)
+
+    @staticmethod
+    def cs_turn(px, py, ang, s, sq=1.0):
+        """A conta de um desenho girado: o ponto (x, y) dele no zoom 1, em volta da origem, vai para a tela com a origem
+        em (px, py), girado `ang` graus (positivo: horário) e achatado por `sq` (a altura vezes sq, a largura
+        dividida)."""
+        ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+
+        def to(x, y):
+            x, y = x * s / sq, y * s * sq
+            return px + x * ca - y * sa, py + x * sa + y * ca
+        return to
+
+    def cs_backpack(self, px, py, ang, bg, fade, peek, sq=1.0):
+        """A mochila enorme do Organizador de bagunça (26 × 38 no zoom 1, a origem no meio dela), girada `ang` graus e
+        achatada por `sq` (a pancada no chão): a boca aberta com os itens da sessão abarrotados (`peek`: os ícones; a
+        frente da mochila cobre a metade de baixo deles), a costura, o bolso com a fivela, as alças, um remendo e o
+        saco de dormir enrolado embaixo."""
+        c, s = self.canvas, self.s
+        to = self.cs_turn(px, py, ang, s, sq)
+
+        def poly(pts, **kw):
+            flat = []
+            for i in range(0, len(pts), 2):
+                flat.extend(to(pts[i], pts[i + 1]))
+            return c.create_polygon(flat, **kw)
+        edge = mix(bg, "#4a2a0b", fade)
+        mouth = []
+        for j in range(16):
+            t = j * math.pi / 8
+            mouth += [math.cos(t) * 11.5, -17 + math.sin(t) * 3.4]
+        poly(mouth, smooth=True, fill=mix(bg, "#2a1606", fade), outline=edge)        # o fundo da boca
+        for j, icon in enumerate(peek[:4]):                                          # abarrotada
+            ix, iy = to(*((-6.5, -20.5), (2.5, -23.5), (8.0, -20.0), (-1.5, -21.5))[j])
+            self.cs_potion(icon, ix, iy, bg, fade)
+        poly([-11, -17, 0, -18.5, 11, -17, 15, -4, 15, 9, 12.5, 16.5, 0, 17.5, -12.5, 16.5, -15, 9, -15, -4],
+             smooth=True, fill=mix(bg, "#a16207", fade), outline=edge, width=max(1, int(s)))    # o saco, bojudo
+        poly([-13.5, 3, 13.5, 3, 13.5, 4.4, -13.5, 4.4], fill=mix(bg, "#854d0e", fade), outline="")   # a costura
+        poly(round_pts(-9, 0, 9, 11, 3), smooth=True, fill=mix(bg, "#92400e", fade), outline=edge)   # o bolso
+        poly([-9, 0, 9, 0, 8, 4.5, -8, 4.5], fill=mix(bg, "#78350f", fade), outline="")              # a tampa dele
+        poly([-1.8, 2.2, 1.8, 2.2, 1.8, 5.6, -1.8, 5.6], fill=mix(bg, "#facc15", fade),
+             outline=mix(bg, "#a16207", fade))                                                    # a fivela
+        for sx in (-7.5, 7.5):                                                                     # as alças
+            ax, ay = to(sx, -15.5)
+            bx, by = to(sx, 11)
+            c.create_line(ax, ay, bx, by, fill=mix(bg, "#713f12", fade), width=max(1, int(1.6 * s)))
+        poly([3.5, -12, 9.5, -12, 9.5, -6.5, 3.5, -6.5], fill=mix(bg, "#c2410c", fade),
+             outline=mix(bg, "#7c2d12", fade))                                                    # o remendo
+        poly(round_pts(-14.5, 12, 14.5, 19, 3.5), smooth=True, fill=mix(bg, "#64748b", fade),
+             outline=mix(bg, "#334155", fade))                                                    # o saco de dormir
+
+    def cs_mess_bag(self, k, box, fade, sc, a, bg, col):
+        """Organizador de bagunça, a cena do usuário (teste38: "um personagem carregando uma mochila enorme e caindo com
+        a mochila em cima dele. A mochila tão abarrotada de itens que alguns saltam para fora enquanto ele anda"): quem
+        grava atravessa o palco devagar, com a mochila enorme nas costas, e a barrinha do peso pisca vermelha no canto;
+        a cada passo a mochila balança, e os itens da sessão saltam da boca dela e ficam no chão, para trás. Tropeça
+        (o "!!" do jogo), cai de costas (a pose de morte do jogo), e a mochila voa, dá uma volta no ar e cai em cima
+        dele, espalhando mais itens; ele fica no chão, tonto (as estrelinhas), com o "..."."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        icons = a.get("items", {})
+        pics = [icons[i] for i in (sc.get("items") or []) if i in icons] or [None]
+        peek = [pics[j % len(pics)] for j in range(4)]
+        trip, fall, land = 2.5, 2.75, 3.2                   # tropeça, cai, a mochila cai em cima
+        xa, xb = x0 + W * 0.22, x0 + W * 0.5
+        hx = xa + (xb - xa) * min(1.0, max(0.0, k) / trip)
+        rnd = random.Random(43)
+
+        def carried(t):                                     # a mochila nas costas em t: (x, y do meio, giro)
+            t = max(0.0, t)
+            x = xa + (xb - xa) * min(1.0, t / trip) - 7 * s
+            if t < trip:                                    # pesada: balança a cada passo e puxa para trás
+                ph = t * math.pi / 0.44
+                return x, base - 27 * s - abs(math.sin(ph)) * 1.4 * s, -9 + 4 * math.sin(ph)
+            u = min(1.0, (t - trip) / (fall - trip))        # tropeçou: tomba para a frente
+            return x + 4 * s * u, base - 27 * s, -9 + 36 * u * u
+        lie = self.cs_frame(a["hero"], sprites.DEAD, 0, loop=False)
+        lie_y = base - LIE_DY * s
+        if lie is not None:                                 # onde o corpo fica caído (a cabeça à esquerda)
+            bl, bt, bw, bh = xb - lie[1], lie_y - lie[2], lie[0].width(), lie[0].height()
+        else:
+            bl, bt, bw, bh = xb - 16 * s, base - 14 * s, 32 * s, 14 * s
+        # a mochila cai deitada em cima das pernas e da barriga (a boca para a direita), com a cabeça e os ombros de
+        # fora; land_ang: deitada (no ar ela dá uma volta inteira antes)
+        lx, ly, land_ang = xb + 17 * s, base - 14 * s, 80
+        head = (bl + bw * 0.14, bt + bh * 0.3)
+        # o peso, no canto: não sai do vermelho
+        frac = min(0.92, 0.86 + max(0.0, k) * 0.03) + (0.012 * math.sin(k * 3) if k >= 2 else 0.0)
+        tone = "#ef4444" if frac >= 0.9 else "#eab308"
+        wy = y1 - STAGE_HS["mess_bag"] * s + 8 * s
+        wx1 = x1 - 30 * s
+        wx0 = wx1 - 34 * s
+        c.create_rectangle(wx0, wy, wx1, wy + 4 * s, fill=mix(bg, "#0b0f17", fade), outline="")
+        if not (frac >= 0.9 and int(k * 5) % 2):
+            c.create_rectangle(wx0, wy, wx0 + (wx1 - wx0) * min(1.0, frac), wy + 4 * s, fill=mix(bg, tone, fade),
+                               outline="")
+        self.cs_label(wx1 + 4 * s, wy + 2 * s, "%d%%" % round(100 * frac), mix(bg, tone, fade), bg, 8, anchor="w")
+        # os itens: os que saltam da boca enquanto ele anda ficam no chão, para trás; na pancada saem mais
+        rest, flying = [], []
+        for j, t0 in enumerate((0.45, 0.85, 1.2, 1.55, 1.85, 2.15, 2.4)):
+            sx, sy = self.cs_turn(*carried(t0), s)(0, -24)
+            ex, ey = sx - rnd.uniform(12, 30) * s, base - rnd.uniform(0, 5) * s
+            arc, dur_ = rnd.uniform(16, 24) * s, rnd.uniform(0.45, 0.55)
+            if k < t0:
+                continue
+            u = min(1.0, (k - t0) / dur_)
+            pos = (sx + (ex - sx) * u, sy + (ey - sy) * u - math.sin(u * math.pi) * arc)
+            (rest if u >= 1 else flying).append((pics[j % len(pics)], pos))
+        mx, my = self.cs_turn(lx, ly, land_ang, s)(0, -24)
+        for j in range(6):
+            t0, dur_ = land + rnd.uniform(0.0, 0.12), rnd.uniform(0.55, 0.75)
+            ex = max(x0 + 8 * s, min(x1 - 8 * s, mx + rnd.uniform(-25, 55) * s))
+            ey, arc = base - rnd.uniform(0, 6) * s, rnd.uniform(22, 34) * s
+            if k < t0:
+                continue
+            u = min(1.0, (k - t0) / dur_)
+            pos = (mx + (ex - mx) * u, my + (ey - my) * u - math.sin(u * math.pi) * arc)
+            (rest if u >= 1 else flying).append((pics[(j + 1) % len(pics)], pos))
+        for icon, (px, py) in sorted(rest, key=lambda r: r[1][1]):
+            self.cs_potion(icon, px, py, bg, fade)
+        if k < fall:                                        # andando (e tropeçando) com a mochila nas costas
+            self.cs_backpack(*carried(k), bg, fade, peek)
+            if k < trip:
+                fr = self.cs_frame(a["hero"], sprites.WALK, k, ms=110)
+            else:
+                fr = self.cs_frame(a["hero"], sprites.HURT, k - trip, ms=80, loop=False)
+            self.cs_put(fr, hx, base)
+            if k < trip:                                    # a alça por cima do ombro
+                c.create_line(hx - 4 * s, base - 29 * s, hx + 1 * s, base - 20 * s, fill=mix(bg, "#713f12", fade),
+                              width=max(1, int(1.6 * s)), capstyle="round")
+        else:
+            self.cs_put(lie, xb, lie_y)
+            if k < land:                                    # a mochila voa, dá uma volta e cai em cima dele
+                u = (k - fall) / (land - fall)
+                p0 = carried(fall)
+                self.cs_backpack(p0[0] + (lx - p0[0]) * u, p0[1] + (ly - p0[1]) * u - math.sin(u * math.pi) * 34 * s,
+                                 p0[2] + (land_ang + 360 - p0[2]) * u, bg, fade, peek)
+            else:
+                dt = k - land
+                hop = abs(math.sin(dt * 14)) * 5 * s * math.exp(-dt * 6)     # quica na pancada
+                if dt < 0.45:                               # a poeira da pancada
+                    v = dt / 0.45
+                    for side in (-1, 1):
+                        for j in range(2):
+                            r = (2 + 6 * v) * s * (1 - 0.3 * j)
+                            cx = lx + side * (19 + 12 * v + 7 * j) * s
+                            cy = base - 2 * s - 3 * s * j * v
+                            c.create_oval(cx - r, cy - r * 0.7, cx + r, cy + r * 0.7,
+                                          fill=mix(bg, "#cbd5e1", fade * 0.6 * (1 - v)), outline="")
+                self.cs_backpack(lx, ly - hop, land_ang, bg, fade, peek)
+        for icon, (px, py) in flying:
+            self.cs_potion(icon, px, py, bg, fade)
+        top = base - HERO_H * s - 1 * s
+        if k < trip:
+            self.cs_emote(a, EMOTE_SWEAT, hx + 8 * s, top + 6 * s, k - 0.6)
+        if trip <= k < land + 0.1:                          # o "!!" do tropeço (depois, na cabeça caída)
+            ex_, ey_ = (hx + 6 * s, top) if k < fall else (head[0] + 6 * s, head[1] - 9 * s)
+            self.cs_emote(a, EMOTE_HUK, ex_, ey_, k - trip)
+        if k >= land + 0.15:                                # tonto: as estrelinhas rodando em cima da cabeça
+            hx_, hy_ = head
+            for j in range(3):
+                t = k * 5.0 + j * 2 * math.pi / 3
+                c.create_text(hx_ + math.cos(t) * 8 * s, hy_ - 7 * s + math.sin(t) * 2.6 * s, text="★",
+                              fill=mix(bg, "#fde047", fade), font=("Segoe UI Symbol", -max(6, int(7 * s))))
+            self.cs_emote(a, EMOTE_DOTS, hx_ + 7 * s, hy_ - 10 * s, k - land - 0.8)
+
+    def cs_thinker(self, k, box, fade, sc, a, bg, col):
+        """Penso, logo só penso mesmo: quem grava sentado, pensando (o "..." do jogo, depois o "?"), com as bolinhas de
+        pensamento subindo até a nuvem em que uma poção flutua com um "?"; do lado, o relógio com o ponteiro correndo e
+        a barrinha do tempo criando, que mal sai do lugar."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        hx = x0 + W * 0.3
+        self.cs_put(self.cs_frame(a["hero"], sprites.SIT, 0, loop=False), hx, base)
+        head = base - HERO_H * s * 0.66
+        cloud, edge = mix(bg, "#e5e7eb", 0.9 * fade), mix(bg, "#94a3b8", fade)
+        for j, (dx, dy, r) in enumerate(((12, -6, 2.0), (19, -12, 3.0), (27, -19, 4.0))):
+            if k >= 0.5 + j * 0.25:
+                x, y = hx + dx * s, head + dy * s
+                c.create_oval(x - r * s, y - r * s, x + r * s, y + r * s, fill=cloud, outline=edge)
+        if k >= 1.3:
+            gx, gy = hx + 48 * s, head - 30 * s
+            grow = min(1.0, (k - 1.3) / 0.3)
+            for dx, dy, r in ((-12, 2, 9), (0, -4, 11), (12, 1, 9), (-5, 6, 8), (6, 6, 8)):
+                rr = r * s * grow
+                c.create_oval(gx + dx * s - rr, gy + dy * s - rr, gx + dx * s + rr, gy + dy * s + rr, fill=cloud,
+                              outline="")
+            if grow >= 1:
+                icon = a.get("items", {}).get((sc.get("items") or [None])[0])
+                self.cs_potion(icon, gx - 4 * s, gy + math.sin(k * 2) * 2 * s, bg, fade)
+                c.create_text(gx + 9 * s, gy - 2 * s, text="?", fill=mix(bg, "#475569", fade),
+                              font=("Segoe UI", -max(7, int(11 * s)), "bold"))
+        cx, cy, r = x0 + W * 0.8, base - 36 * s, 12 * s       # o relógio correndo
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=mix(bg, "#f8fafc", fade), outline=mix(bg, "#64748b", fade),
+                      width=max(1, int(1.5 * s)))
+        for i in range(12):
+            t = i * math.pi / 6
+            c.create_line(cx + math.cos(t) * r * 0.78, cy + math.sin(t) * r * 0.78, cx + math.cos(t) * r * 0.92,
+                          cy + math.sin(t) * r * 0.92, fill=mix(bg, "#94a3b8", fade))
+        for length, speed, width in ((0.8, 6.0, 1.2), (0.55, 0.5, 2.0)):
+            t = -math.pi / 2 + k * speed
+            c.create_line(cx, cy, cx + math.cos(t) * r * length, cy + math.sin(t) * r * length,
+                          fill=mix(bg, "#1f2937", fade), width=max(1, int(width * s)), capstyle="round")
+        share = max(0.0, min(1.0, sc.get("share") or 0.0)) * min(1.0, k / 3.0)
+        by = cy + r + 6 * s
+        c.create_rectangle(cx - 22 * s, by, cx + 22 * s, by + 4 * s, fill=mix(bg, "#0b0f17", fade), outline="")
+        if share > 0:
+            c.create_rectangle(cx - 22 * s, by, cx - 22 * s + 44 * s * share, by + 4 * s, fill=mix(bg, "#4ade80", fade),
+                               outline="")
+        if sc.get("label"):
+            self.cs_label(cx, by + 11 * s, sc["label"], mix(bg, "#e5e7eb", fade), bg, 8)
+        dots = a.get("emotes", {}).get(EMOTE_DOTS)
+        if dots and k < 3.6:
+            period = len(dots[0]) * max(40.0, dots[1]) / 1000.0 + 0.3
+            self.cs_emote(a, EMOTE_DOTS, hx - 10 * s, head - 2 * s, (k - 0.2) % period)
+        self.cs_emote(a, EMOTE_QUESTION, hx - 10 * s, head - 2 * s, k - 3.7)
+
+    def cs_fofo_poring(self, k, box, fade, sc, a, bg, col):
+        """Potou fofo, potou fofíssimo: quem grava cria devagarinho (uma poção a cada 1,2 s, cada uma com um coraçãozinho
+        subindo), o Poring pula do lado com o coração do jogo, e quem grava fica com as bochechas coradas."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        self.draw_session_fx("hearts", k, box, "#f472b6", y0, (x0, y0), bg=bg)
+        hx, px_ = x0 + W * 0.28, x0 + W * 0.74
+        every = 1.2
+        if k < 4.8:
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % every, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        icons = a.get("items", {})
+        items = [i for i in (sc.get("items") or []) if i in icons] or [None]
+        for j in range(int(min(k, 4.8) / every) + 1):
+            dt = k - (0.5 + j * every)
+            if dt < 0:
+                continue
+            tx, ty = hx + 22 * s + j * 11 * s, base - 6 * s
+            u = min(1.0, dt / 0.4)
+            sy = base - HERO_H * s * 0.5
+            self.cs_potion(icons.get(items[j % len(items)]), hx + 10 * s + (tx - hx - 10 * s) * u,
+                           sy + (ty - sy) * u - math.sin(u * math.pi) * 10 * s, bg, fade)
+            if dt < 1.2:
+                c.create_text(tx, ty - 10 * s - 16 * s * dt / 1.2, text="♥",
+                              fill=mix(bg, "#f472b6", fade * (1 - dt / 1.2)),
+                              font=("Segoe UI Symbol", -max(6, int(9 * s))))
+        hop = abs(math.sin(k * math.pi / 0.55)) * 6 * s       # o Poring pulando
+        photo = self.cs_mob(a["mob"], sprites.MOB_WALK, k)
+        top = base - 20 * s
+        if photo is not None:
+            c.create_image(px_, base - hop, anchor="s", image=photo)
+            top = base - hop - photo.height()
+        self.cs_emote(a, EMOTE_HEART, px_, top + 4 * s, k - 0.9)
+        self.cs_emote(a, EMOTE_HEART, px_, top + 4 * s, k - 3.4)
+        self.cs_emote(a, EMOTE_BLUSH, hx + 6 * s, base - HERO_H * s - 1 * s, k - 2.0)
+        if sc.get("rate"):
+            self.cs_pill(x0 + 10 * s, y1 - STAGE_HS["fofo_poring"] * s + 10 * s, "%s/min" % sc["rate"], "#f472b6", bg,
+                         fade, side="left")
+
+    def cs_workday(self, k, box, fade, sc, a, bg, col):
+        """Dia comum de trabalho (o usuário, teste44): o sol nasce à esquerda e atravessa o palco enquanto quem grava
+        cria sem pressa (uma criação a cada 0,7 s); cada criação pula para o caixote, e o número da sessão sobe em cima
+        dele. Quando o sol se põe, bate o ponto: senta, com a nota musical do jogo, e a lua aparece."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        top = y1 - STAGE_HS["workday"] * s
+        # o dia cabe na cena (SESSION_FX_S = 6 s, que começa a sumir aos 4,5 s): o sol se põe aos 4,2 s
+        day, every = 4.2, 0.7
+        self.cs_sky(k, day, x0, W, base, top, bg, fade)
+        hx = x0 + W * 0.3
+        working = k < day - 0.4
+        if working:
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % every, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.SIT, 0, loop=False)
+        self.cs_put(fr, hx, base)
+        bx, bw, bh = x0 + W * 0.64, 34 * s, 15 * s      # o caixote de madeira
+        wood, dark = mix(bg, "#b07d4f", fade), mix(bg, "#5b3a1e", fade)
+        c.create_rectangle(bx - bw / 2, base - bh, bx + bw / 2, base, fill=wood, outline=dark, width=max(1, int(s)))
+        for j in (1, 2):
+            yy = base - bh * j / 3.0
+            c.create_line(bx - bw / 2, yy, bx + bw / 2, yy, fill=dark)
+        icons = a.get("items", {})
+        items = [i for i in (sc.get("items") or []) if i in icons] or [None]
+        made = int((min(k, day - 0.4) - 0.45) / every) + 1 if k >= 0.45 else 0
+        for j in range(made):
+            dt = k - (0.45 + j * every)
+            v = min(1.0, dt / 0.45)
+            fx_, fy_ = hx + 10 * s, base - HERO_H * s * 0.55
+            tx, ty = bx + (-10 + (j % 3) * 10) * s, base - bh - 4 * s - (j // 3) * 3 * s
+            self.cs_potion(icons.get(items[j % len(items)]), fx_ + (tx - fx_) * v,
+                           fy_ + (ty - fy_) * v - math.sin(v * math.pi) * 12 * s, bg, fade)
+        n = sc.get("n")
+        if n:
+            frac = min(1.0, max(0.0, k - 0.45) / (day - 0.85))
+            self.cs_label(bx, base - bh - 20 * s, self.cs_full(int(round(n * frac))), mix(bg, "#f5deb3", fade), bg, 9)
+        self.cs_emote(a, EMOTE_SWEAT, hx + 8 * s, base - HERO_H * s - 1 * s, k - 2.6)
+        if not working:
+            self.cs_emote(a, EMOTE_NOTE, hx + 8 * s, base - HERO_H * s * 0.7, k - day)
+
+    def cs_sky(self, k, day, x0, W, base, top, bg, fade):
+        """O céu do "Dia comum de trabalho": o sol nasce à esquerda e atravessa o palco até `day` (s), amarelo ao
+        meio-dia e alaranjado no fim da tarde; depois, a lua crescente no alto, à esquerda."""
+        c, s = self.canvas, self.s
+        u = max(0.0, min(1.0, k / day))
+        if u < 1:                              # o sol: amarelo ao meio-dia, alaranjado no fim da tarde
+            sx = x0 + W * (0.08 + 0.84 * u)
+            sy = base - 10 * s - math.sin(u * math.pi) * (base - top - 22 * s)
+            sun = mix(bg, mix("#fde68a", "#fb923c", u * u), fade)
+            r = 5.5 * s
+            for i in range(8):
+                t = i * math.pi / 4 + k * 0.5
+                c.create_line(sx + math.cos(t) * r * 1.45, sy + math.sin(t) * r * 1.45, sx + math.cos(t) * r * 1.95,
+                              sy + math.sin(t) * r * 1.95, fill=sun, width=max(1, int(1.2 * s)), capstyle="round")
+            c.create_oval(sx - r, sy - r, sx + r, sy + r, fill=sun, outline="")
+        else:                                  # a lua crescente no alto, à esquerda
+            mx, my, r = x0 + W * 0.14, top + 13 * s, 5 * s
+            glow = min(1.0, (k - day) / 0.6)
+            c.create_oval(mx - r, my - r, mx + r, my + r, fill=mix(bg, "#e5e7eb", fade * glow), outline="")
+            c.create_oval(mx - r + 2.6 * s, my - r - 1.2 * s, mx + r + 2.6 * s, my + r - 1.2 * s, fill=bg, outline="")
+
+    def cs_workday_hunt(self, k, box, fade, sc, a, bg, col):
+        """Dia comum de trabalho na caçada (o usuário, teste70: "criar uma versão do dia comum de trabalho para farms"):
+        o mesmo dia da produção, com os monstros da sessão chegando um a um pela direita e caindo diante de quem grava,
+        que ataca do jeito da classe; quem só ajudou o grupo (buffou, curou) conjura, e eles caem do mesmo jeito. O
+        número de abates sobe em cima deles. Quando o sol se põe, bate o ponto: senta, com a nota musical do jogo, e a
+        lua aparece."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        top = y1 - STAGE_HS["workday_hunt"] * s
+        day, every, first = 4.2, 0.85, 0.35
+        self.cs_sky(k, day, x0, W, base, top, bg, fade)
+        hx, mx = x0 + W * 0.3, x0 + W * 0.62
+        working = k < day - 0.4
+        support = bool(sc.get("support"))
+        hit_t = None                           # há quanto tempo o monstro da vez começou a apanhar
+        for j in range(int((day - 0.4 - first) / every) + 1):
+            t = k - (first + j * every)
+            if t < 0 or t >= every:
+                continue
+            if t < 0.22:                       # chega da direita
+                px = x1 - 4 * s + (mx - x1 + 4 * s) * (t / 0.22)
+                photo = self.cs_mob(a["mob"], sprites.MOB_IDLE, k)
+            elif t < 0.48:                     # apanha
+                px, hit_t = mx, t - 0.22
+                photo = self.cs_mob(a["mob"], sprites.MOB_HURT, hit_t, loop=False)
+            else:                              # cai
+                px = mx
+                photo = self.cs_mob(a["mob"], sprites.MOB_DIE, t - 0.48, loop=False)
+            mob_h = photo.height() if photo is not None else 26 * s
+            if photo is not None:
+                c.create_image(px, base, anchor="s", image=photo)
+            if 0.22 <= t < 0.34 and not support:   # o golpe de quem grava acerta
+                u = (t - 0.22) / 0.12
+                self.draw_burst(mx + 4 * s, base - mob_h * 0.5, (5 + 9 * u) * s, 9, mix(bg, "#fffbeb", fade),
+                                mix(bg, col, fade))
+        if not working:
+            fr = self.cs_frame(a["hero"], sprites.SIT, 0, loop=False)
+        elif support:                          # quem buffou conjura o dia inteiro, sem pressa
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % every, loop=False)
+        elif hit_t is not None:
+            fr = self.cs_frame(a["hero"], "hit", hit_t + 0.1, ms=70, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        n = sc.get("n")
+        if n:                                  # os abates da sessão subindo, em cima dos monstros
+            frac = min(1.0, max(0.0, k - first) / (day - 0.85))
+            self.cs_label(mx, base - 44 * s, self.cs_full(int(round(n * frac))), mix(bg, "#f5deb3", fade), bg, 9)
+        self.cs_emote(a, EMOTE_SWEAT, hx + 8 * s, base - HERO_H * s - 1 * s, k - 2.6)
+        if not working:
+            self.cs_emote(a, EMOTE_NOTE, hx + 8 * s, base - HERO_H * s * 0.7, k - day)
+
+    def cs_herb_tale(self, k, box, fade, sc, a, bg, col):
+        """Erva uma vez (o usuário, teste45/47): as plantas da sessão brotam uma a uma de montinhos de terra e voam para
+        quem grava, que as recolhe; as folhas caem do alto. Ao fundo, o líder da tribo que vende essas plantas (o
+        Senhor dos Orcs ou o Líder Goblin: quanto maior a reputação com eles, mais barato; browiki, Reputação) assiste
+        com o sorrisinho maroto do jogo. No fim, a nota musical de quem grava."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        top = y1 - STAGE_HS["herb_tale"] * s
+        leaf, dark = mix(bg, "#6ee7b7", fade), mix(bg, "#047857", fade)
+        rnd = random.Random(7)
+        for i in range(7):                     # as folhas caindo, balançando
+            period = 2.6 + rnd.random() * 1.4
+            t = ((k + rnd.random() * period) % period) / period
+            lx = x0 + W * (0.12 + 0.8 * rnd.random()) + math.sin(t * math.pi * 3 + i) * 6 * s
+            ly = top + 4 * s + t * (base - top - 8 * s)
+            c.create_oval(lx - 2.6 * s, ly - 1.3 * s, lx + 2.6 * s, ly + 1.3 * s, fill=leaf, outline=dark)
+        mx = x0 + W * 0.8                      # o líder da tribo, ao fundo: atrás dos montinhos e das plantas
+        photo = self.cs_mob(a.get("mob") or {}, sprites.MOB_IDLE, k)
+        if photo is not None:
+            c.create_image(mx, base - 4 * s, anchor="s", image=photo)
+            head = base - 4 * s - photo.height()
+            self.cs_emote(a, EMOTE_GRIN, mx, head + 4 * s, k - 1.4)
+            self.cs_emote(a, EMOTE_GRIN, mx, head + 4 * s, k - 3.3)
+        hx = x0 + W * 0.22
+        every, n_sprouts = 0.6, 5              # a última chega a quem grava aos ~4 s (a cena some a partir de 4,5 s)
+        end = 0.4 + every * (n_sprouts - 1) + 1.3
+        fr = self.cs_frame(a["hero"], sprites.CAST, k % every, loop=False) if k < end else \
+            self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        icons = a.get("items", {})
+        items = [i for i in (sc.get("items") or []) if i in icons] or [None]
+        soil = mix(bg, "#7c5a3a", fade)
+        for j in range(n_sprouts):
+            px = x0 + W * (0.48 + 0.11 * j)
+            c.create_oval(px - 7 * s, base - 3 * s, px + 7 * s, base + 2 * s, fill=soil, outline="")
+            dt = k - (0.4 + j * every)
+            if dt < 0:
+                continue
+            icon = icons.get(items[j % len(items)])
+            if dt < 0.35:                      # brota: sobe do montinho
+                self.cs_potion(icon, px, base - 2 * s - 9 * s * (dt / 0.35), bg, fade)
+            elif dt < 0.75:                    # parado um instante, balançando
+                self.cs_potion(icon, px + math.sin(dt * 18) * 1.2 * s, base - 11 * s, bg, fade)
+            elif dt < 1.25:                    # voa para quem grava
+                v = (dt - 0.75) / 0.5
+                tx, ty = hx + 6 * s, base - HERO_H * s * 0.6
+                self.cs_potion(icon, px + (tx - px) * v, base - 11 * s + (ty - base + 11 * s) * v
+                               - math.sin(v * math.pi) * 14 * s, bg, fade)
+            elif dt < 2.0:                     # o "+" subindo de quem grava
+                c.create_text(hx + 10 * s, base - HERO_H * s - 4 * s - 10 * s * (dt - 1.25) / 0.75, text="+",
+                              fill=mix(bg, "#6ee7b7", fade * (1 - (dt - 1.25) / 0.75)),
+                              font=("Segoe UI", -max(7, int(11 * s)), "bold"))
+        if sc.get("n"):
+            self.cs_pill(x0 + W * 0.36, top + 12 * s, self.cs_full(sc["n"]), "#6ee7b7", bg, fade, side="left")
+        self.cs_emote(a, EMOTE_NOTE, hx + 6 * s, base - HERO_H * s - 1 * s, k - end)
+
+    def cs_podium(self, k, box, fade, sc, a, bg, col):
+        """O recorde pessoal da produção: o pódio dourado sobe do chão com quem grava em cima (de frente, comemorando),
+        o troféu brilha do lado e o novo recorde sobe em números dourados do jogo, com confete; o joinha no fim."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        self.draw_session_fx("confetti", k, box, "#fbbf24", y0, (x0, y0), bg=bg)
+        hx = x0 + W * 0.4
+        ph, pw = 22 * s * min(1.0, max(0.0, k) / 0.6), 46 * s
+        gold, dark = mix(bg, "#fbbf24", fade), mix(bg, "#b45309", fade)
+        if ph >= 1:
+            c.create_polygon(round_pts(hx - pw / 2, base - ph, hx + pw / 2, base, 3 * s), smooth=True, fill=gold,
+                             outline=dark)
+        if ph > 14 * s:
+            c.create_text(hx, base - ph / 2 + 2 * s, text="1º", fill=mix(bg, "#7c2d12", fade),
+                          font=("Segoe UI", -max(7, int(11 * s)), "bold"))
+        if 0.6 <= k < 4.8:
+            fr = self.cs_frame(a["hero"], sprites.CAST, k % 0.8, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base - ph)
+        tx = x0 + W * 0.74
+        self.cs_trophy(tx, base, bg, fade)
+        self.cs_sparkles(tx, base - 18 * s, k, 8, 16 * s, 14 * s, bg, fade, "#fde68a")
+        if sc.get("value") and k >= 1.0:
+            self.cs_number(tx, base - 36 * s - 10 * s * min(1.0, (k - 1.0) / 0.8), sc["value"], a, GOLD_TINT)
+        self.cs_emote(a, EMOTE_WINK, hx + 6 * s, base - ph - HERO_H * 0.86 * s - 1 * s, k - 2.6)
+
+    def cs_trophy(self, x, y, bg, fade):
+        """Um troféu dourado desenhado, com o pé em (x, y)."""
+        c, s = self.canvas, self.s
+        gold, dark, shine = (mix(bg, tone, fade) for tone in ("#fbbf24", "#b45309", "#fef3c7"))
+        c.create_rectangle(x - 8 * s, y - 4 * s, x + 8 * s, y, fill=dark, outline="")
+        c.create_rectangle(x - 2 * s, y - 10 * s, x + 2 * s, y - 4 * s, fill=gold, outline=dark)
+        c.create_arc(x - 13 * s, y - 28 * s, x - 3 * s, y - 16 * s, start=90, extent=180, style="arc", outline=gold,
+                     width=max(1, int(2 * s)))
+        c.create_arc(x + 3 * s, y - 28 * s, x + 13 * s, y - 16 * s, start=-90, extent=180, style="arc", outline=gold,
+                     width=max(1, int(2 * s)))
+        c.create_polygon(x - 9 * s, y - 30 * s, x + 9 * s, y - 30 * s, x + 7 * s, y - 16 * s, x + 2 * s, y - 10 * s,
+                         x - 2 * s, y - 10 * s, x - 7 * s, y - 16 * s, fill=gold, outline=dark)
+        c.create_line(x - 4 * s, y - 27 * s, x - 3 * s, y - 18 * s, fill=shine, width=max(1, int(1.5 * s)))
+
+    def cs_friends_foes(self, k, box, fade, sc, a, bg, col):
+        """Para amigos e inimigos (mais de 90 mil elixires numa sessão; o nome é do usuário): quem grava, no meio do
+        palco, joga elixires para os dois lados sem parar; os amigos, à esquerda, pegam com coração; os rivais, à
+        direita, chegam bravos (o emote de raiva do jogo) e ficam sem entender (o "?"); um montinho cresce aos pés de
+        cada um e o placar sobe até os elixires da sessão."""
+        c, s = self.canvas, self.s
+        x0, y0, x1, y1 = box
+        W, base = x1 - x0, y1 - 9 * s
+        hx = x0 + W * 0.5
+        allies = (a.get("allies") or [])[:4]
+        spots = [x0 + W * f for f in (0.09, 0.25, 0.75, 0.91)][:len(allies)]
+        for i, actor in enumerate(allies):
+            self.cs_put(self.cs_frame(actor, sprites.IDLE, k + i * 0.37), spots[i], base)
+        icons = a.get("items", {})
+        items = [i for i in (sc.get("items") or []) if i in icons] or [None]
+        every, fly = 0.42, 0.45
+        piles, firsts = [0] * len(spots), [None] * len(spots)
+        for j in range(int(4.6 / every)):           # um para cada lado, alternando
+            dt = k - (0.3 + j * every)
+            if dt < 0 or not spots:
+                continue
+            tgt = (0, 2, 1, 3)[j % 4] % len(spots)
+            tx, ty = spots[tgt], base - ALLY_H * s * 0.55
+            if dt < fly:
+                u = dt / fly
+                sx, sy = hx, base - HERO_H * s * 0.6
+                self.cs_potion(icons.get(items[j % len(items)]), sx + (tx - sx) * u,
+                               sy + (ty - sy) * u - math.sin(u * math.pi) * 22 * s, bg, fade)
+            else:
+                if firsts[tgt] is None:
+                    firsts[tgt] = 0.3 + j * every + fly
+                piles[tgt] += 1
+        slots = ((0, 0), (7, 0), (-7, 0), (3.5, -6), (-3.5, -6))
+        for i, x in enumerate(spots):               # o montinho aos pés de cada um, do lado de quem grava
+            px = x + (12 if i < 2 else -12) * s
+            for p in range(min(piles[i], len(slots))):
+                self.cs_potion(icons.get(items[(i + p) % len(items)]), px + slots[p][0] * s,
+                               base - 5 * s + slots[p][1] * s, bg, fade)
+        if k < 4.8:
+            fr = self.cs_frame(a["hero"], sprites.CAST, (k - 0.3) % every, loop=False)
+        else:
+            fr = self.cs_frame(a["hero"], sprites.IDLE, k)
+        self.cs_put(fr, hx, base)
+        head = base - ALLY_H * s - 1 * s
+        for i, x in enumerate(spots):
+            if i >= 2:                              # os rivais: bravos no começo
+                self.cs_emote(a, EMOTE_ANGRY, x + 4 * s, head, k - 0.2 - (i - 2) * 0.3)
+            if firsts[i] is not None:               # chegou o primeiro: coração nos amigos, "?" nos rivais
+                self.cs_emote(a, EMOTE_HEART if i < 2 else EMOTE_QUESTION, x + 4 * s, head,
+                              k - firsts[i] - (0 if i < 2 else 1.0))
+        n = sc.get("n") or 0
+        u = min(1.0, max(0.0, k) / 4.0)
+        self.cs_pill(hx, y1 - STAGE_HS["friends_foes"] * s + 11 * s,
+                     "×" + self.cs_full(round(n * (1 - (1 - u) ** 2))), "#38bdf8", bg, fade, side="center")
+
+    def cs_potion(self, icon, x, y, bg, fade):
+        if icon is not None:
+            self.canvas.create_image(x, y, image=icon)
+        else:
+            self.cs_bottle(x, y, bg, fade)
+
+    @staticmethod
+    def cs_full(v):
+        from fmt import full
+        return full(v)
 
     def cs_bottle(self, x, y, bg, fade):
         """Um frasco desenhado (sem o ícone do item)."""

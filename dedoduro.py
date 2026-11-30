@@ -550,6 +550,7 @@ def _phase_cols(row, ups):
     for i, u in enumerate(ups[:3]):
         row["p%d" % (i + 1)] = _pct(u)
     row["worst"] = _worst(ups)
+    row["ups"] = list(ups[:3])           # o valor de cada fase (o filtro por fase usa o da fase escolhida)
 
 
 # --- regras ----------------------------------------------------------------------
@@ -802,7 +803,7 @@ def _debuffs(x, alerts, refl, poisoned, gaps=()):
             notes.append((_("com veneno na arma: ") + _names(c, poisoned)) if poisoned else _("ninguém com veneno na arma"))
         if rule.cost_note():
             notes.append(rule.cost_note())
-        row = dict(key="deb|%d" % min(rule.ids), debuff=rule.name, who=who_gives, note=" · ".join(notes))
+        row = dict(key="deb|%d" % min(rule.ids), debuff=rule.name, who=who_gives, note=" · ".join(notes), need=need)
         _phase_cols(row, ups)
         row["bad"] = any(u is not None and u < need for u in ups)
         rows.append(row)
@@ -966,6 +967,54 @@ def _areas(x, alerts, rows):
                 detail += " · " + _("recarga de %d s, usada em %s") % (cd // 1000, an._dur(last))
             _alert(alerts, 1, x.phase_name(p), _("%s %s") % (name, _("faltou") if u < 0.2 else _("durou pouco")),
                    who, detail)
+
+
+# --- Lex Aeterna ------------------------------------------------------------------------
+
+LEX_SKILLS = (78, 5072)       # Lex Aeterna e Vituperatum (contrib.LEX_SKILLS)
+LEX_BOSSES = {20994}          # Betelgeuse: pelo menos uma Lex tem que ser usada na luta
+
+
+def _lex(x, alerts, rows):
+    """Lex Aeterna no Betelgeuse. O usuário, 2026-11-25: "O Dedo duro não está indicando a falta de Lex Aetherna
+    contra o Betelgeuse. Pelo menos uma tem que usar."; perguntado se era em cada fase: "Uma por luta" e "O ideal é
+    spammar, mas se não usou sequer uma vez ai errou". Cada Lex dobra o golpe seguinte no chefe, então não tem tempo
+    ativo: a linha dos debuffs mostra quantas foram postas em cada fase, e o alerta (grave) sai quando ninguém pôs
+    nenhuma na luta toda. Só é cobrada quando alguém do grupo tem a skill e a gravação viu a luta desde o começo (a
+    fase 1 nasceu na tela; o betel-3-24-11 entrou no fim da fase 1, que teve 41 Lex na gravação de outro cliente, o
+    sdad) e por 5 s ou mais."""
+    c = x.c
+    e = c.entities.get(x.key)
+    if e is None or e.job not in LEX_BOSSES:
+        return
+    prov = [a for a in x.party if JOB_SKILLS.get(x.jobs[a], set()) & set(LEX_SKILLS)]
+    if not prov:
+        return
+    import contrib                       # contrib usa este módulo: importa só aqui
+    apps = contrib.lex_applications(c, x)
+    starts = [p["appear"] for p in x.phases]
+    counts = [0] * len(x.phases)
+    for a in apps:
+        i = max(0, bisect.bisect_right(starts, a["t"] + 1000) - 1)   # pela hora: a fase que estava no chão
+        counts[i] += 1
+    first = x.phases[0]
+    seen = first["n"] == 1 and first["aid"] in getattr(c, "_born", {})
+    bad = seen and x.end - first["appear"] >= MIN_WINDOW_MS and not apps
+    name = meter.skill_name(LEX_SKILLS[0])
+    who = "%s (%s)" % (", ".join(sorted({meter.job_name(x.jobs[a]) for a in prov})), _names(c, prov))
+    note = _("o ideal é usar sem parar; nenhuma na luta toda é erro")
+    if apps:
+        note += " · " + _("usadas: %d · golpes dobrados: %d") % (len(apps), sum(1 for a in apps if a["hit"] is not None))
+    elif not seen:
+        note += " · " + _("a gravação começou com a luta andando: uma Lex de antes não aparece")
+    row = dict(key="deb|lex", debuff=name, who=who, note=note, bad=bad, worst=None)
+    for i, n in enumerate(counts[:3]):
+        row["p%d" % (i + 1)] = "%d×" % n
+    rows.append(row)
+    if bad:
+        _alert(alerts, 2, x.whole, _("Faltou %s") % name, who,
+               _("ninguém pôs %s no chefe nesta luta; pelo menos uma tem que ser usada (o ideal é usar sem parar)")
+               % name)
 
 
 # --- Oposição Solar, Lunar e Estelar ------------------------------------------------------
@@ -1268,6 +1317,116 @@ def _elo(x, alerts, aids):
                ", ".join("%s %s" % (c.name_of(a), _pct(u)) for a, u in sorted(who.items(), key=lambda m: m[1])),
                _("buff do próprio Mestre Celestial: tem que ficar o tempo todo até a 1ª morte (dura até 15 min; "
                  "depois de morrer não tem AP para usar de novo)"))
+    return rows
+
+
+# Sacrifício (CR_DEVOTION) do Guardião Real: protege até 5 jogadores (o dano deles vai para ele). Os vínculos vêm
+# do 0x01cf, que traz a lista inteira de cada Guardião a cada mudança. Linhagem do Templário não pode ser protegida.
+DEVOTION_SKILL = 255
+DEVOTERS = {14, 4015, 4022, 4037, 4066, 4073, 4082, 4083, 4102, 4110, 4258, 4281}
+DEVOTION_MIN_MS = 5000        # vaga sobrando com alguém de fora por menos que isso não vira alerta
+# Nada da Redenção é grave (o usuário, 2026-11-24: "As variáveis são grandes demais para o programa ter precisão
+# aceitável. Os jogadores podem ter combinado algo completamente diferente como o redentor sair na fase 2"): alguém
+# que morreu sem proteção com vaga livre é atenção; o resto, informação.
+DEVOTION_RANGE = 7            # alcance da Redenção sem o pacote dizer (o pacote traz a distância máxima)
+
+
+def devotion_counts(links, t1):
+    """[(início, fim, nº de protegidos)] de um Guardião a partir dos vínculos {protegido: [(início, fim)]}."""
+    edges = sorted([(s, 1) for sp in links.values() for s, _e in sp] + [(e, -1) for sp in links.values() for _s, e in sp])
+    out, n, last = [], 0, None
+    for t, d in edges:
+        if last is not None and t > last and n > 0:
+            out.append((last, min(t, t1), n))
+        n += d
+        last = t
+    return out
+
+
+def _devotion(x, alerts):
+    """Redenção (Devotion): vaga livre do Guardião Real enquanto um membro vivo, sem proteção e ao alcance ficou de
+    fora (atenção se alguém morreu assim; senão, informação). Com mais membros que vagas, ficar de fora não é erro.
+    Guardião que não usou a Redenção na luta: atenção. Nada é grave (combinações do grupo que o replay não mostra).
+    Devolve as linhas da tabela de buffs (cobertura de cada membro)."""
+    c = x.c
+    if not getattr(c, "devotion", None) and not any(job_id(c, a) in DEVOTERS for a in x.party):
+        return []
+    guards = [a for a in x.party if job_id(c, a) in DEVOTERS and (x.dmg.get(a) or a in c.devotion or any(
+        u[1] == a and x.start <= u[0] <= x.end for u in c.uses))]
+    if not guards:
+        return []
+    links = c.devotion_links(x.start, x.end)
+    name = meter.skill_name(DEVOTION_SKILL)
+    whole = [(x.start, x.end)]
+    for g in guards:
+        if g not in links and x.alive(g, whole):
+            _alert(alerts, 1, x.whole, _("%s não foi usada") % name, c.name_of(g),
+                   _("nenhum vínculo da %s durante a luta (protege até 5 membros do grupo)") % name)
+    able = [a for a in x.party if job_id(c, a) not in DEVOTERS]
+    cover = {a: _merge([sp for g in links for sp in links[g].get(a, ())]) for a in able}
+    rows = []
+    for a in able:
+        ups = []
+        for p in x.phases:
+            win = x.alive(a, p["win"] or [(p["start"], p["end"])])
+            ups.append(None if _total(win) < MIN_WINDOW_MS else _uptime(cover[a], win))
+        row = dict(key="protecao|devotion|%d" % a, aid=a, name=c.name_of(a), job=meter.job_name(job_id(c, a)),
+                   buff=name, kind="proteção", me=a == c.me,
+                   note=_("tempo vivo com a %s de algum Guardião Real (até 5 por Guardião)") % name)
+        _phase_cols(row, ups)
+        rows.append(row)
+    # vaga vazia que servia: o Guardião vivo com menos de 5 protegidos enquanto havia membro vivo sem proteção. Cada
+    # vaga só cobre um membro: com 11 membros e 5 vagas, ficar de fora com as vagas cheias não é erro
+    dead = {a: [(t, b if b is not None else x.end) for t, b, _x in x.dead.get(a, ())] for a in able + guards}
+    marks = {x.start, x.end}
+    for g in links:
+        for sp in links[g].values():
+            marks.update(t for se in sp for t in se)
+    for spans in dead.values():
+        marks.update(t for se in spans for t in se)
+    marks = sorted(t for t in marks if x.start <= t <= x.end)
+    fight = max(1, x.end - x.start)
+    for g in guards:
+        mine = links.get(g, {})
+        reach = max((d for _t, _tg, d in c.devotion.get(g, ())), default=DEVOTION_RANGE) or DEVOTION_RANGE
+        empty, slot_ms, deaths, left_out = 0, 0, set(), collections.Counter()
+        for t0, t1 in zip(marks, marks[1:]):
+            mid = (t0 + t1) / 2.0
+            if any(s <= mid < e for s, e in dead.get(g, ())):
+                continue
+            n = sum(1 for sp in mine.values() if any(s <= mid < e for s, e in sp))
+            pg = c.pos_at(g, mid)
+            if pg is None:
+                continue                  # sem a posição do Guardião não dá para saber quem estava ao alcance
+            out = []
+            for a in able:
+                if any(s <= mid < e for s, e in dead[a]) or any(s <= mid < e for s, e in cover[a]):
+                    continue
+                pa = c.pos_at(a, mid)
+                if pa is not None and max(abs(pa[0] - pg[0]), abs(pa[1] - pg[1])) <= reach:
+                    out.append(a)         # vivo, sem proteção e ao alcance: uma vaga livre servia para ele
+            k = min(meter.DEVOTION_MAX - n, len(out))
+            if k > 0:
+                empty += t1 - t0
+                slot_ms += k * (t1 - t0)
+                for a in out:
+                    left_out[a] += t1 - t0
+                deaths.update(a for a in out if any(t0 <= t <= t1 for t, _b in dead[a]))
+        if empty < DEVOTION_MIN_MS:
+            continue
+        sev = 1 if deaths else 0
+        extra = _("; mais tempo de fora: %s") % ", ".join(
+            "%s %s" % (c.name_of(a), _secs(ms)) for a, ms in left_out.most_common(3))
+        if deaths:
+            extra += _("; morreu sem proteção com vaga livre: %s") % ", ".join(c.name_of(a) for a in sorted(deaths))
+        _alert(alerts, sev, x.whole, _("%s com vaga sobrando") % name, c.name_of(g),
+               _("%s de luta (%s) com vaga livre e membro vivo, sem proteção e ao alcance; em média %s vaga(s) "
+                 "vazia(s) nesse tempo")
+               % (_secs(empty), _pct(empty / float(fight)), dec("%.1f" % (slot_ms / float(empty)))) + extra)
+    if len(able) > meter.DEVOTION_MAX * len(guards):
+        _alert(alerts, 0, x.whole, _("%s: mais membros que vagas") % name, ", ".join(c.name_of(g) for g in guards),
+               _("%d membros podiam ser protegidos e cada Guardião Real protege até 5 (%d vagas): quem ficou de "
+                 "fora com as vagas cheias não é erro") % (len(able), meter.DEVOTION_MAX * len(guards)))
     return rows
 
 
@@ -1703,6 +1862,7 @@ def analyze(c, key, rng=None):
     buffs += _buff_rows(x, DEFENSE_BUFFS, "proteção", alerts)
     buffs += _class_buffs(x, alerts)
     buffs += _elo(x, alerts, x.party)
+    buffs += _devotion(x, alerts)
     _blessing(x, alerts, x.party)
     refl = reflect_info(x)
     poison_rows, poisoned = _poison(x, alerts)
@@ -1711,6 +1871,7 @@ def analyze(c, key, rng=None):
     debuffs = _debuffs(x, alerts, refl, poisoned, claw)
     _ash(x, alerts, debuffs)
     _areas(x, alerts, debuffs)
+    _lex(x, alerts, debuffs)
     _erased(x, alerts)
     _hate(x, alerts, x.party)
     deaths = _deaths(x, x.party, alerts, True)
@@ -1751,7 +1912,25 @@ def analyze(c, key, rng=None):
                 o_alerts=o_alerts, o_deaths=o_deaths, o_element=o_element, reflect=refl, florescer=flor,
                 claw=claw, claw_execs=claw_execs, o_claw=o_claw, o_claw_execs=o_claw_execs,
                 risk=risk, o_risk=o_risk, risk_phase=risk_phase(x) is not None, desync=desync,
-                defense=defense, best=best_elements(defense), late_start=x.start < UNSEEN_MS)
+                defense=defense, best=best_elements(defense), late_start=x.start < UNSEEN_MS,
+                whole=x.whole, phase_names=[x.phase_name(p) for p in x.phases])
+
+
+def phase_view(r, label):
+    """O resultado de analyze só com a fase `label` (o nome dela, como nos alertas): os alertas dela e os da luta
+    inteira (valem para todas as fases), os buracos na Garra e as mortes dela, e "phase_i" para as tabelas de buffs e
+    debuffs mostrarem só a coluna dela. O usuário, 2026-11-25: "Poder filtrar por fase. Está difícil de ver o que
+    faltou em cada." Sem fase (ou numa luta de uma fase só) o resultado volta como está."""
+    names = (r or {}).get("phase_names") or []
+    if not r or len(names) < 2 or label not in names:
+        return r
+    out = dict(r, phase=label, phase_i=names.index(label))
+    keep = (label, r.get("whole"))
+    for k in ("alerts", "o_alerts"):
+        out[k] = [a for a in r[k] if a["phase"] in keep]
+    for k in ("claw", "o_claw", "deaths", "o_deaths"):
+        out[k] = [g for g in r[k] if g.get("phase") == label]
+    return out
 
 
 def climax_text(r):
@@ -1772,6 +1951,8 @@ def report_text(c, r):
                                       (" — " + a["detail"]) if a["detail"] else "")
     lines = [_("Dedo Duro — %s · %s–%s%s") % (r["name"], an._dur(r["start"]), an._dur(r["end"]),
                                           _(" · morto") if r["killed"] else ""), climax_text(r)]
+    if r.get("phase"):
+        lines.append(_("Só %s (e o que vale para a luta inteira).") % r["phase"])
     lines.append(_("Grupo:") if r["alerts"] else _("Grupo: nada para apontar."))
     lines += [line(a) for a in r["alerts"] if a["sev"] > 0]
     if r["o_alerts"]:

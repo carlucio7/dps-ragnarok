@@ -69,6 +69,92 @@ def _mob_key(h, group):
     return h.dst if group else h.dst_raw
 
 
+def player_level(c, aid):
+    """Nível de base de um jogador: o de quem grava pela sessão e pelas subidas; o dos outros pela lista do grupo
+    ou pelo pacote de aparecer. None se não se sabe."""
+    if aid == c.me:
+        ups = getattr(c, "level_ups", None)
+        return ups[-1][1] if ups else (c.session.base_level or None)
+    p = (getattr(c, "party_info", None) or {}).get(aid) or {}
+    look = (getattr(c, "looks", None) or {}).get(aid) or {}
+    return p.get("level") or look.get("level") or None
+
+
+_VIEWS = {}                   # (letra da posição, desenho) -> item, da lista de itens do jogo
+
+
+def view_item(letter, view):
+    """O item do jogo com esse desenho na posição (t topo, m meio, l baixo, r capa), ou None. Vários itens dividem
+    o mesmo desenho: vale o primeiro, como na aba Visuais."""
+    if not view:
+        return None
+    if not _VIEWS:
+        _VIEWS[None] = None                          # marca de "já tentou"
+        try:
+            import gamecache
+            import xp
+            path = xp._iteminfo_path()
+            info = gamecache.items(path) if path else {}
+            classnum, slots = info.get("classnum") or {}, info.get("slots") or {}
+            for item in sorted(slots):
+                for ch in slots[item]:
+                    _VIEWS.setdefault((ch, classnum.get(item)), item)
+        except (OSError, ValueError, KeyError, IndexError, ImportError):
+            pass
+    return _VIEWS.get((letter, view))
+
+
+LOOK_ROWS = (("weapon", "Arma", None), ("shield", "Escudo", None), ("head_top", "Chapéu de cima", "t"),
+             ("head_mid", "Chapéu do meio", "m"), ("head_bottom", "Chapéu de baixo", "l"), ("robe", "Capa", "r"))
+
+
+def player_profile(c, aid):
+    """[dict(key, value)] do que o replay diz de um jogador: classe, nível, sexo, clã e cargo, grupo, mapa, o que
+    está vestindo (arma e escudo pelo item, chapéus e capa pelo desenho) e a Redenção."""
+    rows = []
+
+    def add(key, value):
+        if value not in (None, ""):
+            rows.append(dict(key=_(key), value=value))
+
+    look = (getattr(c, "looks", None) or {}).get(aid) or {}
+    party = (getattr(c, "party_info", None) or {}).get(aid) or {}
+    named = (getattr(c, "name_info", None) or {}).get(aid)
+    add("Classe", job_of(c, aid))
+    lv = player_level(c, aid)
+    add("Nível de base", "%d" % lv if lv else None)
+    if look.get("sex") in (0, 1):
+        add("Sexo", _("masculino") if look["sex"] == 1 else _("feminino"))
+    if named:
+        grp, guild, pos, _title = named
+        add("Clã", guild or None)
+        add("Cargo no clã", pos or None)
+        add("Grupo", grp or None)
+    elif look.get("guild"):
+        add("Clã", _("clã nº %d") % look["guild"])
+    if party:
+        state = _("online") if party.get("online") else _("offline")
+        if party.get("leader"):
+            state += " · " + _("líder do grupo")
+        add("No grupo", state)
+        add("Mapa", party.get("map") or None)
+    for key, label, letter in LOOK_ROWS:
+        v = look.get(key)
+        if not v:
+            continue
+        item = v if letter is None else view_item(letter, v)
+        add(label, meter.item_name(item) if item else _("desenho %d") % v)
+    links = c.devotion_links() if hasattr(c, "devotion_links") else {}
+    name = meter.skill_name(255)
+    if aid in links:
+        mine = links[aid]
+        add(name, _("protegeu %d jogador(es) na gravação") % len(mine))
+    got = [(g, sum(e - s for s, e in sp)) for g, t in links.items() for a, sp in t.items() if a == aid]
+    if got:
+        add(_("Protegido pela %s") % name, ", ".join("%s (%s)" % (c.name_of(g), _dur(ms)) for g, ms in got))
+    return rows
+
+
 def job_of(c, aid):
     if aid == c.me:
         return meter.job_name(c.session.job)
@@ -149,6 +235,7 @@ def _players(c, rng, dur_ms):
     for a in agg.values():
         x = extra.get(a["aid"]) or {}
         rows.append(dict(aid=a["aid"], name=c.name_of(a["aid"]), job=job_of(c, a["aid"]), me=a["aid"] == c.me,
+                         level=player_level(c, a["aid"]),
                          total=a["total"], dps=a["total"] * 1000.0 / max(1, dur_ms), share=a["total"] / total,
                          adps=a["total"] * 1000.0 / meter.active_ms(sorted(a["times"])),
                          hits=a["hits"], crits=a["crits"], misses=a["misses"], max_hit=a["max_hit"],
@@ -163,6 +250,7 @@ def _players(c, rng, dur_ms):
         if e is None or e.kind != "pc" or not (x.get("uses") or x.get("taken") or x.get("deaths") or x.get("items")):
             continue
         rows.append(dict(aid=aid, name=c.name_of(aid), job=job_of(c, aid), me=False, total=0, dps=0.0, share=0.0,
+                         level=player_level(c, aid),
                          adps=None, hits=0, crits=0, misses=0, max_hit=None, crit_pct=None, mobs=0, kills=0,
                          party=True, taken=x.get("taken", 0), deaths=x.get("deaths", 0), uses=x.get("uses", 0),
                          items=x.get("items", 0)))
@@ -249,30 +337,38 @@ for _mob in AQUILA:
     BOSS_LEVELS[_mob] = [(_("Econômica"), 300000000), (_("Executiva"), 500000000), (_("Primeira Classe"), 600000000)]
 RELIEVE_LEVEL = {_mob: {10: 0, 50: 1, 80: 2} for _mob in AQUILA}
 BOSS_USUAL = {20994: 1, 21531: 1, 21588: 1}   # o nível que os grupos costumam fazer (Betelgeuse: todos os abates)
-# Pontuação da dificuldade anunciada na sala que só fecha com um nível de HP: 925 = tudo no máximo menos o HP,
-# que fica selado (dito por quem joga). As outras pontuações (400, 600...) não dizem o HP.
-POINTS_LEVEL = {20994: {925: 0}}
+# Pontuação da dificuldade anunciada na sala que só fecha com um nível de HP (dito por quem joga). Pontos por
+# estrela de cada opção (browiki): Saúde 15, Ataque 20, Regeneração 30, Defesa 50, Armadilha 85; selada vale 0.
+# 925 = tudo no máximo menos a Saúde, que fica selada; 675 = Saúde e Defesa seladas (Aliviar 0) e o resto no
+# máximo, para matar com um golpe só. As outras pontuações (400, 600...) não dizem o HP, e num golpe só quase todo
+# o dano é sobra: o dano também não diz.
+POINTS_LEVEL = {20994: {925: 0, 675: 0}}
 POINTS_BEFORE_MS = 60000      # o anúncio vem poucos segundos antes de o chefe aparecer
 # Regeneração (fração do HP máx. por segundo). O replay não mostra o HP, mas nos abates o dano além do HP
 # cresce com a duração da luta: ~0,8M/s no Nível 1 (~6% do HP por minuto), mais ~18M de overkill.
 BOSS_REGEN = {20994: 0.001}
-# Chefes com regeneração só numa forma e dano que o replay não mostra (frações do HP máx.). Aquila, ajustado em
-# 11 lutas (8 abates completos e 1 luta incompleta na Executiva, 2 sem abate na Primeira Classe):
-# - HP de 500M na Executiva: qualquer outro valor piora o ajuste dos 8 abates;
-# - regenera só em sobrecarga, ~0,54% por segundo na Executiva, começando ~2 s depois que ela liga (sobrecargas
-#   de poucos segundos quase não curam), e pelo menos ~1,05% na Primeira Classe (senão a luta de 24 min sem abate
-#   teria matado o chefe);
-# - cada quebra de defesa tira ~4,4% (o chefe lança de 2 a 5 Tetra Vortex em si mesmo).
-# A sobrecarga e as quebras vêm dos anúncios da sala (`room`), que chegam a qualquer distância: a troca de sprite
-# e as skills do chefe só chegam com ele à vista, e numa luta ele ficou 150 s em sobrecarga fora da tela. Sem os
-# anúncios (replay antigo, outro chefe) valem a forma e as skills.
-# Os 8 abates fecham com erro médio de ~10M (2% do HP) e de até ~16M (3%): nenhuma forma de regeneração testada
-# (constante, com atraso, em degraus, diferente no modo defesa, pausada enquanto apanha) fecha melhor, então o
-# que sobra parece variar de luta para luta (a perda em cada quebra, provavelmente). A Econômica não tem lutas:
-# vai como a Executiva. `regen` é por dificuldade, na ordem de BOSS_LEVELS.
-BOSS_MODEL = {_mob: dict(regen=(0.0054, 0.0054, 0.0105), form=21588, hidden=0.044, delay_ms=2000, room=True,
-                         hidden_skills=(2218, 2219, 2220, 2221))
+# Chefes com regeneração medida pelo Sentido (frações do HP máx.). Aquila na Executiva, em duas lutas com o HP lido
+# muitas vezes (RagnarokReplay_0139 e 0154):
+# - a cada 2 s, no relógio do próprio chefe, ele ganha 0,18% (`base`) em qualquer estado (normal, modo de defesa,
+#   sobrecarga), mesmo apanhando;
+# - na sobrecarga cada tique ganha mais 0,0405% (`ramp`) por tique já passado desde que ela ligou: nada a mais no
+#   1º, +0,0405% no 2º, +0,081% no 3º... até 20 tiques (40 s, `ramp_ticks`); dali em diante +0,81%, quase 1% do HP
+#   por tique com o normal. Cada sobrecarga recomeça do zero (como o dano dele, que cresce até ~40 s);
+# - a quebra de defesa (os Tetra Vortex nele mesmo) não tira vida: na 0139, de 0 a 1,7M por quebra.
+# As 8 leituras da 0154 (começada no meio, 74 s de sobrecarga) fecham com erro de até 0,23M (0,05% do HP), e a 0139
+# (500M lidos antes do 1º golpe, 10 leituras, 5 quebras) morre no golpe certo. O modelo antigo (só em sobrecarga,
+# 0,54%/s, e 4,4% por quebra) errava até 29M. A sobrecarga vem dos anúncios da sala (`room`), que chegam a qualquer
+# distância: a troca de sprite só chega com ele à vista. Sem os anúncios (replay antigo), vale a forma (`form`).
+# A curva usa a média contínua dos tiques (o relógio do chefe só é conhecido quando ele nasce à vista).
+# A Primeira Classe ainda não tem leitura: vai com o dobro (`scale`; a luta de 24 min sem abate pede pelo menos
+# isso, como já pedia); a Econômica, como a Executiva. `scale` é por dificuldade, na ordem de BOSS_LEVELS.
+BOSS_MODEL = {_mob: dict(base=0.0018, ramp=0.000405, ramp_ticks=20, tick_ms=2000, scale=(1.0, 1.0, 2.0), form=21588,
+                         room=True)
               for _mob in AQUILA}
+# Chefes de vida conhecida que a base do programa não tem (a Juncea de Simulação: a Divine Pride diz 225.503.800, e
+# o Sentido leu exatamente isso antes do 1º golpe na RagnarokReplay_0138). Ela se cura inteira com "Curar" (o pacote
+# traz quanto: o meter guarda em mob_heals), então o dano até morrer passa muito da vida.
+KNOWN_HP = {21533: 225503800}
 # Fantasma de Amdarais (Glast Heim Infernal, o desafio): vida por dificuldade da wiki (hazyforest, instances:ogh_cm:
 # 450M + 150M × nível, 2B no 10). Ele cura boa parte do dano que leva, então o dano visto passa muito da vida (2,3B
 # sem morrer no nível 5): a dificuldade vem da fala do Oscar depois do abate ("vocês derrotaram ... na dificuldade
@@ -281,8 +377,9 @@ BOSS_MODEL = {_mob: dict(regen=(0.0054, 0.0054, 0.0105), form=21588, hidden=0.04
 # crescer com a dificuldade (no nível 7, 93–99%), então sem abate (ou com a luta já em andamento) o programa só
 # diz "no mínimo", com a cura de 95% (`frac_max`): o mínimo assim nunca passa do nível real nas lutas conhecidas.
 # A Fantasma de Himmelmez sai no lugar dele com chance de 5% × o nível (dito por quem joga: 50% no nível 10). A wiki
-# dá a mesma fórmula de vida e a mesma regeneração para o chefe da instância; a cura igual à do Amdarais é
-# suposição até haver replay dela.
+# dá a mesma fórmula de vida e a mesma regeneração para o chefe da instância, e ela leva a mesma cura do Amdarais.
+# O usuário (2026-11-25): os dados da internet sobre a luta valem em todos os níveis, sem precisar de gravações de
+# outras dificuldades. A cura de 95% com o chefe vivo fica: com a de 65% a 0039 (nível 7) daria "no mínimo Nível 8".
 AMDARAIS, HIMMELMEZ = 20573, 20572
 for _mob in (AMDARAIS, HIMMELMEZ):
     BOSS_LEVELS[_mob] = [(_("Nível %d") % _n, _hp) for _n, _hp in enumerate(
@@ -293,14 +390,54 @@ SAID_LEVEL = {AMDARAIS, HIMMELMEZ}   # chefes cuja dificuldade um NPC diz depois
 SAID_AFTER_MS = 600000        # a fala vem depois da morte do chefe, ao pegar a recompensa
 
 
-def boss_regen(model, mob, hp):
-    """Regeneração do modelo para a dificuldade cuja vida é `hp` (a da Executiva se não achar)."""
-    regen = model["regen"]
-    if not isinstance(regen, tuple):
-        return regen
+def boss_scale(model, mob, hp):
+    """Fator da regeneração do modelo para a dificuldade cuja vida é `hp` (o da Executiva se não achar)."""
+    scale = model.get("scale", 1.0)
+    if not isinstance(scale, tuple):
+        return scale
     levels = [v for _n, v in BOSS_LEVELS.get(mob, [])]
     i = levels.index(hp) if hp in levels else BOSS_USUAL.get(mob, 0)
-    return regen[min(i, len(regen) - 1)]
+    return scale[min(i, len(scale) - 1)]
+
+
+def model_gain(model, wins, a, b, born=None):
+    """Fração do HP máx. que o chefe do modelo (BOSS_MODEL) regenera de `a` (exclusive) a `b` (ms): o tique normal o
+    tempo todo e, dentro de cada sobrecarga de `wins`, a rampa que cresce com o tempo desde que ela ligou. Com o
+    nascimento do chefe (`born`), contam os tiques de verdade, no relógio dele (bate com o Sentido até a unidade);
+    sem ele (gravação começada no meio), a média contínua dos tiques."""
+    if b <= a:
+        return 0.0
+    if born is not None:
+        tick = model["tick_ms"]
+        gain = 0.0
+        t = born + ((a - born) // tick + 1) * tick
+        while t <= b:
+            gain += model["base"]
+            for s, e in wins or ():
+                if s <= t <= e:
+                    gain += model["ramp"] * min((t - s) // tick, model["ramp_ticks"])
+                    break
+            t += tick
+        return gain
+    # média: o tique k da sobrecarga cai, em média, k + ½ tiques depois de ela ligar. A rampa contínua começa meio
+    # tique depois, e assim o acumulado bate com o dos tiques
+    tick = float(model["tick_ms"])
+    gain = model["base"] * (b - a) / tick
+    cap = model["ramp_ticks"] * tick          # a rampa para de crescer aqui (40 s)
+    per = model["ramp"] / (tick * tick)        # fração por ms, por ms de sobrecarga
+    for s, e in wins or ():
+        s += tick / 2.0
+        lo, hi = max(a, s) - s, min(b, e) - s  # tempo desde que a sobrecarga ligou (menos meio tique)
+        if hi <= lo:
+            continue
+        rising = max(0.0, min(hi, cap) - lo)   # trecho ainda subindo: ganho ∫ per·τ dτ
+        if rising:
+            top = lo + rising
+            gain += per * (top * top - lo * lo) / 2.0
+        flat = hi - max(lo, cap)               # trecho no teto: ganho constante
+        if flat > 0:
+            gain += per * cap * flat
+    return gain
 LEVEL_SLACK = 0.05            # folga do dano: overkill de cada fase, ou a morte que o replay não mostrou
 HP_CHOICE = {}                # (gravação, chave do chefe) -> nível escolhido na análise
 
@@ -310,10 +447,12 @@ def _choice_key(c, key):
 
 
 def caught_midway(c, key):
-    """A gravação começou com o chefe já na tela (o pacote de aparecimento dele não está no replay): o dano de
-    antes não aparece, então mesmo um abate só diz o mínimo do HP. Nos replays, a 1ª fase sempre aparece de 0 a
-    3 s antes do 1º golpe; sem isso, a luta já estava em andamento."""
-    return key not in c.spawned
+    """A gravação começou com o chefe já na tela (o pacote de aparecimento dele não está no replay, ou ele está na
+    foto do começo da gravação): o dano de antes não aparece, então mesmo um abate só diz o mínimo do HP. Nos
+    replays, a 1ª fase sempre aparece de 0 a 3 s antes do 1º golpe; sem isso, a luta já estava em andamento. O
+    chefe que estava na foto do começo e só depois "apareceu" (saiu da visão e voltou, ou teleportou, como o Aquila
+    na quebra de defesa) também já estava em luta (RagnarokReplay_0154)."""
+    return key not in c.spawned or key in getattr(c, "at_start", ())
 
 
 def boss_points(c, key):
@@ -329,7 +468,99 @@ def boss_points(c, key):
     return before[-1] if before else None
 
 
+# Sentido usado no chefe por alguém do grupo: o servidor manda o HP ATUAL dele para o grupo todo (0x018c). Com o
+# chefe cheio (antes do primeiro golpe, ou depois de regenerar tudo num wipe) o valor é o HP máximo e diz o nível
+# exato; no meio da luta, só o mínimo. Nos replays: 800.000.000 antes da luta nos de 400 pontos, 500.000.000 no de
+# 925; e no RagnarokReplay_0012 (600 pontos, 1,4B), sem ninguém batendo, +11.200.000 a cada 2 s (0,8% do HP).
+SENSE_BEFORE_MS = 60000       # leituras até 1 min antes de o chefe aparecer ainda são dele
+SENSE_AFTER_MS = 600000       # e até 10 min depois do último golpe nele (o wipe e a volta)
+SENSE_UNSEEN = 0.25           # leitura no meio da luta que pediria mais que isso do HP em dano fora da tela...
+SENSE_CLOSE = 0.05            # ...quando um nível menor fecha com o dano visto (até isso do HP): fica o menor
+
+
+def sense_reads(c, key):
+    """[(t, HP atual)] do Sentido no chefe `key` (pela classe dele, perto da luta)."""
+    e = c.entities.get(key)
+    if e is None or not getattr(c, "sense", None):
+        return []
+    aids = _boss_aids(c, key)
+    times = [h.t for h in c.hits if h.out and h.dst in aids]
+    seen = min([c.spawned[a] for a in aids if a in c.spawned] + times[:1] or [0])
+    last = max(times) if times else c.now
+    return c.sense_reads(e.job, seen - SENSE_BEFORE_MS, last + SENSE_AFTER_MS)
+
+
+def sense_full(c, key):
+    """HP máximo que o Sentido leu com o chefe cheio, para chefe sem tabela de dificuldades: a maior leitura antes do
+    1º golpe visto, numa luta gravada desde que ele apareceu. None sem isso."""
+    if caught_midway(c, key):
+        return None
+    aids = _boss_aids(c, key)
+    first = min((h.t for h in c.hits if h.out and h.dst in aids and h.dmg > 0), default=None)
+    reads = [hp for t, hp in sense_reads(c, key) if first is None or t < first]
+    return max(reads) if reads else None
+
+
+def sense_level(c, key, levels):
+    """Índice do nível cujo HP o Sentido leu (o chefe estava cheio), ou None."""
+    hps = [v for _n, v in levels]
+    for _t, hp in sense_reads(c, key):
+        if hp in hps:
+            return hps.index(hp)
+    return None
+
+
 def boss_hp(c, key, total, killed, dur_ms=0):
+    """(HP, rótulo, como) do chefe para as contas (clímax, golpes fortes, curva de HP). O que o Sentido mostrou
+    vale acima das outras regras: o nível exato com o chefe cheio; no meio da luta, o HP nunca fica abaixo dele."""
+    hp, label, how = _boss_hp(c, key, total, killed, dur_ms)
+    if HP_CHOICE.get(_choice_key(c, key)) is not None:
+        return hp, label, how
+    reads = sense_reads(c, key)
+    floor = max((v for _t, v in reads), default=0)
+    if floor and hp < floor:
+        e = c.entities.get(key)
+        levels = BOSS_LEVELS.get(e.job if e is not None else 0)
+        if levels:
+            fit = [i for i, (_n, v) in enumerate(levels) if v >= floor]
+            i = fit[0] if fit else len(levels) - 1
+            return levels[i][1], levels[i][0], _("no mínimo este nível: o Sentido mostrou %s de HP") % _full(floor)
+        return floor, "", _("no mínimo o HP que o Sentido mostrou")
+    lower = _sense_lower(c, key, hp, reads)
+    return lower if lower is not None else (hp, label, how)
+
+
+def _sense_lower(c, key, hp, reads):
+    """Nível deduzido do dano que uma leitura do Sentido no meio da luta desmente: com ele, o HP lido só fecharia com
+    muito dano que o replay não mostrou (SENSE_UNSEEN do HP), e um nível menor fecha com o dano visto (SENSE_CLOSE).
+    Ex.: dsadsa123 (555 pontos), 191.435.409 lido com 305M de dano visto: Nível 1 pediria 303M fora da tela; HP
+    selado (500M) fecha. Só quando o nível veio da dedução pelo dano (não da escolha, dos pontos, da fala do NPC)."""
+    e = c.entities.get(key)
+    mob = e.job if e is not None else 0
+    levels = BOSS_LEVELS.get(mob)
+    if not levels or not reads or relieve_level(c, key) is not None or sense_level(c, key, levels) is not None:
+        return None
+    if boss_points(c, key) in POINTS_LEVEL.get(mob, {}) or (mob in SAID_LEVEL and said_level(c, key) is not None):
+        return None
+    aids = _boss_aids(c, key)
+    first = min((h.t for h in c.hits if h.out and h.dst in aids and h.dmg > 0), default=None)
+    if first is None:
+        return None
+    for t, v in reads:
+        if t <= first or v >= hp:
+            continue
+        seen = sum(h.dmg for h in c.hits if h.out and h.dst in aids and h.dmg > 0 and h.t <= t)
+        if hp - v - seen <= SENSE_UNSEEN * hp:
+            return None                    # o nível escolhido fecha (a diferença é regeneração ou pouco dano)
+        fit = [i for i, (_n, lv) in enumerate(levels) if v <= lv < hp and abs(lv - v - seen) <= SENSE_CLOSE * lv]
+        if fit:
+            i = fit[0]
+            return levels[i][1], levels[i][0], _("pelo Sentido: %s de HP com %s de dano visto") % (_full(v), _full(seen))
+        return None
+    return None
+
+
+def _boss_hp(c, key, total, killed, dur_ms=0):
     """(HP, rótulo, como) do chefe para as contas (clímax, golpes fortes, curva de HP).
 
     Com tabela de dificuldades, o dano esperado de um nível é o HP mais o que ele regenera em `dur_ms`. Morto, o
@@ -344,6 +575,10 @@ def boss_hp(c, key, total, killed, dur_ms=0):
         pick = HP_CHOICE.get(_choice_key(c, key))
         if pick is not None:
             return levels[pick][1], levels[pick][0], _("escolhido")
+        sensed = sense_level(c, key, levels)
+        if sensed is not None:
+            return levels[sensed][1], levels[sensed][0], _("pelo Sentido: o jogo mostrou %s de HP com o chefe cheio") % (
+                _full(levels[sensed][1]))
         by_relief = relieve_level(c, key)
         if by_relief is not None:
             i, pct = by_relief
@@ -380,6 +615,11 @@ def boss_hp(c, key, total, killed, dur_ms=0):
         return ann[0], "", _("anunciada pela arena (Barreira de Aura de %d estrelas)") % ann[1]
     if e is not None and e.max_hp and e.max_hp > 0:
         return e.max_hp, "", _("informado pelo servidor")
+    full = sense_full(c, key)
+    if full:
+        return full, "", _("pelo Sentido: o jogo mostrou %s de HP com o chefe cheio") % _full(full)
+    if mob_id in KNOWN_HP:          # o dano até morrer não diz: ela se cura
+        return KNOWN_HP[mob_id], "", _("da base de dados")
     if killed and midway:
         return total, "", _("no mínimo o dano visto (a gravação começou com a luta em andamento)")
     if killed and max_hp > 0:
@@ -489,42 +729,22 @@ def form_windows(c, aids, form, start, end):
     return out
 
 
-def regen_windows(c, aids, model, start, end):
-    """[(início, fim)] em que o chefe regenera na luta: a sobrecarga pelos anúncios da sala quando a gravação os
-    tem (`room`), senão pela forma dele; cada janela começa `delay_ms` depois de a sobrecarga ligar."""
+def overload_windows(c, aids, model, start, end):
+    """[(começo, fim)] da sobrecarga do chefe na luta (a rampa da regeneração): pelos anúncios da sala quando a
+    gravação os tem (`room`), senão pela forma dele. O começo é o de verdade, mesmo antes da luta (a rampa conta
+    dali); a sobrecarga que já vinha ligada quando a gravação começou conta do começo da gravação."""
     wins = []
     if model.get("room"):
         wins = [(s, end if e is None else e) for s, e in getattr(c, "overloads", ())
                 if s <= end and (e is None or e >= start)]
     if not wins:
-        wins = form_windows(c, aids, model["form"], start, end)
-    delay = model.get("delay_ms", 0)
-    out = []
-    for s, e in wins:
-        s, e = max(start, s + delay), min(end, e)
-        if e > s:
-            out.append((s, e))
-    return out
+        wins = form_windows(c, aids, model["form"], 0, end)
+    return [(s, min(end, e)) for s, e in wins if min(end, e) > max(start, s)]
 
 
-def hidden_losses(c, aids, model, start, end):
-    """Instantes em que o chefe perdeu vida sem pacote de dano (um por quebra de defesa): pelos anúncios da sala
-    quando há, senão pelas skills que ele usa em si mesmo."""
-    if model.get("room"):
-        out = [t for t in getattr(c, "def_breaks", ()) if start <= t <= end]
-        if out:
-            return out
-    return hidden_hits(c, aids, model["hidden_skills"], start, end)
-
-
-def hidden_hits(c, aids, skills, start, end):
-    """Instantes em que o chefe usou em si mesmo uma skill que tira vida sem pacote de dano (um por quebra)."""
-    out = []
-    for u in sorted(c.uses):
-        if start <= u[0] <= end and u[4] in skills and (u[1] in aids or u[2] in aids) and u[3] in aids:
-            if not out or u[0] - out[-1] > 2000:
-                out.append(u[0])
-    return out
+def mob_heals(c, aids, start, end):
+    """[(t, cura)] das curas que o pacote mostrou no chefe (Curar com o valor curado: a Juncea se cura até o cheio)."""
+    return [(t, v) for t, a, v in getattr(c, "mob_heals", ()) if a in aids and start <= t <= end]
 
 
 def hp_levels(c, key):
@@ -554,7 +774,7 @@ def monster_info(c, key):
         max_hp = ann[0]
     if not max_hp:
         m = meter.MONSTERS.get(str(mob_id))
-        max_hp = m.get("hp", 0) if m else 0
+        max_hp = (m.get("hp", 0) if m else 0) or KNOWN_HP.get(mob_id, 0)
     return mob_id, max_hp, bool(e is not None and e.boss)
 
 
@@ -931,7 +1151,7 @@ def _full(v):
     return _fmt_full(v)
 
 
-from fmt import full as _fmt_full  # noqa: E402 - aqui embaixo, como antes (o import dentro da função custava a cada golpe)
+from fmt import dec as _fmt_dec, full as _fmt_full  # noqa: E402 - aqui embaixo, como antes (o import dentro da função custava a cada golpe)
 
 
 # --- mortes ----------------------------------------------------------------------
@@ -1094,7 +1314,7 @@ def death_recap(c, aid, t):
             killing, unclear, overkill, fusion, fusion_cost = None, False, 0, False, None
     window5 = [h for h in recent if h.t >= t - 5000]
     taken5 = sum(h.dmg for h in window5) + sum(x["drop"] or 0 for x in traps if x["t"] >= t - 5000)
-    active = sorted({meter.status_name(e) for a, e, s, end in c.statuses(aid)
+    active = sorted({c.status_label(a, e, s) for a, e, s, end in c.statuses(aid)
                      if s <= t <= end + 200 and meter.status_kind(e) not in ("Serviço", "Sistema")})
     rows = []
     for h in recent:
@@ -1422,25 +1642,33 @@ def buff_uptime(c, aid, rng):
     total = sum(b - a for a, b in wins)
     agg = {}
     first = wins[0][0] if wins else None
+
+    def key_of(a, efst, s):
+        # transformação de carta: uma linha por monstro ("Transformação Grand Pere", a da Carta Jitterbug)
+        return (efst, c.status_label(a, efst, s)) if efst == meter.TRANSFORM_EFST else efst
     for a, efst, s, e in c.statuses(aid):
         if rng is not None and (e < rng[0] or s > rng[1]):
             continue
         if meter.status_kind(efst) == "Sistema":
             continue
-        r = agg.get(efst)
+        k = key_of(a, efst, s)
+        r = agg.get(k)
         if r is None:
-            r = agg[efst] = dict(efst=efst, name=meter.status_name(efst), kind=meter.status_kind(efst),
-                                 on_ms=0, count=0, at_start=False, active=False, left=None)
+            r = agg[k] = dict(efst=efst, name=c.status_label(a, efst, s), kind=meter.status_kind(efst),
+                              on_ms=0, count=0, at_start=False, active=False, left=None)
+            if efst == meter.TRANSFORM_EFST:
+                r["mob"] = c.status_val.get((a, efst, s)) or 0
         r["on_ms"] += _overlap(s, e, wins)
         r["count"] += 1
         if first is not None and s <= first <= e:
             r["at_start"] = True
     for (a, efst), (s, tot, left) in c.status_on.items():
         # ativo: ligado e dentro do tempo que o jogo mandou (passado dele sem o "acabou", acabou: meter.active_end)
-        if a == aid and efst in agg and c.status_active((a, efst)):
-            agg[efst]["active"] = True
+        k = key_of(a, efst, s)
+        if a == aid and k in agg and c.status_active((a, efst)):
+            agg[k]["active"] = True
             if left and left < 9999 * 1000:
-                agg[efst]["left"] = max(0, left - (c.now - c.status_seen.get((a, efst), s)))
+                agg[k]["left"] = max(0, left - (c.now - c.status_seen.get((a, efst), s)))
     merged = {}
     for r in agg.values():
         m = merged.get(r["name"])
@@ -1459,6 +1687,16 @@ def buff_uptime(c, aid, rng):
     order = {"Grupo/suporte": 0, "Consumível": 1, "Classe/outros": 2, "Outro": 3, "Serviço": 4}
     rows.sort(key=lambda r: (order.get(r["kind"], 9), -(r["uptime"] or 0), r["name"]))
     return rows, total
+
+
+def buff_desc(r):
+    """A coluna "Efeito" de uma linha de buff_uptime: o texto do jogo; na transformação de carta (a Transformação
+    Grand Pere), quantas vezes ativou e o que ela faz (vem em rajadas de poucos segundos: o tempo ativo sozinho diz
+    pouco)."""
+    if r.get("mob") is not None:
+        times = _("ativou 1 vez") if r["count"] == 1 else _("ativou %d vezes") % r["count"]
+        return "%s · %s" % (times, meter.transform_desc(r["mob"]))
+    return meter.status_desc(r.get("efst"))
 
 
 def mob_debuffs(c, rng, key, group=True):
@@ -1583,3 +1821,265 @@ def equip_moments(c):
         else:
             out.append((t, changed))
     return out
+
+
+# --- MVP e saque ------------------------------------------------------------------------------------------------
+# As regras do jogo (rAthena: mob_dead, get_mvp_player, pc_takeitem e map_addflooritem), conferidas com o MVP que o
+# jogo anunciou: acertou 106 de 106 lutas gravadas (2026-11-24). Vale só o registro de dano do monstro que morreu (no
+# Betelgeuse, a última fase: somando todas as fases a conta errava 4 de 106), e o dano dos espíritos do Mestre
+# Elemental conta para o dono (sem ele a conta errava 1). O dano recebido nunca decidiu um MVP nas gravações: entra
+# porque é a regra do rAthena.
+LOOT_FIRST_BONUS = 0.30       # o primeiro da lista de dano ganha 30% do dano total, só na conta do saque
+LOOT_TURNS_MS = (0, 3000, 5000, 7000)     # quando cada um pode pegar um item do chefe: 1º, 2º, 3º e os demais
+LOOT_SLACK_MS = 300           # folga do relógio do replay ao conferir quem pegou na vez de quem
+MVP_ANNOUNCE_MS = 3000        # o anúncio do MVP chega junto com a morte do chefe
+OWN_ENTRY = ("homun", "pet")  # homúnculo e mascote têm linha própria no registro: não somam no MVP do dono
+TURN_NAMES = ("1º", "2º", "3º", "qualquer um")
+
+
+def _is_player(c, aid):
+    e = c.entities.get(aid)
+    return aid == c.me or (e is not None and e.kind == "pc")
+
+
+def _dead_when(c, aid, t, hits):
+    """True se `aid` estava morto no instante t: morreu antes e não deu sinal de vida depois (ressurreição, HP acima
+    de 0 ou um golpe dele no chefe)."""
+    last = None
+    for when, a in c.death_log:
+        if a == aid and when <= t:
+            last = when
+    if last is None:
+        return False
+    if any(a == aid and last < when <= t for when, a in c.res_log):
+        return False
+    if any(hp and last + 300 < when <= t for when, hp, _m in c.hp_log.get(aid, ())):
+        return False
+    return not any(h.raw == aid and last + 300 < h.t <= t for h in hits)
+
+
+def boss_death(c, key, rng=None):
+    """(forma que morreu, quando) de uma luta contra chefe, ou None se ele não morreu (no recorte). A forma que morreu
+    é a última que apanhou (cada fase do Betelgeuse é um monstro novo)."""
+    first, last = {}, 0
+    for h in out_hits(c, None):
+        if h.dst == key:
+            first.setdefault(h.dst_raw, h.t)
+            last = max(last, h.t)
+    if not first:
+        return None
+    final = max(first, key=first.get)
+    t = c.deaths.get(final)
+    if t is None or t < last - 5000 or (rng and not rng[0] <= t <= rng[1]):
+        return None
+    return final, t
+
+
+def _owner(entry):
+    return entry[0] if isinstance(entry, tuple) else entry
+
+
+def _loot_turn(a, ranked, share, party):
+    """Vez de `a` pegar os itens do chefe: 0 = 1º, 1 = 2º, 2 = 3º, 3 = os demais. Com os itens divididos no grupo,
+    quem é do grupo de um dos três pega na vez dele."""
+    turn = ranked.index(a) if a in ranked else 3
+    if share and a in party:
+        turn = min([turn] + [i for i, b in enumerate(ranked) if b in party])
+    return turn
+
+
+def _secs(ms):
+    return _fmt_dec("%.1f s" % (ms / 1000.0))
+
+
+def _turn_txt(turn, by_party=False):
+    """A vez de pegar os itens do chefe, por extenso: "1º, logo", "2º, a partir de 3 s"... (com os itens divididos
+    no grupo, quem é do grupo de um dos três pega na vez dele: "1º, pelo grupo")."""
+    when = _("logo") if turn == 0 else _("a partir de %d s") % (LOOT_TURNS_MS[turn] // 1000)
+    name = _(TURN_NAMES[turn]) + (" (" + _("pelo grupo") + ")" if by_party and turn < 3 else "")
+    return "%s, %s" % (name, when)
+
+
+def _items_txt(drops):
+    """Os itens do chefe que alguém pegou, juntando os iguais: "Elunium ×3, Carta Bafomé"."""
+    total = collections.OrderedDict()
+    for d in drops:
+        total[d["name"]] = total.get(d["name"], 0) + (d["count"] or 1)
+    return ", ".join(n if k <= 1 else "%s ×%d" % (n, k) for n, k in total.items())
+
+
+def mvp_loot(c, key, rng=None):
+    """Quem ficou com o MVP e com o saque de um chefe morto, e por quê. None se ele não morreu (no recorte).
+    MVP (só chefes MVP): a maior conta de dano causado + dano recebido dos ataques normais do chefe, entre quem estava
+    vivo quando ele morreu; as invocações contam para o dono e o homúnculo e o mascote têm conta própria (que também
+    dá o MVP ao dono). Saque: o dano de cada jogador vivo com todas as invocações, mais 30% do dano total para o
+    primeiro da lista (o primeiro a bater ou a apanhar do chefe que estava vivo na hora); os três maiores têm a vez de
+    pegar os itens: só o 1º nos primeiros 3 s, o 2º a partir de 3 s, o 3º a partir de 5 s, qualquer um a partir de 7 s."""
+    got = boss_death(c, key, rng)
+    if got is None:
+        return None
+    boss, td = got
+    lim = td + 50
+    forms = {h.dst_raw for h in out_hits(c, None) if h.dst == key and h.t <= lim}
+    hits = [h for h in out_hits(c, None) if h.dst_raw == boss and h.t <= lim]
+    dealt, mvp_dealt, tanked, first = collections.Counter(), collections.Counter(), collections.Counter(), {}
+    total = 0
+    for h in hits:
+        total += h.dmg
+        if not _is_player(c, h.src):
+            continue
+        dealt[h.src] += h.dmg
+        e = c.entities.get(h.raw)
+        entry = (h.src, e.kind) if h.raw != h.src and e is not None and e.kind in OWN_ENTRY else h.src
+        mvp_dealt[entry] += h.dmg
+        first[entry] = min(first.get(entry, h.t), h.t)
+    for h in in_hits(c, None):
+        if h.raw != boss or h.skill or h.t > lim or h.dmg <= 0:
+            continue
+        e = c.entities.get(h.dst_raw)
+        if _is_player(c, h.dst_raw):
+            entry = h.dst_raw
+        elif e is not None and e.kind in OWN_ENTRY and _is_player(c, h.dst):
+            entry = (h.dst, e.kind)
+        else:
+            continue
+        tanked[entry] += h.dmg
+        first[entry] = min(first.get(entry, h.t), h.t)
+    order = sorted(first, key=lambda e: (first[e], str(e)))         # a ordem do registro de dano do chefe
+    players = []
+    for e in order:
+        if _owner(e) not in players:
+            players.append(_owner(e))
+    dead = {a: _dead_when(c, a, td, hits) for a in players}
+    score = {e: mvp_dealt.get(e, 0) + tanked.get(e, 0) for e in order}
+    alive = [e for e in order if not dead[_owner(e)]]
+    is_mvp = c.is_mvp(boss)
+    mvp_entry = max(alive, key=lambda e: score[e]) if is_mvp and alive else None    # empate: quem entrou antes
+    mvp = _owner(mvp_entry) if mvp_entry is not None else None
+    top_entry = max(order, key=lambda e: score[e]) if order else None
+    first_pl = _owner(alive[0]) if alive else None
+    bonus = int(total * LOOT_FIRST_BONUS) if first_pl is not None else 0
+    loot = {a: dealt.get(a, 0) + (bonus if a == first_pl else 0) for a in players if not dead[a]}
+    ranked = sorted(loot, key=lambda a: (-loot[a], players.index(a)))[:3]
+    real = next((a for t, a in c.mvp_log if abs(t - td) <= MVP_ANNOUNCE_MS), None) if is_mvp else None
+    share = c.item_share_at(td) if hasattr(c, "item_share_at") else None
+    party = set(getattr(c, "party", ())) | {c.me}
+    prizes = [meter.item_name(item) for t, item in c.mvp_items if abs(t - td) <= MVP_ANNOUNCE_MS]
+    rows = []
+    for a in players:
+        mine = [e for e in order if _owner(e) == a]
+        best = max(mine, key=lambda e: score[e])
+        turn = None if dead[a] else _loot_turn(a, ranked, bool(share), party)
+        own_turn = ranked.index(a) if a in ranked else 3
+        mvp_txt = " ".join(x for x in (_("MVP") if a == mvp else "", "★" if a == real else "") if x)
+        if mvp_txt and a == c.me and prizes:
+            mvp_txt += " · " + _("prêmio na bolsa: %s") % ", ".join(prizes)
+        rows.append(dict(key=a, aid=a, name=c.name_of(a), job=job_of(c, a), me=a == c.me, dealt=dealt.get(a, 0),
+                         tanked=sum(tanked.get(e, 0) for e in mine), score=score[best],
+                         state=_("morto") if dead[a] else _("vivo"), dead=dead[a],
+                         bonus=bonus if a == first_pl else None, loot=loot.get(a),
+                         rank=_(TURN_NAMES[ranked.index(a)]) if a in ranked else None, turn=turn,
+                         turn_txt=_turn_txt(turn, turn != own_turn) if turn is not None else _("morto: sem vez"),
+                         mvp_txt=mvp_txt or "—", mvp=a == mvp, real=a == real))
+    rows.sort(key=lambda r: (-r["score"], r["name"]))
+    # os itens que o chefe deixou cair: quem pegou, depois de quanto tempo e se era a vez dele
+    drops = []
+    for dr in c.drops:
+        mob = dr.get("mob_ent")
+        if not dr["fell"] or mob is None or mob.aid != boss or not td - 200 <= dr["t"] <= td + meter.LOOT_KILL_MS:
+            continue
+        by = dr["by"] if dr["by"] is not None else (c.me if dr["mine"] else None)
+        after = dr["gone"] - dr["t"] if dr["gone"] is not None else None
+        if by is not None:
+            who = c.name_of(by)
+        else:
+            who = _("ninguém à vista") if after is not None else _("ficou no chão")
+        row = dict(key="%d|%d" % (dr["t"], id(dr)), item=dr["item"], name=meter.item_name(dr["item"]),
+                   count=dr["count"], by=by, by_name=who, after=None if after is None else _secs(after), ok=None,
+                   turn_txt="")
+        if by is not None and after is not None:
+            turn = _loot_turn(by, ranked, share, party)
+            row["ok"] = after + LOOT_SLACK_MS >= LOOT_TURNS_MS[turn]
+            row["turn_txt"] = _("vez do %s") % _(TURN_NAMES[turn]) if turn < 3 else _("vez de qualquer um")
+            if not row["ok"] and share is None:
+                # o replay não disse se o grupo divide os itens: dividindo, quem é do grupo de um dos três pega na vez
+                # dele (assim foram todos os casos vistos: os três e quem pegou eram do mesmo grupo)
+                turn = _loot_turn(by, ranked, True, party)
+                if after + LOOT_SLACK_MS >= LOOT_TURNS_MS[turn]:
+                    row["ok"] = None
+                    row["turn_txt"] = _("vez do %s, se o grupo divide os itens") % _(TURN_NAMES[turn])
+            if row["ok"] is False:
+                row["turn_txt"] += " · " + _("pegou antes da vez")
+        drops.append(row)
+    # quem ficou com o quê: os itens do chefe de cada um, juntando os iguais
+    got = collections.defaultdict(list)
+    for d in drops:
+        if d["by"] is not None:
+            got[d["by"]].append(d)
+    for a in got:
+        if a not in players:          # pegou sem estar no registro de dano do chefe: a vez de qualquer um
+            turn = _loot_turn(a, ranked, bool(share), party)
+            rows.append(dict(key=a, aid=a, name=c.name_of(a), job=job_of(c, a), me=a == c.me, dealt=0, tanked=0,
+                             score=0, state=_("vivo"), dead=False, bonus=None, loot=None, rank=None, turn=turn,
+                             turn_txt=_turn_txt(turn, turn != 3), mvp_txt="—", mvp=False, real=False, outside=True))
+    for r in rows:
+        r["got_txt"] = _items_txt(got.get(r["aid"], ())) or _("nada")
+    # por quê, em frases: o que vale para as duas contas, as do MVP e as do saque, cada uma na sua parte
+    common, mvp_lines, loot_lines = [], [], []
+    nm = c.name_of
+    if len(forms) > 1:
+        common.append(_("Conta só o dano na forma que morreu: o jogo decide pelo registro do monstro que morreu, e "
+                        "cada fase é um monstro novo."))
+    if is_mvp:
+        if mvp is not None:
+            mvp_lines.append(_("MVP: %s, com a maior conta de dano causado + dano recebido dos ataques normais do "
+                               "chefe (%s) entre quem estava vivo quando ele morreu.")
+                             % (nm(mvp), _fmt_full(score[mvp_entry])))
+        top = _owner(top_entry) if top_entry is not None else None
+        if top is not None and dead[top] and top != mvp:
+            mvp_lines.append(_("%s tinha a maior conta (%s), mas estava morto na hora: quem está morto não ganha "
+                               "MVP.") % (nm(top), _fmt_full(score[top_entry])))
+        if mvp_entry is not None and isinstance(mvp_entry, tuple):
+            mvp_lines.append(_("A conta que deu o MVP foi a do homúnculo ou do mascote de %s (eles têm conta "
+                               "própria).") % nm(mvp))
+        if real is None:
+            mvp_lines.append(_("O anúncio de MVP não veio no replay."))
+        elif real == mvp:
+            mvp_lines.append(_("O jogo confirmou: o anúncio de MVP foi para %s.") % nm(real))
+        else:
+            mvp_lines.append(_("O jogo anunciou %s como MVP: a conta daqui não bate (dano fora da tela, ou alguém "
+                               "que saiu do mapa ou estava morto sem o replay mostrar).") % nm(real))
+        if prizes:
+            mvp_lines.append(_("Prêmio de MVP direto na sua bolsa: %s.") % ", ".join(prizes))
+        mvp_lines.append(_("O MVP não tira nada do saque: os itens do chefe seguem a conta do saque, abaixo."))
+    else:
+        loot_lines.append(_("%s não é MVP: não há prêmio de MVP, só a vez de pegar os itens.") % nm(boss))
+    if ranked:
+        turns = ["%s %s" % (nm(a), _turn_txt(i)) for i, a in enumerate(ranked)]
+        loot_lines.append(_("Vez de pegar os itens do chefe: %s; depois de 7 s, qualquer um.") % "; ".join(turns))
+    if first_pl is not None:
+        loot_lines.append(_("%s foi o primeiro a bater ou a apanhar do chefe: ganhou 30%% do dano total (+%s) na "
+                            "conta do saque (não na do MVP).") % (nm(first_pl), _fmt_full(bonus)))
+        started = _owner(order[0])
+        if started != first_pl:
+            loot_lines.append(_("Quem começou foi %s, mas estava morto na hora: o bônus passou para o próximo da "
+                                "lista.") % nm(started))
+        if share:
+            loot_lines.append(_("O grupo divide os itens: quem é do grupo de um dos três pega na vez dele."))
+    if drops:
+        who_got = ["%s: %s" % (nm(a), _items_txt(ds)) for a, ds in got.items()]
+        left = [d for d in drops if d["by"] is None]
+        if left:
+            who_got.append(_("ninguém pegou: %s") % _items_txt(left))
+        loot_lines.append(_("Quem ficou com o quê: %s.") % " · ".join(who_got))
+    else:
+        loot_lines.append(_("Nenhum item do chefe caiu no chão à vista nesta gravação."))
+    if any(r["ok"] is None and r["by"] is not None and r["after"] is not None for r in drops):
+        loot_lines.append(_("O replay não trouxe se o grupo divide os itens: quem pegou cedo só podia se dividisse "
+                            "(quem é do grupo de um dos três pega na vez dele)."))
+    if any(r["ok"] is False for r in drops):
+        loot_lines.append(_("Algum item foi pego antes da vez de quem pegou: o dano de alguém pode ter ficado fora "
+                            "da tela."))
+    return dict(boss=boss, name=nm(boss), t=td, mvp_boss=is_mvp, forms=len(forms), total=total, mvp=mvp, real=real,
+                ranked=ranked, first=first_pl, bonus=bonus, rows=rows, drops=drops, prizes=prizes, share=share,
+                common=common, mvp_lines=mvp_lines, loot_lines=loot_lines, lines=common + mvp_lines + loot_lines)

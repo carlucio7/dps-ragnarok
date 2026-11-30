@@ -7,7 +7,11 @@ O replay não grava a XP ganha: só a XP total no início de cada gravação (se
 
 - XP do monstro: data/mob_exp.json (rAthena, mais os monstros novos com a XP do Divine Pride).
 - Penalidade de nível: a mesma tabela do rAthena e do Divine Pride (nível do monstro − nível do jogador).
-- Parte do dano: quanto do dano no monstro foi de quem grava (grupo dividindo XP não entra).
+- Parte do dano: quanto do dano no monstro foi de quem grava, com o bônus por atacante (+25% para cada atacante
+  a mais, até 12: rAthena exp_bonus_attacker). A divisão igual do grupo não entra: nas gravações com ela ligada
+  (ami2-calibragem, asdasdsa; 4 membros no mapa, 2 só seguindo) a XP exata bateu com a parte de quem grava sem
+  dividir (real/estimativa 1,00 e 1,04) e não com ela dividida pelos do mapa (3,99 e 3,80). Fica anotada.
+- EXP de MVP: o valor exato que o jogo manda (0x010b), com o mesmo fator dos abates.
 - Fator: [(1 + evento, VIP e Cetro) × (1 + itens e Njord) + manual e Kafra] × Milagre (dobra), medido com a
   XP exata que o servidor manda pela rede (ver BONUSES). Os bônus que aparecem como status (manual,
   Njord, Milagre, VIP...) são seguidos golpe a golpe; o que o replay não mostra (evento do servidor, algum item)
@@ -57,7 +61,7 @@ CHANGE_FIT = (0.12, 0.20)     # discordância que conta como mudança no mapa: t
 #                              (eventos mudam 20% ou mais; abates divididos no grupo já fazem 8% de diferença)
 CHANGE_LONG_KILLS = 150
 BASE_SPREAD = 0.08            # o normal do personagem: os mapas que rendem até 8% acima do que rende menos
-SERVER_RECENT_S = 24 * 3600   # o evento do servidor mudou: saem as medidas do último dia (feitas com o % errado)
+SERVER_RECENT_S = 24 * 3600   # XP acima da lista: as medidas do último dia em outros mapas dizem se é o mapa (detect_server)
 STALE_S = 2 * 24 * 3600       # sem medida exata na faixa há mais que isto: a tela da XP sugere gravar de novo
 LEARN_KEEP, LEARN_UNKNOWN = 1000, 300  # registro do que o programa aprende (para o relatório; arquivo próprio)
 LEARN_DROP_RECS = 1000                 # gravações com drops guardadas no registro
@@ -162,7 +166,7 @@ def _kill_state(c):
         st = _CACHE["k"] = dict(c=weakref.ref(c), n=0, nd=0, first=first, mine={}, total={}, life={}, sig=None,
                                 res=([], 0), times=[], ordered=True, names=names)
     _lives(c, st)
-    sig = (c.version, len(deaths), len(hits))
+    sig = (c.version, len(deaths), len(hits), repr(getattr(c, "members_over", None)))
     if st["sig"] != sig:
         st["sig"] = sig
         st["res"] = _all_kills(c, st["life"])
@@ -175,12 +179,17 @@ def _lives(c, st):
     """Soma o dano por vida de cada monstro: o jogo reaproveita o AID (o monstro que renasce e, depois de trocar de
     mapa, um outro qualquer), então cada morte fecha a soma daquele AID e o próximo começa do zero. Golpes e mortes
     que ainda não entraram, em ordem de tempo (o golpe que matou vem antes da morte no mesmo instante):
-    st["life"][índice da morte em c.death_log] = (dano de quem grava, dano de todos) na vida que acabou nela."""
+    st["life"][índice da morte em c.death_log] = (dano de quem grava, dano de todos, dano do grupo, atacantes, quem deu
+    o último golpe) na vida que acabou nela."""
     hits, deaths = c.hits, c.death_log
     i, j, nh, nd = st["n"], st["nd"], len(hits), len(deaths)
     if i >= nh and j >= nd:
         return
     mine, total, life, me = st["mine"], st["total"], st["life"], c.me
+    pdmg, who = st.setdefault("pdmg", {}), st.setdefault("who", {})
+    last = st.setdefault("last", {})      # quem deu o último golpe em cada monstro: quem matou (o Milagre dele vale)
+    party = c.party
+    ents = c.entities
     while i < nh or j < nd:
         if j >= nd or (i < nh and hits[i].t <= deaths[j][0]):
             h = hits[i]
@@ -190,9 +199,16 @@ def _lives(c, st):
                 total[d] = total.get(d, 0) + h.dmg
                 if h.src == me:
                     mine[d] = mine.get(d, 0) + h.dmg
+                if h.src == me or h.src in party:
+                    pdmg[d] = pdmg.get(d, 0) + h.dmg
+                # cada jogador conta como um atacante; o homúnculo conta à parte (no rAthena ele tem a linha dele)
+                e = ents.get(h.raw)
+                who.setdefault(d, set()).add(("h", h.src) if e is not None and e.kind == "homun" else h.src)
+                last[d] = h.src
         else:
             aid = deaths[j][1]
-            life[j] = (mine.pop(aid, 0), total.pop(aid, 0))
+            life[j] = (mine.pop(aid, 0), total.pop(aid, 0), pdmg.pop(aid, 0), len(who.pop(aid, ())),
+                       last.pop(aid, None))
             j += 1
     st["n"], st["nd"], st["first"] = nh, nd, (hits[0] if hits else None)
 
@@ -220,6 +236,65 @@ def level_at(c, t):
     return lv
 
 
+def _same_map(a, b):
+    """Os dois nomes são do mesmo mapa? Sem diferença de maiúsculas, e a instância conta (0q81@ch_t não é 0q83@ch_t);
+    só quando um dos dois vem sem a instância (o nome de base) vale o mapa de base."""
+    if not a or not b:
+        return False
+    a, b = a.strip().lower(), b.strip().lower()
+    return a == b or (("@" in a) != ("@" in b) and map_key(a) == map_key(b))
+
+
+def _party_sign(c, aid, lo, hi):
+    """Algum sinal do membro `aid` em [lo, hi)? Sinal: a vida e a posição no minimapa (party_seen), que o jogo só manda
+    dos membros que estão no mapa de quem grava. O personagem visto na tela não conta: quem ainda não entrou no grupo
+    também aparece (no hgftb nqy, um jogador farmava no mapa antes de entrar no grupo aos 37:48)."""
+    ts = (getattr(c, "party_seen", None) or {}).get(aid)
+    if not ts:
+        return False
+    j = bisect.bisect_left(ts, lo)
+    return j < len(ts) and ts[j] < hi
+
+
+def member_on_map(c, aid, t, span):
+    """O membro `aid` do grupo está no mapa de quem grava em t? `span` = (início, fim, mapa) do trecho de quem grava
+    nesse mapa. Vale o mapa que a lista do grupo dava para ele em t (party_maps): o retrato do grupo no cabeçalho da
+    gravação (o mapa de cada membro e quem está offline, desde o instante 0: rrf.party_at_start) e as atualizações que
+    o jogo manda a todo o grupo a cada troca de mapa, entrada ou saída do jogo de qualquer membro. Parado ou longe, o
+    membro no mesmo mapa conta (o leech fica minutos sem mandar posição nem vida). Depois de uma entrada da lista os
+    sinais não valem: logo depois de trocar de mapa o jogo manda a posição do membro no mapa NOVO a todo o grupo.
+    Sem lista nenhuma até t (gravação sem o retrato), o membro que deu sinal no trecho antes da primeira entrada dele
+    na lista já estava lá desde o começo do trecho (quem chega a um mapa entra na lista)."""
+    s0, s1, here = span
+    log = (getattr(c, "party_maps", None) or {}).get(aid) or ()
+    i = bisect.bisect_right([tt for tt, _m in log], t) - 1
+    if i >= 0:
+        return _same_map(log[i][1], here)
+    return _party_sign(c, aid, s0, min(s1 + 1, log[0][0]) if log else s1 + 1)
+
+
+def party_on_map(c, t, where=None, raw=False):
+    """Quantos do grupo estão no mapa de quem grava no instante t, contando quem grava (1 sem grupo), até 12. A divisão
+    igual vale para todos os membros que estão no mesmo mapa (o usuário, teste54: "Os outros jogadores só precisam
+    estar no mesmo mapa para a XP ser dividida"); member_on_map diz quem está. `where`: o mapa, se não for o da
+    gravação em t."""
+    span = None
+    for sp in c.map_spans():
+        if sp[0] <= t:
+            span = sp
+        else:
+            break
+    if span is None:
+        return 1
+    if where is not None:
+        span = (span[0], span[1], where)
+    over = None if raw else getattr(c, "members_over", None)
+    if over and map_key(span[2]) in over:
+        return max(1, min(over[map_key(span[2])], EVEN_MAX))       # a pessoa corrigiu quantos recebem (teste65)
+    n = 1 + sum(1 for aid in getattr(c, "party", ()) if aid != c.me and member_on_map(c, aid, t, span))
+    return min(n, EVEN_MAX)
+
+
 def _all_kills(c, life=None):
     """As linhas dos abates. `life`: {índice da morte: (dano de quem grava, dano de todos) na vida que acabou nela},
     se já somado (_kill_state). O monstro de cada abate é o que tinha o AID na hora da morte (c.death_who): com o
@@ -231,32 +306,100 @@ def _all_kills(c, life=None):
     who = getattr(c, "death_who", None) or {}
     off = getattr(c, "off_life", None) or {}
     rows, unknown = [], 0
+    share_at = getattr(c, "share_at", None)
     for j, (t, aid) in enumerate(c.death_log):
         e = c.entities.get(aid)
         kind, job = who.get((t, aid)) or ((e.kind, e.job) if e is not None else (None, None))
         if kind != "mob" or c.is_friendly(aid):
             continue
-        own, everyone = life.get(j, (0, 0))
+        own, everyone, party_dmg, attackers, killer = (tuple(life.get(j, ())) + (0, 0, 0, 0, None))[:5]
         extra = off.get((t, aid))
         if extra:                        # monstros fora do filtro "Contar dano em": o abate vale XP do mesmo jeito
-            own, everyone = own + extra[0], everyone + extra[1]
-        if not own:
-            continue
-        share = own / float(everyone)
+            own, everyone, party_dmg = own + extra[0], everyone + extra[1], party_dmg + extra[0]
+        even = 1 if share_at is not None and share_at(t) == 1 else 0   # divisão igual ligada
+        if not everyone or not (party_dmg if even else own):
+            continue                     # na divisão igual vale o abate do grupo, mesmo sem golpe de quem grava
+        bonus = 1.0 + ATTACKER_BONUS * (min(max(attackers, 1), ATTACKER_MAX) - 1)
+        n_map = 1
+        if even:                         # a parte do grupo, com 20% a mais por membro, dividida pelos do mapa
+            n_map = party_on_map(c, t)
+            share = party_dmg / float(everyone) * bonus * (1.0 + EVEN_BONUS * (n_map - 1)) / n_map
+        else:
+            share = own / float(everyone) * bonus
         if e is not None and e.job == job:
             name = c.name_of(aid)
-        else:                            # o AID agora é de outro monstro: o nome do que morreu
+        else:                            # o AID agora é de outra coisa: o nome do que morreu (o do jogo, teste72)
             from i18n import _
-            name = meter_name(job) or _("Monstro %d") % job
+            name = (c.job_name(job) if hasattr(c, "job_name") else meter_name(job)) or _("Monstro %d") % job
         data = MOB_EXP.get(job)
         if not data:                     # sem dado; XP 0 = o monstro não dá XP (instância, desafio...)
             unknown += 1
-            rows.append(dict(t=t, aid=aid, mob=job, name=name, lv=None, share=share, pen=None, xp=None))
+            rows.append(dict(t=t, aid=aid, mob=job, name=name, lv=None, share=share, pen=None, xp=None,
+                             attackers=attackers, even=even, part=own / float(everyone), members=n_map, killer=killer))
             continue
         pen = penalty(data[0] - level_at(c, t))
         rows.append(dict(t=t, aid=aid, mob=job, name=name, lv=data[0], share=share, pen=pen,
-                         xp=(data[1] * pen // 100) * share))
+                         xp=(data[1] * pen // 100) * share, attackers=attackers, even=even, part=own / float(everyone),
+                         members=n_map, killer=killer))
     return rows, unknown
+
+
+# O primeiro passo do fator (o Milagre e o alvo da Oposição) é de quem matou e vale para a XP inteira do monstro,
+# antes de ela ser dividida: no rAthena (mob_dead) é o bônus "comum à divisão normal e à do grupo", da Bênção Estelar
+# de quem deu o golpe final. O usuário (teste70): "o Mestre estelar procou milagre ... e a xp do grupo todo dobrou";
+# no replay 0205 o status 160 ligou no Mestre Celestial aos 16,95 min, e com ele os dois trechos medidos do Cardeal
+# fecham no mesmo fator (2,50 e 2,59; sem ele, 2,24 de diferença entre os dois). Só na divisão igual: na individual o
+# LATAM paga o abate dividido de um jeito que ainda não se sabe, e ali fica como era (o de quem grava).
+MIRACLE_EFST = 160
+
+
+def party_miracles(c):
+    """{aid: [(início, fim)]} do Milagre (status 160) nos outros jogadores: o jogo manda o status de quem está perto.
+    Lido aos poucos (os acabados uma vez só). A morte não tira o Milagre: o medidor fecha os status de quem morre, e aí
+    vale o "acabou" que veio depois ou a hora inteira."""
+    st = _CACHE.get("pmir")
+    log = c.status_log
+    if st is None or st["c"]() is not c or st["n"] > len(log):
+        st = _CACHE["pmir"] = dict(c=weakref.ref(c), n=0, done=[])
+    done = st["done"]
+    for i in range(st["n"], len(log)):
+        a, ef, s, e = log[i]
+        if ef == MIRACLE_EFST and a != c.me:
+            done.append((a, s, e))
+    st["n"] = len(log)
+    after = getattr(c, "status_after", None) or {}
+    died = getattr(c, "_died_with", None) or {}
+    lens = getattr(c, "status_len", None) or {}
+    out = {}
+    for a, s, e in done:
+        end = after.get((a, MIRACLE_EFST, s))
+        if end is None and died.get((a, MIRACLE_EFST)) == s:
+            ln = lens.get((a, MIRACLE_EFST, s))       # fechado pela morte, sem o "acabou" ainda: segue valendo
+            end = min(c.now, s + ln) if ln else c.now
+        out.setdefault(a, []).append((s, e if end is None else end))
+    for (a, ef), v in list(c.status_on.items()):
+        if ef == MIRACLE_EFST and a != c.me:
+            out.setdefault(a, []).append((v[0], c.active_end((a, ef), v[0])))
+    return out
+
+
+def kill_first(c, r, sets, pm=None, forced=None):
+    """O primeiro passo do fator (%) de um abate que outro jogador matou na divisão igual do grupo: o Milagre dele
+    (o % do Milagre da lista) ou 0; None = o de quem grava (o Milagre e o alvo da Oposição dele, como sempre). As
+    marcas da Oposição dos outros não aparecem na gravação. `forced`: o Milagre trocado no simulador (("on", %) ou
+    ("off",))."""
+    k = r.get("killer")
+    if not r.get("even") or k is None or k == c.me:
+        return None
+    if forced:
+        return float(forced[1]) if forced[0] == "on" else 0.0
+    st = sets.get("miracle") or {}
+    if not st.get("on", True):
+        return 0.0
+    for s, e in (party_miracles(c) if pm is None else pm).get(k, ()):
+        if s <= r["t"] <= e:
+            return float(st.get("pct", 100.0))
+    return 0.0
 
 
 def by_monster(rows):
@@ -303,6 +446,692 @@ def anchors(c):
     return [(0, ses.base_level, ses.base_exp)] + [(t, lv, 0) for t, lv in getattr(c, "level_ups", ())]
 
 
+# Leituras da XP digitadas por quem joga (o usuário, 2026-11-28): o % da barra de XP do jogo num instante. Cada uma é
+# um ponto de XP conhecida no meio da gravação, com o erro do arredondamento da barra (meia casa do que foi digitado:
+# "28,9" = 0,05% do nível). Entre o último ponto exato (começo da gravação ou subida de nível) e a última leitura, a XP
+# real do trecho é conhecida: as leituras do meio se cancelam e o erro é só o das pontas. No nível 248 (0,5% a 1% do
+# nível a cada 10 min) uma leitura aos 10 min mede com ±5% a ±10%, aos 30 min com ±1,7% a ±3,3%; nos níveis em que se
+# ganham vários % em 10 min, a primeira já fica abaixo de 1%
+READ_ASK_PCT = 2.5            # abates à vista: a leitura é pedida quando a barra andou isto (% do nível) desde o último
+                              # ponto exato; a meia casa da barra (0,05%) pesa aí ±2% (no replay do amigo, aos 43 min)
+READ_ASK_MAX_MS = 45 * 60000  # ...ou depois disto de farm, o que vier antes (no nível alto a barra anda devagar)
+READ_LONGE_FIRST_MS = 10 * 60000   # membros matando longe: a 1ª leitura quando o ritmo firmou (os grupos demoram a se
+                                   # formar: no replay do amigo os 10 primeiros min renderam 0,16%, depois ~0,75%)
+READ_LONGE_GAP_MS = 15 * 60000     # e a 2ª pelo menos isto depois da 1ª (ou o tempo de a barra andar READ_ASK_PCT)
+READ_GOOD_U = 0.02            # incerteza boa: não pede mais
+READ_MAX_U = 0.10             # acima disso a leitura não calibra (só acerta o nível mostrado)
+READ_FIRM_U = 0.03            # acima disso a medida guardada no mapa é frágil (só vale sem medida firme)
+READ_MAX = 2                  # leituras pedidas por mapa (o usuário, 2026-11-28: se o jogador precisa ficar informando
+                              # repetidas vezes, o programa não está prevendo nada; teste65: no máximo duas)
+READ_KEEP = 60                # gravações com leituras guardadas na configuração
+
+
+def reading_key(c):
+    """A gravação das leituras na configuração: o arquivo e a hora em que ela começou."""
+    s = c.session
+    return "%s|%04d-%02d-%02d %02d:%02d:%02d" % ((os.path.basename(getattr(c, "path", None) or "?"),)
+                                                + tuple(s.recorded_at[:6]))
+
+
+def readings(c, cfg):
+    """[(t, nível, % digitado, resolução em %)] das leituras desta gravação, em ordem (cfg["xp_readings"])."""
+    out = []
+    for r in ((cfg or {}).get("xp_readings") or {}).get(reading_key(c)) or []:
+        try:
+            t, lv, pct, res = int(r[0]), int(r[1]), float(r[2]), float(r[3])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if 0 <= pct < 100 and lv > 0 and res > 0:
+            out.append((t, lv, pct, res))
+    return sorted(out)
+
+
+def reading_res(text):
+    """A resolução (em %) do que foi digitado: "28,9" -> 0,1; "28,93" -> 0,01; "28" -> 1."""
+    text = (text or "").strip().replace("%", "").replace(",", ".")
+    dec = len(text.split(".", 1)[1]) if "." in text else 0
+    return 10.0 ** -min(dec, 4)
+
+
+def add_reading(c, cfg, t, level, pct, res):
+    """Guarda a leitura (troca a que estiver a menos de 1 s dela) e deixa só as gravações mais recentes."""
+    store = cfg.setdefault("xp_readings", {})
+    key = reading_key(c)
+    rows = [r for r in store.get(key, []) if abs(r[0] - t) > 1000]
+    rows.append([int(t), int(level), round(float(pct), 4), float(res)])
+    store[key] = sorted(rows)
+    if len(store) > READ_KEEP:
+        for k in sorted(store, key=lambda k: k.split("|", 1)[-1])[:-READ_KEEP]:
+            del store[k]
+    _CACHE.pop("sc", None)
+
+
+def drop_readings(c, cfg):
+    """Apaga as leituras desta gravação."""
+    if ((cfg or {}).get("xp_readings") or {}).pop(reading_key(c), None) is not None:
+        _CACHE.pop("sc", None)
+        return True
+    return False
+
+
+def drop_last_reading(c, cfg):
+    """Desfaz a última leitura desta gravação (a mais nova no tempo da gravação, que é a digitada por último).
+    Devolve ela (t, nível, %, resolução) ou None."""
+    store = (cfg or {}).get("xp_readings") or {}
+    key = reading_key(c)
+    rows = sorted(store.get(key) or [], key=lambda r: r[0])
+    if not rows:
+        return None
+    last = rows.pop()
+    if rows:
+        store[key] = rows
+    else:
+        store.pop(key, None)
+    _CACHE.pop("sc", None)
+    return tuple(last)
+
+
+def reading_digits(res):
+    """Casas decimais de uma leitura pela resolução dela: 1 -> 0, 0,1 -> 1, 0,01 -> 2."""
+    for d in range(5):
+        if res >= 10.0 ** -d - 1e-12:
+            return d
+    return 4
+
+
+def reading_clock(c, t):
+    """A hora do relógio (HH:MM) do instante t (ms) da gravação, ou None."""
+    rec = getattr(c.session, "recorded_at", None)
+    start = _seconds(tuple(rec[:6])) if rec else None
+    if start is None:
+        return None
+    return datetime.datetime.fromtimestamp(start + t / 1000.0).strftime("%H:%M")
+
+
+# A conferência da leitura digitada (o usuário, teste60: "E o que acontece se informar errado?"): a leitura vale como
+# verdade, e a última da gravação vira a medida do mapa (e pode tirar as antigas dele, como se o evento tivesse
+# mudado). A janelinha compara o digitado com o esperado e pede para confirmar quando ele cai fora da faixa: a XP real
+# desde o último ponto conhecido costuma ficar entre READ_DOUBT × a estimada (READ_DOUBT_OWN quando esta gravação já
+# mediu a dela, por uma subida de nível ou por uma leitura)
+READ_DOUBT = (0.4, 2.5)
+READ_DOUBT_OWN = (0.6, 1.7)
+READ_DOUBT_SLACK = 0.1        # % do nível a mais nas pontas: a barra arredonda (meia casa), a leitura anterior também
+
+
+def reading_expect(c, cfg):
+    """O que a barra de XP do jogo deve mostrar agora: dict(level, pct estimado, lo, hi em % do nível) ou None (sem
+    ponto conhecido ou sem a XP do nível). Parte do último ponto conhecido (começo da gravação, subida de nível ou a
+    leitura anterior, com o meio erro dela), soma a XP estimada desde ele vezes READ_DOUBT e tira o que as mortes sem
+    seguro levaram. No grupo com a divisão igual e ainda sem ritmo medido, os abates dos membros longe não aparecem:
+    só o mínimo vale."""
+    pr = progress(c, cfg)
+    if not pr or not pr.get("need") or pr.get("pct") is None:
+        return None
+    an = [p for p in points(c, cfg) if p[0] <= c.now]
+    kept = getattr(c, "reset_level", None)
+    if kept is not None and kept[0] <= c.now and (not an or an[-1][0] < kept[0]):
+        an.append((kept[0], kept[1], kept[2], 0.0))
+    if not an:
+        return None
+    x0, h = an[-1][2], an[-1][3]
+    nd = float(pr["need"])
+    lost = pr.get("lost") or 0.0
+    gain = max(0.0, pr["xp"] + lost - x0)
+    if unseen_now(c, cfg):
+        lo_f, hi_f = READ_DOUBT if party_rate(c, cfg) else (0.0, None)
+    else:
+        sc = session_correction(c, cfg)
+        lo_f, hi_f = READ_DOUBT_OWN if sc and sc[2] in ("nivel", "leitura") else READ_DOUBT
+    lo = (x0 - h + lo_f * gain - lost) * 100.0 / nd - READ_DOUBT_SLACK
+    hi = 99.99 if hi_f is None else (x0 + h + hi_f * gain) * 100.0 / nd + READ_DOUBT_SLACK
+    return dict(level=pr["level"], pct=pr["pct"], lo=max(0.0, lo), hi=min(99.99, hi))
+
+
+def reading_doubt(exp, level, pct):
+    """Por que a leitura digitada parece errada: "level" (não é o nível da gravação), "pct" (fora da faixa de
+    reading_expect) ou None. A janelinha só pede para conferir: "Usar mesmo assim" guarda."""
+    if not exp:
+        return None
+    if level != exp["level"]:
+        return "level"
+    if not exp["lo"] <= pct <= exp["hi"]:
+        return "pct"
+    return None
+
+
+def points(c, cfg):
+    """Os pontos de XP conhecida da gravação, em ordem: [(t, nível, XP no nível, meio erro em XP)] — os exatos
+    (anchors, erro 0) e as leituras digitadas (meia resolução da barra)."""
+    pts = [(t, lv, x, 0.0) for t, lv, x in anchors(c)]
+    for t, lv, pct, res in readings(c, cfg):
+        nd = need(c, cfg, lv)
+        if nd:
+            pts.append((t, lv, pct / 100.0 * nd, res / 200.0 * nd))
+    return sorted(pts, key=lambda p: (p[0], p[3]))
+
+
+def _farm_cuts(c):
+    """Os instantes em que quem grava passa a farmar em outro mapa: a chegada a um mapa com abates (pelo menos
+    CALIBRATE_MIN_KILLS com XP) diferente do anterior com abates. Ida à cidade e volta ao mesmo mapa não corta. Um
+    trecho medido pelas leituras não atravessa um corte: cada mapa de farm tem a sua medida, e no mapa novo o aviso
+    pede leituras de novo."""
+    rows = [r for r in kills(c)[0] if r["xp"]]
+    spans = sorted(c.map_spans())
+    key = (id(c), len(rows), len(spans))
+    hit = _CACHE.get("cuts")
+    if hit and hit[0] == key:
+        return hit[1]
+    starts = [s for s, _e, _m in spans]
+    count = [0] * len(spans)
+    for r in rows:
+        i = bisect.bisect_right(starts, r["t"]) - 1
+        if i >= 0:
+            count[i] += 1
+    cuts, prev = [], None
+    for (s, _e, m), n in zip(spans, count):
+        if n < CALIBRATE_MIN_KILLS:
+            continue
+        k = map_key(m)
+        if prev is not None and k != prev:
+            cuts.append(s)
+        prev = k
+    _CACHE["cuts"] = (key, cuts)
+    return cuts
+
+
+def reading_chains(c, cfg):
+    """Os trechos medidos pelas leituras: [(início, fim, XP real, incerteza relativa)]. Cada um vai de um ponto exato
+    (ou da primeira leitura, sem XP no começo da gravação ou no mapa de farm) até a última leitura do mesmo nível antes
+    do ponto exato seguinte, sem atravessar a troca de mapa de farm (_farm_cuts). Fica de fora o trecho já medido por
+    uma subida de nível (level_segments, que é exato), o que tem uma leitura de outro nível, o cortado pelo Zerar e o
+    que tem missão entregue."""
+    pts = points(c, cfg)
+    cut = getattr(c, "reset_t", None)
+    covered = [(t0, t1) for t0, t1, _g in level_segments(c, cfg)]
+    farm = _farm_cuts(c)
+    out = []
+    i = 0
+    while i < len(pts):
+        start = pts[i]
+        k = bisect.bisect_right(farm, start[0])
+        j = i + 1
+        last = None
+        # as leituras até o próximo ponto exato, no mesmo mapa de farm
+        while j < len(pts) and pts[j][3] > 0 and bisect.bisect_right(farm, pts[j][0]) == k:
+            if pts[j][1] == start[1]:
+                last = pts[j]
+            j += 1
+        i = j if j > i + 1 else i + 1
+        if last is None or (start[3] > 0 and last is start):
+            continue
+        t0, lv, x0, h0 = start
+        t1, _lv, x1, h1 = last
+        if any(a <= t0 and t1 <= b for a, b in covered) or (cut is not None and t0 < cut <= t1) or unsure(c, t0, t1):
+            continue
+        gain = x1 - x0 + death_loss(c, cfg, t0, x0, lv, t1)[0]
+        if gain > 0:
+            out.append((t0, t1, gain, (h0 + h1) / gain))
+    return out
+
+
+def reading_state(c, cfg):
+    """Para a tela, no mapa de farm de agora (desde o último _farm_cuts): dict(n leituras, u incerteza da medida pelas
+    leituras ou None, last instante da última, chain o trecho (início, fim) que ela mede)."""
+    farm = _farm_cuts(c)
+    since = farm[-1] if farm else 0
+    rs = [r for r in readings(c, cfg) if r[0] >= since]
+    ch = [x for x in reading_chains(c, cfg) if x[1] >= since]
+    last = ch[-1] if ch else None
+    return dict(n=len(rs), u=last[3] if last else None, last=rs[-1][0] if rs else None,
+                chain=(last[0], last[1]) if last else None)
+
+
+def reading_done(c, cfg):
+    """As leituras já mediram o mapa de farm de agora: incerteza até READ_GOOD_U, ou as READ_MAX leituras pedidas com
+    uma medida que calibra (até READ_MAX_U). Aí o aviso de gravar de novo não aparece: a correção desta gravação já
+    usa a medida, e no fim da gravação ela fica guardada no mapa."""
+    st = reading_state(c, cfg)
+    return st["u"] is not None and (st["u"] <= READ_GOOD_U or (st["n"] >= READ_MAX and st["u"] <= READ_MAX_U))
+
+
+def _even_in(c, t0, t1):
+    """O trecho tem abate pela divisão igual do grupo com outros membros no mapa? Os abates dos membros fora da tela
+    (a mais de 14 células de quem grava) não aparecem na gravação: a XP real do trecho pode ter mais do que os abates
+    vistos explicam (o cardeal que só buffa sobe de XP com os abates do grupo). Esse trecho não decide o evento do
+    servidor e a leitura nele vira medida frágil do mapa."""
+    return any(r.get("even") and r.get("members", 1) > 1 for r in kills(c, (t0, t1))[0])
+
+
+PARTY_SAMPLE_MS = 60000           # de quanto em quanto tempo _party_in olha se havia grupo no mapa
+PARTY_RATE_MIN_MS = 5 * 60000     # o ritmo pelas leituras no grupo precisa de pelo menos isto entre os dois pontos
+
+
+def party_now(c, t=None):
+    """Divisão igual ligada e outro membro do grupo no mapa de quem grava em t (agora)? A XP de quem grava vem também
+    dos abates dos membros longe dele, fora da tela, que a gravação não vê (o usuário, 2026-11-28: "Os membros do
+    grupo saem pra matar longe do Cardeal")."""
+    t = c.now if t is None else t
+    share_at = getattr(c, "share_at", None)
+    return share_at is not None and share_at(t) == 1 and party_on_map(c, t) > 1
+
+
+def _party_in(c, t0, t1):
+    """O trecho passou por um grupo com a divisão igual e outros membros no mapa (um abate dividido, ou party_now
+    nas pontas e a cada PARTY_SAMPLE_MS)? A XP real dele tem abates que a gravação não vê: não entra na correção da
+    gravação, não mede o mapa nem as missões e não decide o evento do servidor."""
+    key = ("party_in", id(c), t0, t1, len(getattr(c, "exp_share", ()) or ()),
+           sum(len(v) for v in (getattr(c, "party_maps", None) or {}).values()))
+    hit = _CACHE.get(key)
+    if hit is not None:
+        return hit
+    res = _even_in(c, t0, t1)
+    t = t0
+    while not res and t < t1:
+        res = party_now(c, t)
+        t += PARTY_SAMPLE_MS
+    res = res or party_now(c, t1)
+    if len(_CACHE) > 4000:
+        for k in [k for k in _CACHE if isinstance(k, tuple) and k and k[0] == "party_in"]:
+            del _CACHE[k]
+    _CACHE[key] = res
+    return res
+
+
+def _hunt_map(c):
+    """Quem grava está num mapa de caça (com monstros na tabela do /navi)? Na cidade o grupo não ganha XP."""
+    return bool(spawn_table().get(map_key(c.map or c.session.map)))
+
+
+# ------------------------------------------------------------------ o cenário do grupo (teste65)
+# O usuário (2026-11-28): "Penso que deveriamos estar cenários base para o programa detectar" (sozinho, com slaves,
+# dando leech, grupo normal, grupo bom, nível baixo...). Com a divisão igual e outros no mapa há dois jeitos de contar:
+# "vistos" (a XP vem dos abates à vista: quem grava mata e os outros ficam parados ou o acompanham, ou o grupo mata
+# junto e perto) e "longe" (membros saem matando fora da tela: a XP que não se vê só aparece pelas leituras). O replay
+# do amigo (gdbv n.rrf, 2,5 h dando leech para 3 parados) era "vistos" e o teste58 contou como "longe": no fim do farm
+# mostrava ~23% com a barra em 27,3%. Quem é o quê sai das posições no minimapa (o jogo manda as de cada membro no mapa
+# a cada ~20 s) e dos encontros: o membro na tela batendo em monstro ensina que ele mata (o usuário: "Ao se
+# encontrarem o programa aprende"). A pessoa pode trocar o cenário e quantos recebem a XP, nesta gravação e mapa (o
+# usuário: "O programa detecta 4, ele corrige pra 5. Não quero que o programa dependa disso, contudo").
+SCEN_WINDOW_MS = 15 * 60000   # o que cada membro fez nos últimos 15 min
+SCEN_MIN_MS = 3 * 60000       # nos primeiros 3 min no mapa ainda não se sabe: abates à vista
+SCEN_STEP_MS = 60000          # o cenário muda no máximo de minuto em minuto
+SCEN_SAMPLE_MS = 30000        # de quanto em quanto tempo olha a distância de cada membro
+FAR_CELLS = 20                # longe de quem grava: além da tela (14 a 15 células), com folga
+MOVE_KILLER = 60              # células andadas (ou teleportadas) em 15 min: quem sai para matar anda muito mais que
+                              # isso; os 3 do amigo andaram ~250 em 2,5 h, quase tudo na volta para a cidade
+FAR_SHARE = 0.5               # e passa pelo menos metade do tempo longe
+SEEN_HIT_MIN = 3              # golpes do membro em monstros vistos nos encontros: ele está matando
+SCEN_KINDS = ("vistos", "longe")
+SCEN_KEEP = 30                # escolhas da pessoa guardadas (gravação e mapa)
+
+
+def _member_hits(c):
+    """{aid: [instantes]} dos golpes em monstros que cada membro do grupo deu à vista, somados aos poucos."""
+    st = _CACHE.get("mh")
+    if st is None or st["c"]() is not c or st["n"] > len(c.hits):
+        st = _CACHE["mh"] = dict(c=weakref.ref(c), n=0, by={})
+    hits, by, party, ents = c.hits, st["by"], c.party, c.entities
+    for i in range(st["n"], len(hits)):
+        h = hits[i]
+        if h.dmg > 0 and h.src != c.me and h.src in party:
+            e = ents.get(h.dst)
+            if e is not None and e.kind == "mob":
+                by.setdefault(h.src, []).append(h.t)
+    st["n"] = len(hits)
+    return by
+
+
+def member_kind(c, aid, t):
+    """O que o membro `aid` fez nos SCEN_WINDOW_MS antes de t: dict(kind, moved (células), far (fração do tempo longe
+    de quem grava), hits (golpes vistos)). kind: "longe" (fica longe e anda muito, ou foi visto batendo: sai matando
+    fora da tela), "perto" (bate perto de quem grava: os abates dele estão à vista) ou "parado" (não bate, ou mal sai do
+    lugar: leech, slave, suporte)."""
+    t0 = max(0, t - SCEN_WINDOW_MS)
+    log = (getattr(c, "party_pos", None) or {}).get(aid) or ()
+    ts = [p[0] for p in log]
+    i0 = max(0, bisect.bisect_left(ts, t0) - 1)
+    pts = log[i0:bisect.bisect_right(ts, t)]
+    moved = sum(max(abs(b[1] - a[1]), abs(b[2] - a[2])) for a, b in zip(pts, pts[1:]))
+    far = n = 0
+    tt = t0
+    while tt <= t:
+        j = bisect.bisect_right(ts, tt) - 1
+        me = c.pos_at(c.me, tt) if j >= 0 else None
+        if me is not None:
+            n += 1
+            far += max(abs(log[j][1] - me[0]), abs(log[j][2] - me[1])) > FAR_CELLS
+        tt += SCEN_SAMPLE_MS
+    far_f = far / float(n) if n else 0.0
+    ht = _member_hits(c).get(aid) or ()
+    hits = bisect.bisect_right(ht, t) - bisect.bisect_left(ht, t0)
+    if far_f >= FAR_SHARE and (moved >= MOVE_KILLER or hits >= SEEN_HIT_MIN):
+        kind = "longe"
+    elif hits >= SEEN_HIT_MIN:
+        kind = "perto"
+    else:
+        kind = "parado"
+    return dict(kind=kind, moved=moved, far=far_f, hits=hits)
+
+
+def _map_at(c, t):
+    m = None
+    for s, _e, mp in c.map_spans():
+        if s <= t:
+            m = mp
+        else:
+            break
+    return map_key(m or c.map or c.session.map)
+
+
+def _scen_key(c, t):
+    return "%s|%s" % (reading_key(c), _map_at(c, t))
+
+
+def scen_override(c, cfg, t=None):
+    """A escolha da pessoa para o mapa de quem grava em t, nesta gravação: dict(kind, members) ou None."""
+    d = ((cfg or {}).get("xp_scen") or {}).get(_scen_key(c, c.now if t is None else t))
+    return d if isinstance(d, dict) and d else None
+
+
+def sync_members(c, cfg):
+    """Põe na gravação quantos recebem a XP que a pessoa escolheu em cada mapa (party_on_map usa; os abates são
+    refeitos quando muda)."""
+    pref = reading_key(c) + "|"
+    over = {k[len(pref):]: int(d["members"]) for k, d in ((cfg or {}).get("xp_scen") or {}).items()
+            if k.startswith(pref) and isinstance(d, dict) and d.get("members")}
+    c.members_over = over or None
+
+
+def set_scen_override(c, cfg, kind=False, members=False):
+    """Troca a escolha da pessoa no mapa de agora, nesta gravação: kind "vistos"/"longe" (None = automático);
+    members 1..12 (0/None = automático). Devolve a escolha (ou None, tudo automático)."""
+    store = cfg.setdefault("xp_scen", {})
+    key = _scen_key(c, c.now)
+    d = dict(store.get(key) or {})
+    if kind is not False:
+        if kind in SCEN_KINDS:
+            d["kind"] = kind
+        else:
+            d.pop("kind", None)
+    if members is not False:
+        if members:
+            d["members"] = max(1, min(EVEN_MAX, int(members)))
+        else:
+            d.pop("members", None)
+    store.pop(key, None)
+    if d:
+        store[key] = d                    # a mais nova no fim
+    for k in list(store)[:-SCEN_KEEP]:
+        del store[k]
+    sync_members(c, cfg)
+    for k in ("sc", "scen"):
+        _CACHE.pop(k, None)
+    return d or None
+
+
+def scen_label(kind, parts):
+    """O nome do cenário para a tela: "Dando leech para 3", "Com 2 acompanhando", "Grupo junto (abates à vista)" ou
+    "Grupo matando longe"."""
+    from i18n import _
+    if kind == "longe":
+        return _("Grupo matando longe")
+    kinds = [p["kind"] for p in parts.values()]
+    if kinds and all(k == "parado" for k in kinds):
+        if sum(p["far"] for p in parts.values()) / len(kinds) >= FAR_SHARE:
+            return _("Dando leech para %d") % len(kinds)
+        return _("Com %d acompanhando") % len(kinds)
+    return _("Grupo junto (abates à vista)")
+
+
+def scenario(c, cfg, t=None):
+    """O cenário da XP em t (agora): dict(kind ("solo", "vistos" ou "longe"), auto (o detectado), label (do que vale),
+    auto_label, members (quantos recebem a XP, com quem grava), auto_members (pela lista do grupo), over (a escolha da
+    pessoa ou None), parts ({aid: member_kind})). Sem a divisão igual ou sozinho no mapa: "solo"."""
+    sync_members(c, cfg)
+    t = c.now if t is None else t
+    over = scen_override(c, cfg, t)
+    key = (id(c), int(t // SCEN_STEP_MS), repr(over), len(c.hits) // 100,
+           sum(len(v) for v in (getattr(c, "party_pos", None) or {}).values()) // 20)
+    cache = _CACHE.setdefault("scen", {})
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
+    share_at = getattr(c, "share_at", None)
+    even = share_at is not None and share_at(t) == 1
+    auto_n = party_on_map(c, t, raw=True) if even else 1
+    n = party_on_map(c, t) if even else 1
+    if not even or n <= 1:
+        res = dict(kind="solo", auto="solo", label=None, auto_label=None, members=n, auto_members=auto_n, over=over,
+                   parts={})
+    else:
+        span = None
+        for sp in c.map_spans():
+            if sp[0] <= t:
+                span = sp
+            else:
+                break
+        since = span[0] if span else 0
+        others = [aid for aid in getattr(c, "party", ()) if aid != c.me and span is not None
+                  and member_on_map(c, aid, t, span)]
+        parts = {aid: member_kind(c, aid, t) for aid in others}
+        if t - since < SCEN_MIN_MS:
+            auto = "vistos"
+        else:
+            auto = "longe" if any(p["kind"] == "longe" for p in parts.values()) else "vistos"
+        kind = over["kind"] if over and over.get("kind") in SCEN_KINDS else auto
+        res = dict(kind=kind, auto=auto, label=scen_label(kind, parts), auto_label=scen_label(auto, parts),
+                   members=n, auto_members=auto_n, over=over, parts=parts)
+    if len(cache) > 3000:
+        cache.clear()
+    cache[key] = res
+    return res
+
+
+def unseen_now(c, cfg, t=None):
+    """O grupo tem XP que a gravação não vê (cenário "longe"): a XP, o ritmo e o nível vão pelas leituras."""
+    return scenario(c, cfg, t)["kind"] == "longe"
+
+
+def _unseen_in(c, cfg, t0, t1):
+    """O trecho passou pelo cenário "longe" (de minuto em minuto e nas pontas)?"""
+    if not _party_in(c, t0, t1):
+        return False
+    t = t0
+    while t < t1:
+        if unseen_now(c, cfg, t):
+            return True
+        t += SCEN_STEP_MS
+    return unseen_now(c, cfg, t1)
+
+
+def party_rate(c, cfg):
+    """O ritmo de XP medido pelas leituras para quem está num grupo com a divisão igual (party_now): do ponto
+    conhecido mais antigo da última hora até o último, no mesmo nível, com pelo menos PARTY_RATE_MIN_MS entre eles (o
+    nível novo ainda curto usa o anterior: a XP por abate não muda com o nível). dict(rate = XP por ms, t0, t1, u
+    incerteza relativa) ou None (fora do grupo, ou sem leitura que meça). Só no cenário "longe" (teste65): com os
+    abates à vista (leech, slaves, grupo junto) a XP vai pelos abates, e a leitura corrige o fator."""
+    if not unseen_now(c, cfg):
+        return None
+    by_level = {}
+    for p in points(c, cfg):
+        by_level.setdefault(p[1], []).append(p)
+    for lv in sorted(by_level, reverse=True):
+        ps = by_level[lv]
+        last = ps[-1]
+        # com duas leituras, o ritmo vai da 1ª à última: do começo da gravação (o grupo se formando, o primeiro abate
+        # minutos depois) ele saía baixo e era estendido por horas (o amigo: 0,43% a cada 10 min contra ~0,75% do
+        # farm; no fim mostrava ~23% com a barra em 27,3%). Com uma só, do último ponto exato até ela, por enquanto
+        rs = [p for p in ps if p[3] > 0]
+        start = rs[0] if len(rs) >= 2 else ps[0]
+        if last[0] - start[0] < PARTY_RATE_MIN_MS:
+            continue
+        gain = last[2] - start[2] + death_loss(c, cfg, start[0], start[2], lv, last[0])[0]
+        if gain <= 0:
+            continue
+        return dict(rate=gain / float(last[0] - start[0]), t0=start[0], t1=last[0], u=(start[3] + last[3]) / gain)
+    return None
+
+
+def party_view(c, cfg):
+    """Os números da tela da XP num grupo com a divisão igual, pelas leituras: dict(xp = ganha desde o começo da
+    gravação até agora, per_min, rate, u), ou None (fora do grupo ou sem ritmo medido). Até o último ponto conhecido a
+    XP é a que a barra mostrou; dali até agora, o ritmo medido."""
+    pr = party_rate(c, cfg)
+    if not pr:
+        return None
+    pts = points(c, cfg)
+    total = 0.0
+    for a, b in zip(pts, pts[1:]):
+        if b[1] == a[1]:
+            total += b[2] - a[2] + death_loss(c, cfg, a[0], a[2], a[1], b[0])[0]
+        elif b[1] == a[1] + 1 and not b[3]:             # a subida de nível: o resto do nível e o que já tem no novo
+            nd = need(c, cfg, a[1])
+            if not nd:
+                return None
+            total += nd - a[2] + b[2]
+        else:
+            return None
+    total += pr["rate"] * max(0, c.now - pts[-1][0])
+    return dict(xp=max(0.0, total), per_min=pr["rate"] * 60000.0, rate=pr["rate"], u=pr["u"])
+
+
+def party_est(c, cfg, est, rng=None):
+    """A estimativa da tela num grupo com a divisão igual (party_now): o total e o ritmo pelas leituras (party_view),
+    com est["party"] = "leituras"; sem ritmo medido ainda, est["party"] = "vistos" (só os abates que a gravação viu,
+    abaixo do real). Fora do grupo, ou num recorte (uma luta), a estimativa como veio."""
+    if rng is not None or not unseen_now(c, cfg):
+        return est
+    out = dict(est)
+    pv = party_view(c, cfg)
+    if pv is None:
+        out["party"] = "vistos"
+        return out
+    nxt = c.session.next_exp
+    per_min = pv["per_min"]
+    out.update(xp=pv["xp"], per_min=per_min, per_hour=per_min * 60, party="leituras", party_u=pv["u"],
+               per_min_pct=(100.0 * per_min / nxt) if nxt else None,
+               per_hour_pct=(6000.0 * per_min / nxt) if nxt else None,
+               pct=(100.0 * pv["xp"] / nxt) if nxt else None)
+    return out
+
+
+def _party_wanted(c, cfg):
+    """A faixa com membros matando longe (cenário "longe"): lá a leitura é o único jeito de saber a XP que não se vê
+    (o cardeal pode não ver abate nenhum). Num mapa de caça, no máximo READ_MAX leituras (teste65): a 1ª quando o
+    ritmo firmou (READ_LONGE_FIRST_MS no mapa: os grupos demoram a se formar), a 2ª pelo menos READ_LONGE_GAP_MS depois
+    (ou o tempo de a barra andar READ_ASK_PCT no ritmo provisório), até READ_ASK_MAX_MS. Quem demora para informar não
+    perde a conta: o ritmo vai da 1ª à 2ª leitura, quando ela vier."""
+    if not _hunt_map(c):
+        return False
+    spans = c.map_spans()
+    since = spans[-1][0] if spans else 0
+    rs = [r for r in readings(c, cfg) if r[0] >= since]
+    pr = party_rate(c, cfg)
+    u = pr["u"] if pr and pr["t1"] >= since else None
+    if len(rs) >= READ_MAX or (u is not None and u <= READ_GOOD_U):
+        return False
+    if not rs:
+        return c.now - since >= READ_LONGE_FIRST_MS
+    gap = READ_LONGE_GAP_MS
+    nd = need(c, cfg, rs[-1][1])
+    if pr and pr["rate"] > 0 and nd:
+        gap = max(gap, READ_ASK_PCT / 100.0 * nd / pr["rate"])
+    return c.now - rs[-1][0] >= min(gap, READ_ASK_MAX_MS)
+
+
+def reading_busy(c, cfg):
+    """O mapa de farm de agora já tem leituras e elas mediram ou ainda vão medir (o aviso amarelo pede a próxima): o
+    aviso de gravar de novo fica quieto. Volta só se as READ_MAX leituras não deram medida que calibre."""
+    st = reading_state(c, cfg)
+    if not st["n"]:
+        return False
+    return (st["u"] is not None and st["u"] <= READ_MAX_U) or st["n"] < READ_MAX
+
+
+def _ask_due(c, cfg, st, rows):
+    """Com os abates à vista, a leitura é pedida quando vale mais (teste65, proposta 4): a 1ª quando a barra andou
+    READ_ASK_PCT desde o último ponto exato (pela estimativa) ou depois de READ_ASK_MAX_MS de farm; a 2ª, só se a 1ª
+    ficou larga, quando a barra andou o dobro do que tinha andado na 1ª (a meia casa pesa a metade) ou
+    READ_ASK_MAX_MS depois dela. O fator é XP por abate: o começo lento não atrapalha, e uma leitura tardia mede mais
+    (o usuário: "temos que pensar em um cenário no qual o usuário demora muito para informar a xp")."""
+    cuts = _farm_cuts(c)
+    cut = cuts[-1] if cuts else 0
+    an = [p for p in anchors(c) if cut <= p[0] <= c.now]
+    rs = [r for r in readings(c, cfg) if cut <= r[0] <= c.now]
+    if an:                                # ponto exato neste mapa de farm: uma leitura mede sozinha
+        t0, lv = an[-1][0], an[-1][1]
+    elif rs:                              # o mapa de farm novo: a 1ª leitura dele é o ponto de partida
+        t0, lv = rs[0][0], rs[0][1]
+    else:
+        return True                       # a leitura de partida no mapa novo, com o farm já começado
+    nd = need(c, cfg, lv)
+    farm0 = max(t0, rows[0]["t"])
+    if not nd:
+        return c.now - farm0 >= READ_ASK_MAX_MS
+    gain = 100.0 * estimate(c, cfg, (t0, c.now))["xp"] / nd
+    after = [r for r in rs if r[0] > t0]
+    if not after:
+        return gain >= READ_ASK_PCT or c.now - farm0 >= READ_ASK_MAX_MS
+    last = after[-1][0]
+    first = 100.0 * estimate(c, cfg, (t0, last))["xp"] / nd
+    return gain >= max(2.0 * first, READ_ASK_PCT) or c.now - last >= READ_ASK_MAX_MS
+
+
+def reading_wanted(c, cfg):
+    """A tela da XP pede uma leitura da barra? Gravando (não num replay que já acabou), num mapa ainda sem medida (ou com
+    a medida velha: stale_hint), menos de READ_MAX leituras e a medida pelas leituras ainda larga (acima de
+    READ_GOOD_U), quando _ask_due diz que é a hora. Com membros matando longe (cenário "longe"), _party_wanted."""
+    if (c.session.base_exp is not None and not getattr(c, "by_hand", False) and not getattr(c, "finished", False)
+            and unseen_now(c, cfg)):
+        return _party_wanted(c, cfg)
+    here = _hint_map(c, cfg) if c.session.base_exp is not None else None
+    if not here or getattr(c, "by_hand", False):
+        return False
+    p = predict(cfg, c.session.gid, here, band_of(c.session.base_level))
+    st = reading_state(c, cfg)
+    if p and p[1] in MEASURED and not stale_hint(c, cfg) and not st["n"]:
+        return False
+    if st["n"] >= READ_MAX or (st["u"] is not None and st["u"] <= READ_GOOD_U):
+        return False
+    spans = [s for s, _e, m in c.map_spans() if map_key(m) == here]
+    rows = [r for r in kills(c, (spans[-1] if spans else 0, c.now))[0] if r["xp"]]
+    return len(rows) >= CALIBRATE_MIN_KILLS and _ask_due(c, cfg, st, rows)
+
+
+def calibrating(c, cfg, wanted=None):
+    """A estimativa do mapa de farm de agora ainda calibra pelas leituras e nada falta de quem joga agora (o usuário,
+    teste60: "durante os 10 minutos de calibração pode aparecer um letreiro 'Estimativa de XP calibrando' na cor verde
+    pro usuário ficar tranquilo de que está tudo certo"): as condições da faixa amarela (reading_wanted), com algum
+    abate com XP no mapa (com membros matando longe, um mapa de caça), mas antes da hora de pedir (_ask_due,
+    _party_wanted). Some quando a medida fica boa (READ_GOOD_U), com as READ_MAX
+    leituras ou num mapa já medido. `wanted`: o reading_wanted já calculado."""
+    if wanted is None:
+        wanted = reading_wanted(c, cfg)
+    if wanted or c.session.base_exp is None or getattr(c, "by_hand", False) or getattr(c, "finished", False):
+        return False
+    if unseen_now(c, cfg):
+        if not _hunt_map(c):
+            return False
+        spans = c.map_spans()
+        since = spans[-1][0] if spans else 0
+        rs = [r for r in readings(c, cfg) if r[0] >= since]
+        pr = party_rate(c, cfg)
+        u = pr["u"] if pr and pr["t1"] >= since else None
+        return len(rs) < READ_MAX and (u is None or u > READ_GOOD_U)
+    here = _hint_map(c, cfg)
+    if not here:
+        return False
+    p = predict(cfg, c.session.gid, here, band_of(c.session.base_level))
+    st = reading_state(c, cfg)
+    if p and p[1] in MEASURED and not stale_hint(c, cfg) and not st["n"]:
+        return False
+    if st["n"] >= READ_MAX or (st["u"] is not None and st["u"] <= READ_GOOD_U):
+        return False
+    spans = [s for s, _e, m in c.map_spans() if map_key(m) == here]
+    # antes do primeiro abate com XP no mapa (a cidade, a chegada), nada a calibrar ainda
+    return any(r["xp"] for r in kills(c, (spans[-1] if spans else 0, c.now))[0])
+
+
 def level_segments(c, cfg):
     """Trechos da gravação com a XP real exata: de um ponto exato até a subida de nível seguinte.
     [(início, fim, XP real)]. Fica de fora o nível em que um abate sozinho vale 10% ou mais do nível, e o seguinte:
@@ -336,6 +1165,15 @@ DEATH_LOSS = 0.05
 INSURANCE_ITEMS = {6413}                         # Seguro Estendido
 INSURANCE_EFST = {251, 941}                      # CASH_DEATHPENALTY (Seguro de Vida), AID_PERIOD_DEADPENALTY
 INSURANCE_MS = 2000
+# Bônus por atacante (rAthena exp_bonus_attacker 25, exp_bonus_max_attacker 12): cada atacante a mais no monstro
+# dá +25% sobre a parte de cada um, até 12. Explica o "×1,3 da parte do dano" medido nos abates divididos.
+ATTACKER_BONUS = 0.25
+ATTACKER_MAX = 12
+# a divisão igual do grupo (browiki, Grupo: "Ao dividir a experiência, haverá um bônus de EXP por membro do grupo": 2
+# membros 120% no total, 3 140%, 4 160%... até 12 com 320%): a XP do abate vezes (1 + 20% por membro além do
+# primeiro), dividida entre todos os membros que estão no mesmo mapa (member_on_map: a lista do grupo e os sinais)
+EVEN_BONUS = 0.20
+EVEN_MAX = 12
 
 
 def insured(c, t):
@@ -344,6 +1182,8 @@ def insured(c, t):
     if any(who == me and item in INSURANCE_ITEMS and t - 200 <= u <= t + INSURANCE_MS
            for u, who, item in getattr(c, "item_uses", ())):
         return True
+    if hasattr(c, "insured_msg") and c.insured_msg(t, INSURANCE_MS + 1000):
+        return True                      # "O 'Seguro Estendido' foi consumido automaticamente, pois você morreu."
     return any(ef in INSURANCE_EFST and st <= t <= e + 50 for _a, ef, st, e in c.statuses(me))
 
 
@@ -428,7 +1268,7 @@ def _kill_band(c, cfg, rng):
     """(XP dos abates do trecho pela lista, meia largura da faixa dos abates sem XP conhecida), ou None quando eles
     podem pesar mais que UNKNOWN_SHARE (ou um deles é chefe). Sem abate desconhecido: (XP da lista, 0)."""
     est = estimate(c, calib_list(cfg), rng)
-    kill = est["kill_xp"]
+    kill = est["kill_xp"] + est.get("mvp_xp", 0.0)
     if not est["unknown"]:
         return kill, 0.0
     unk = [r for r in est["rows"] if r["xp"] is None]
@@ -449,38 +1289,70 @@ def _unknown_boss(c, mob):
 
 
 def session_correction(c, cfg):
-    """(real ÷ lista, XP real coberta) das subidas de nível desta gravação, ou None."""
-    # os trechos já fecharam (terminam numa subida de nível): não mudam com o que chega depois
+    """(real ÷ lista, XP real coberta, origem) desta gravação, ou None: as subidas de nível ("nivel") e os trechos
+    medidos pelas leituras da XP que quem joga digitou ("leitura", com incerteza até READ_MAX_U)."""
+    # os trechos já fecharam (terminam numa subida de nível ou numa leitura): não mudam com o que chega depois
     sig = (id(c), len(getattr(c, "level_ups", ())), len(getattr(c, "quests_done", ())),
            len(getattr(c, "quests_added", ())), repr(sorted((cfg or {}).get("xp_bonuses", {}).items())),
-           repr(sorted(((cfg or {}).get("xp_server_band") or {}).items())))
+           repr(sorted(((cfg or {}).get("xp_server_band") or {}).items())), repr(readings(c, cfg)))
     hit = _CACHE.get("sc")
     if hit and hit[0] == sig:
         return hit[1]
     real = est = 0.0
-    for t0, t1, gain in level_segments(c, cfg):
-        if unsure(c, t0, t1):
+    kind = "nivel"
+    segs = [(t0, t1, gain, None) for t0, t1, gain in level_segments(c, cfg)] + reading_chains(c, cfg)
+    for t0, t1, gain, u in segs:
+        if unsure(c, t0, t1) or (u is not None and u > READ_MAX_U) or _unseen_in(c, cfg, t0, t1):
             continue
         e = _list_xp(c, cfg, (t0, t1))
         if e:
             real += gain
             est += e
-    res = (real / est, real) if est else None
+            if u is not None:
+                kind = "leitura"
+    res = (real / est, real, kind) if est else None
     _CACHE["sc"] = (sig, res)
     return res
 
 
 def _all_samples(cfg):
     """{personagem: [medidas que ainda valem]} de todos os personagens. Medida: [razão, XP coberta, quando, origem,
-    mapa, abates, frágil (1/0)]. Valem as de até 30 dias antes da mais nova de qualquer personagem."""
+    mapa, abates, frágil (1/0)]. Valem as de até 30 dias antes da mais nova de qualquer personagem e, na faixa de
+    nível em que o automático trocou o evento do servidor, só as de depois da troca (server_since)."""
     raw = {g: list((e or {}).get("samples") or []) for g, e in ((cfg or {}).get("xp_corr") or {}).items()}
     newest = max((_when(x[2]) for xs in raw.values() for x in xs if _when(x[2]) is not None), default=None)
+    since = {}
     out = {}
     for g, xs in raw.items():
-        keep = [x for x in xs if newest is None or _when(x[2]) is None or newest - _when(x[2]) <= CALIBRATE_FRESH_S]
+        band = _char_band(cfg, g)
+        if band not in since:
+            since[band] = _when(server_since(cfg, band)) if band else None
+        cut = since[band]
+        keep = [x for x in xs if _when(x[2]) is None
+                or ((newest is None or newest - _when(x[2]) <= CALIBRATE_FRESH_S) and (cut is None or _when(x[2]) >= cut))]
         if keep:
             out[g] = keep
     return out
+
+
+def server_since(cfg, band):
+    """Desde quando vale o evento do servidor que o automático deduziu para a faixa: "AAAA-MM-DD HH:MM" da gravação
+    que o deduziu, ou None. As configurações de antes desta anotação valem desde o dia da última troca da faixa no
+    registro de aprendizado que levou ao evento marcado agora."""
+    e = ((cfg or {}).get("xp_server_band") or {}).get(band) if band else None
+    if not isinstance(e, dict):
+        return None
+    since = e.get("since")
+    if isinstance(since, str) and _when(since) is not None:
+        return since
+    if not e.get("auto") or not isinstance(e.get("pct"), (int, float)):
+        return None
+    cur = e["pct"] if e.get("on") else 0
+    lrn = (cfg or {}).get("xp_learn")
+    days = [x["date"] for x in ((lrn.get("server") if isinstance(lrn, dict) else None) or [])
+            if isinstance(x, dict) and isinstance(x.get("date"), str) and x.get("band") in (band, None)
+            and isinstance(x.get("new"), (int, float)) and x["new"] == cur and _when(x["date"][:10] + " 00:00")]
+    return max(days)[:10] + " 00:00" if days else None
 
 
 def _fresh_samples(c, cfg):
@@ -594,7 +1466,7 @@ def _log_samples(cfg):
     if hit and hit[0] == key:
         return hit[1]
     raw = [x for x in lrn["measures"] if isinstance(x, dict) and x.get("ratio") and x.get("map") and x.get("char")
-           and not x.get("quests") and (x.get("gain") or 0) > 0]
+           and not x.get("quests") and not x.get("party") and (x.get("gain") or 0) > 0]
     newest = max((_when(x.get("date")) for x in raw if _when(x.get("date")) is not None), default=None)
     out = {}
     for x in raw:
@@ -662,7 +1534,7 @@ def own_samples(c, cfg, mapname=None):
 def _kill_corrections(c, cfg, source, corr):
     """Função t -> correção do abate em t: com as medidas guardadas, a do mapa em que ele aconteceu (predict); a
     da subida de nível desta gravação vale para a gravação inteira."""
-    if not source or source[0] != "medido" or source[1] == "nivel":
+    if not source or source[0] != "medido" or source[1] in ("nivel", "leitura"):
         return lambda t: corr
     spans = sorted(c.map_spans())
     names = [map_key(m) for _s, _e, m in spans]
@@ -694,7 +1566,7 @@ def correction(c, cfg):
     (correção, origem) ou (None, None)."""
     sc = session_correction(c, cfg)
     if sc:
-        return sc[0], "nivel"
+        return sc[0], sc[2]
     # a do mapa em que quem grava está
     p = predict(cfg, c.session.gid, c.map or c.session.map, band_of(c.session.base_level))
     if p:
@@ -704,8 +1576,9 @@ def correction(c, cfg):
 
 def correction_kind(c, cfg):
     """De onde vem a correção agora: "nivel", "mapa", "personagens", "registro", "personagem" ou None."""
-    if session_correction(c, cfg):
-        return "nivel"
+    sc = session_correction(c, cfg)
+    if sc:
+        return sc[2]
     p = predict(cfg, c.session.gid, c.map or c.session.map, band_of(c.session.base_level))
     return p[1] if p else None
 
@@ -716,7 +1589,7 @@ def calibration_hint(c, cfg):
     seguidas dão a XP exata, e a previsão passa a valer para o mapa). Só quando gravar de novo mede mesmo este mapa
     (_remeasure_ok). Devolve o mapa ou None. Não aparece em replay que já acabou de gravar."""
     here = _hint_map(c, cfg)
-    if not here:
+    if not here or reading_busy(c, cfg) or party_now(c):
         return None
     p = predict(cfg, c.session.gid, here, band_of(c.session.base_level))
     if p and p[1] in MEASURED:
@@ -731,7 +1604,7 @@ def stale_hint(c, cfg):
     real com VIP, Cetro e evento de +100%). Mesmas condições do calibration_hint (gravando, 10 min de farm, gravar de
     novo mede mesmo). Devolve há quantos dias foi a última medida, ou None."""
     here = _hint_map(c, cfg)
-    if not here or not c.session.recorded_at:
+    if not here or not c.session.recorded_at or reading_busy(c, cfg) or party_now(c):
         return None
     last = last_measure(cfg, band_of(c.session.base_level))
     rec = _when("%04d-%02d-%02d %02d:%02d" % tuple(c.session.recorded_at[:5]))
@@ -853,16 +1726,20 @@ def _measure_log(c, cfg, t0, t1, gain, ratio, mapname, src, when):
     return dict(src=src, date=when, map=mapname, mins=round((t1 - t0) / 60000.0, 1), kills=len(rows), ratio=ratio,
                 gain=int(gain), char=str(c.session.gid), job=c.session.job, level=level_at(c, t0), deaths=lost,
                 insured=len(mine) - lost, quests=[x[0] for x in quest_at],
-                quest_at=quest_at, edge=edge, bonus=bon, mobs=mobs, shared=sum(1 for r in rows if r["share"] < 0.999),
+                quest_at=quest_at, edge=edge, bonus=bon, mobs=mobs,
+                shared=sum(1 for r in rows if r.get("attackers", 1) > 1),
+                even=sum(1 for r in rows if r.get("even")),
+                mvp=int(sum(v for t, v in getattr(c, "mvp_exp", ()) if t0 <= t <= t1)),
                 party=len(c.party), spot_list=bool(event_spots(c)), unknown=sum(1 for r in rows if r["xp"] is None))
 
 
 def _learn_recording(c, cfg, name, when, logs):
-    """Guarda no registro as medidas desta gravação (refeitas se ela for lida de novo) e os monstros que não têm
-    XP na base, com o mapa de cada abate."""
+    """Guarda no registro as medidas desta gravação (refeitas se ela for lida de novo; `logs` None: as que ele já
+    tem ficam) e os monstros que não têm XP na base, com o mapa de cada abate."""
     lrn = _learn(cfg)
-    lrn["measures"] = ([x for x in lrn["measures"] if not str(x.get("src", "")).startswith(name + "#")]
-                       + logs)[-LEARN_KEEP:]
+    if logs is not None:
+        lrn["measures"] = ([x for x in lrn["measures"] if not str(x.get("src", "")).startswith(name + "#")]
+                           + logs)[-LEARN_KEEP:]
     from i18n import _
     for r in kills(c)[0]:                    # o nome que o jogo mostrou (monstros novos não estão na base)
         nm = r["name"]
@@ -934,7 +1811,7 @@ def drop_log(c):
             by_death.setdefault((deaths[j][1], times[j]), []).append(d)
     out = {}
     for r in kills(c)[0]:
-        if r["share"] < 0.5 or (r["aid"], r["t"]) not in alone:
+        if r.get("part", r["share"]) < 0.5 or (r["aid"], r["t"]) not in alone:      # a parte do dano, sem o bônus
             continue
         row = out.setdefault(str(r["mob"]), {}).setdefault(ctx(r["t"]), [0, {}])
         row[0] += 1
@@ -958,15 +1835,17 @@ def timing_sensitivity(c, cfg, rng):
     rows = [r for r in kills(c, rng)[0] if r["xp"]]
     if not rows:
         return 0.0
-    wins, sets, marks, spots = windows(c, cfg), settings(cfg, c), marks_of(c), event_spots(c)
+    wins, sets, marks, spots = windows(c, cfg), settings(cfg, c), marks_of(c, cfg), event_spots(c)
     d, end = TIMING_SHIFT_MS, c.now - 1000
     late = {k: (ws if k == "spot" else [(s + d if s > 5000 else s, e + d if e < end else e, v) for s, e, v in ws])
             for k, ws in wins.items()}
     now_parts, late_parts = _Parts(wins, sets), _Parts(late, sets)
+    pm = party_miracles(c)
     a = b = 0.0
     for r in rows:
-        a += r["xp"] * factor_at(r["t"], wins, sets, r["mob"], marks, now_parts.at(r["t"]), spots)
-        b += r["xp"] * factor_at(r["t"], late, sets, r["mob"], marks, late_parts.at(r["t"]), spots)
+        kf = kill_first(c, r, sets, pm)
+        a += r["xp"] * factor_at(r["t"], wins, sets, r["mob"], marks, now_parts.at(r["t"]), spots, kf)
+        b += r["xp"] * factor_at(r["t"], late, sets, r["mob"], marks, late_parts.at(r["t"]), spots, kf)
     return b / a - 1.0 if a else 0.0
 
 
@@ -1020,13 +1899,21 @@ def calibrate(c, cfg, xp_after, live=True):
     if s.base_level and s.next_exp and s.next_exp != 999999999:
         cfg.setdefault("xp_levels", {}).setdefault(str(s.job), {})[str(s.base_level)] = s.next_exp
     remember_manual(c, cfg)
+    remember_marks(c, cfg)
     segs = exact_segments(c, cfg, xp_after)
     detect_spot(c, cfg, segs)                    # marcas automáticas de versões anteriores saem
     if live:
         detect_server(c, cfg, segs)              # antes de medir: a correção é sobre a lista já acertada
     when = "%04d-%02d-%02d %02d:%02d" % tuple(s.recorded_at[:5])
     name = os.path.basename(c.path)
+    since = _when(server_since(cfg, band_of(s.base_level)))
+    if since is not None and _when(when) is not None and _when(when) < since:
+        # gravação de antes da troca do evento da faixa (um replay antigo aberto à mão): a lista com o evento de hoje
+        # não a mede, e a medida dela no registro, feita com o evento da época, fica como estava
+        _learn_recording(c, cfg, name, when, None)
+        return None
     new, logs = [], []
+    reading_u = {(t0, t1): u for t0, t1, _g, u in reading_chains(c, cfg)}
     for t0, t1, gain, tag in segs:
         if not _big(c, cfg, t0, t1, gain):
             continue
@@ -1037,9 +1924,17 @@ def calibrate(c, cfg, xp_after, live=True):
         src = "%s#%s" % (name, tag)
         ratio = round(gain / est, 4)
         fragile = 1 if abs(timing_sensitivity(c, cfg, (t0, t1))) > TIMING_FRAGILE else 0
-        logs.append(dict(_measure_log(c, cfg, t0, t1, gain, ratio, m, src, when), fragile=fragile))
-        if not unsure(c, t0, t1):                     # trecho com missão entregue vai só para o registro
-            new.append([ratio, gain, when, src, m, len(kills(c, (t0, t1))[0]), fragile])
+        if tag.startswith("leitura") and reading_u.get((t0, t1), 0) > READ_FIRM_U:
+            fragile = 1                                # a leitura digitada ainda larga: só vale sem medida firme
+        party = _party_in(c, t0, t1)
+        unseen = party and _unseen_in(c, cfg, t0, t1)
+        logs.append(dict(_measure_log(c, cfg, t0, t1, gain, ratio, m, src, when), fragile=fragile,
+                         party=1 if party else 0))
+        # trecho com missão entregue, ou com XP que não se vê (membros matando longe), vai só para o registro; no
+        # grupo com os abates à vista (leech, slaves, grupo junto) a medida vale para o mapa, mas frágil: a divisão do
+        # grupo ainda não foi conferida com XP exata, e ela só vale enquanto o mapa não tiver uma firme (teste65)
+        if not unsure(c, t0, t1) and not unseen:
+            new.append([ratio, gain, when, src, m, len(kills(c, (t0, t1))[0]), 1 if party else fragile])
     learn_quests(c, cfg, segs)
     _learn_recording(c, cfg, name, when, logs)
     if not new:
@@ -1073,6 +1968,13 @@ def exact_segments(c, cfg, xp_after=None):
                 gain = need(c, cfg, lv) - x0 + nxt["exp"]
             if gain and gain > 0:
                 segs.append((t0, c.now, gain + death_loss(c, cfg, t0, x0, lv, c.now)[0], "fim"))
+    # os trechos medidos pelas leituras digitadas: só os que a XP exata não cobre (com a gravação seguinte logo depois,
+    # o trecho do último ponto exato até ela é exato e vale mais que a leitura)
+    last_exact = an[-1][0] if an else None
+    fim = any(tag == "fim" for _a, _b, _g, tag in segs)
+    for k, (t0, t1, gain, u) in enumerate(reading_chains(c, cfg)):
+        if u <= READ_MAX_U and not (fim and last_exact is not None and t0 >= last_exact):
+            segs.append((t0, t1, gain, "leitura%d" % k))
     return segs
 
 
@@ -1134,10 +2036,10 @@ def detect_spot(c, cfg, segs=None, xp_after=None):
 def detect_server(c, cfg, segs=None, xp_after=None):
     """Deduz o evento do servidor da XP exata (só no modo automático). Em cada trecho exato que serve (sem entrega
     de missão, sem manual de valor desconhecido), a lista é refeita com o evento em 0, 50, 100 e 200%; se um deles
-    fecha a 6% do real e o que está marcado erra mais de 12%, o programa marca esse (e esquece as medidas antigas,
-    que eram sobre a lista errada). Vale só para a faixa de nível do personagem (BAND_LEVEL): o evento deduzido fica
-    em cfg["xp_server_band"] e as medidas esquecidas são as dessa faixa. Devolve o % novo (0 = sem evento) ou None
-    se nada mudou."""
+    fecha a 6% do real e o que está marcado erra mais de 12%, o programa marca esse (e esquece as medidas de antes
+    desta gravação, que eram de outro evento). Vale só para a faixa de nível do personagem (BAND_LEVEL): o evento
+    deduzido fica em cfg["xp_server_band"] (com "since", a gravação que o deduziu) e as medidas esquecidas são as dessa
+    faixa. Devolve o % novo (0 = sem evento) ou None se nada mudou."""
     if (cfg.get("xp_mode") if cfg.get("xp_mode") in MODES else "auto") != "auto" or not _fresh(c) or not gear_ready():
         return None
     band = band_of(c.session.base_level)
@@ -1145,7 +2047,8 @@ def detect_server(c, cfg, segs=None, xp_after=None):
     known = (cfg.get("xp_manual_last") or {}).get(str(c.session.gid))
     use = [(t0, t1, gain) for t0, t1, gain, _tag in segs
            if not unsure(c, t0, t1) and _big(c, cfg, t0, t1, gain) and (known or not _manual_blind(c, t0, t1))
-           and not _foreign_in(c, t0, t1)]          # a lista de outra versão diz nada do evento
+           and not _foreign_in(c, t0, t1)           # a lista de outra versão diz nada do evento
+           and not _party_in(c, t0, t1)]            # no grupo, abates fora da tela: a XP a mais não é do evento
     cur = settings(cfg, c)["server"]                # o da faixa do personagem
     now = cur["pct"] if cur["on"] else 0
     pcts = set(SERVER_CHOICES) | {now}
@@ -1176,11 +2079,18 @@ def detect_server(c, cfg, segs=None, xp_after=None):
         w = _weighted([[x[0], _sample_kills(x)] for x in other])
         if w and abs(w[0] - 1.0) <= SERVER_FIT:
             return None
-    cfg.setdefault("xp_server_band", {})[band] = dict(on=best > 0, pct=best or 100, auto=True)
-    # as medidas do último dia (da faixa) foram feitas com o % errado; as mais velhas eram certas para a época delas
+    when = "%04d-%02d-%02d %02d:%02d" % tuple(c.session.recorded_at[:5])
+    cfg.setdefault("xp_server_band", {})[band] = dict(on=best > 0, pct=best or 100, auto=True, since=when)
+    # as medidas de antes desta gravação (da faixa) saem todas, como quando a pessoa troca o evento à mão: as do último
+    # dia foram feitas com o % errado, e as mais velhas, certas para a época delas, carregam o que a época tinha e a
+    # lista não via. No teste do usuário (jor_ab02, 2026-11-25, o evento caiu de +100% para +50%) a primeira medida
+    # depois da troca fechou exata (100,3%), mas três medidas da época do +100% (uma com uma marca da Oposição de fora da
+    # gravação) deixavam a previsão do mapa 7% acima do real. O mapa sem medida nova usa o registro de aprendizado
+    # (predict), que guarda o quanto cada mapa rende a mais sobre o normal.
     for g, e in (cfg.get("xp_corr") or {}).items():
         if isinstance(e, dict) and _same_band(cfg, g, band):
-            e["samples"] = [x for x in e.get("samples", []) if x not in recent]
+            e["samples"] = [x for x in e.get("samples", []) if t_rec is None or _when(x[2]) is None
+                            or _when(x[2]) >= t_rec]
     lrn = _learn(cfg)
     lrn["server"] = (lrn["server"] + [dict(date="%04d-%02d-%02d" % tuple(c.session.recorded_at[:3]), old=now,
                                            new=best, band=band)])[-50:]
@@ -1227,7 +2137,7 @@ def learn_quests(c, cfg, segs):
     when = "%04d-%02d-%02d" % tuple(c.session.recorded_at[:3]) if c.session.recorded_at else ""
     for t0, t1, gain, tag in segs:
         qs = quest_rows(c, cfg, (t0, t1 + LEVELUP_TICK_MS))
-        if not qs or any(_at_levelup(t0, q["t"], t0 > 0) for q in qs):
+        if not qs or any(_at_levelup(t0, q["t"], t0 > 0) for q in qs) or _party_in(c, t0, t1):
             continue
         if tag != "fim" and any(abs(q["t"] - t1) <= LEVELUP_TICK_MS for q in qs):
             continue                                  # a entrega subiu o nível: a sobra dela não aparece
@@ -1630,13 +2540,45 @@ def bonus_at(t, wins, sets):
 # Alvos da Oposição (Bênção Solar, Lunar e Estelar no nível 5): o Solar rende +50% nos dias pares do mês, o Lunar
 # +50% nos ímpares e o Estelar +100% nos dias múltiplos de 5 (regra do rAthena; medido: Jeniffer marcada como Lunar
 # rendeu ×1,5 no dia 11, e os alvos Solar e Estelar não renderam nada a mais). Com Milagre todo monstro dobra e a
-# marca não soma. O replay só mostra a marca quando a pessoa usa a Oposição durante a gravação.
+# marca não soma. O replay só mostra a marca quando a pessoa usa a Oposição durante a gravação, mas no jogo ela fica
+# no personagem até outra entrar na mesma casa (nas gravações da pasta a mesma casa troca de monstro, até duas vezes
+# na mesma gravação; marcar de novo o mesmo monstro vem como "já marcado"). Então o programa guarda a última marca
+# vista de cada casa do personagem (cfg["xp_marks"], remember_marks) e a conta nas gravações seguintes até a
+# gravação mostrar outra (o usuário, 2026-11-25: marcou o monstro no 0162 e ele seguiu marcado no 0163, que contou
+# 15% a menos sem isso). A troca feita fora da gravação o programa não vê.
 MARK_PCT = (50.0, 50.0, 100.0)
 
 
-def marks_of(c):
-    """(data e hora do começo da gravação, [(t, casa, id do monstro)]) dos alvos da Oposição vistos, ou None."""
-    rows = sorted((0 if already else t, slot, mob) for t, slot, mob, already in getattr(c, "hate_marks", ()))
+def _own_marks(c):
+    """[(t, casa, monstro, marcou agora?)] das marcas que a gravação mostra, em ordem. O "já marcado" sem nada antes
+    na mesma casa vale desde o começo da gravação (t = 0); depois de uma marca na mesma casa ele só confirma (fica no
+    t dele)."""
+    out, seen = [], set()
+    for t, slot, mob, already in sorted(getattr(c, "hate_marks", ())):
+        out.append((0 if already and slot not in seen else t, slot, mob, not already))
+        seen.add(slot)
+    return sorted(out)
+
+
+def marks_of(c, cfg=None):
+    """(data e hora do começo da gravação, [(t, casa, id do monstro)]) dos alvos da Oposição, ou None. Com `cfg`,
+    entram também as marcas guardadas do personagem (remember_marks) feitas antes de a gravação começar: valem desde
+    o começo, até a gravação mostrar outra marca na casa (o "já marcado" no começo da gravação vale no lugar)."""
+    own = _own_marks(c)
+    rows = []
+    start_s = _seconds(c.session.recorded_at)
+    known = ((cfg or {}).get("xp_marks") or {}).get(str(c.session.gid)) if cfg and c.session.gid else None
+    if isinstance(known, dict) and start_s is not None:
+        at_start = {slot for t, slot, _m, _new in own if t == 0}
+        for slot, val in sorted(known.items()):
+            try:
+                slot, mob, since = int(slot), int(val[0]), float(val[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if slot not in at_start and mob and since <= start_s:
+                rows.append((0, slot, mob))
+    # as guardadas primeiro e a ordem só pelo tempo (estável): no mesmo instante vale a que a gravação mostra
+    rows = sorted(rows + [(t, slot, mob) for t, slot, mob, _new in own], key=lambda r: r[0])
     if not rows:
         return None
     try:
@@ -1644,6 +2586,33 @@ def marks_of(c):
     except (TypeError, ValueError):
         return None
     return start, rows
+
+
+def remember_marks(c, cfg):
+    """Guarda a última marca da Oposição vista em cada casa de quem grava: cfg["xp_marks"][personagem][casa] =
+    [monstro, desde quando (segundos)]. "Desde" é o momento em que ela foi feita, ou o começo da gravação quando o
+    jogo disse que ela já estava lá (o mesmo monstro visto de novo assim guarda o momento mais antigo). Informação
+    mais velha que a guardada não troca nada. Só gravação de agora (como o manual). True se mudou."""
+    own = _own_marks(c)
+    start_s = _seconds(c.session.recorded_at)
+    if not own or not c.session.gid or start_s is None or not _fresh(c):
+        return False
+    store = cfg.setdefault("xp_marks", {}).setdefault(str(c.session.gid), {})
+    changed = False
+    for t, slot, mob, new in own:
+        since = int(start_s + t / 1000.0)
+        old = store.get(str(slot))
+        valid = isinstance(old, list) and len(old) == 2 and all(isinstance(v, (int, float)) for v in old)
+        if valid and old[0] == mob and not new:
+            want = [mob, min(old[1], since)]
+        elif valid and since < old[1]:
+            continue                            # de uma gravação de antes da guardada
+        else:
+            want = [mob, since]
+        if want != old:
+            store[str(slot)] = want
+            changed = True
+    return changed
 
 
 def mark_pct(marks, t, mob):
@@ -1660,12 +2629,14 @@ def mark_pct(marks, t, mob):
     return max([MARK_PCT[s] for s in range(3) if cur.get(s) == mob and ok[s]] or [0.0])
 
 
-def factor_at(t, wins, sets, mob=None, marks=None, parts=None, spots=None):
+def factor_at(t, wins, sets, mob=None, marks=None, parts=None, spots=None, first=None):
     """Fator de XP de um abate: [(1 + g) × (1 + k) + p] × (1 + primeiro passo) × (1 + spotlight). `mob` e `marks`
     (marks_of) entram para o alvo da Oposição, quando não há Milagre. `parts`: os bônus do instante, se já
-    calculados. `spots` (event_spots): o monstro da lista do spotlight vale o % dele, no lugar do mapa marcado."""
+    calculados. `spots` (event_spots): o monstro da lista do spotlight vale o % dele, no lugar do mapa marcado.
+    `first`: o primeiro passo de quem matou (kill_first), no lugar do de quem grava."""
     a = parts_at(t, wins, sets) if parts is None else parts
-    first = a["first"] or mark_pct(marks, t, mob)
+    if first is None:
+        first = a["first"] or mark_pct(marks, t, mob)
     spot = a.get("spot", 0.0)
     if spots and mob in spots and (sets.get("spot") or {}).get("on", True):
         spot = spots[mob]
@@ -1906,14 +2877,16 @@ def quests_uncounted(c, cfg=None):
     XP entrar na conta. Enquanto houver alguma, o nível mostrado está abaixo do real e o tempo até o próximo nível,
     acima: a tela avisa."""
     an = anchors(c)
-    since = an[-1][0] if an else 0
+    pts = points(c, cfg or {})
+    since = pts[-1][0] if pts else 0                 # a leitura digitada já traz a XP das missões de antes dela
     return sum(1 for q in quest_rows(c, cfg or {}, (since, c.now))
-               if q["xp"] is None and not _at_levelup(since, q["t"], len(an) > 1))
+               if q["xp"] is None and not _at_levelup(since, q["t"], len(an) > 1 and since == an[-1][0]))
 
 
 # o que da configuração entra na conta da estimativa (a guardada vale enquanto isto e a gravação não mudarem)
-EST_KEYS = ("xp_mode", "xp_fixed", "xp_bonuses", "xp_corr", "xp_manual_last", "xp_spot", "xp_event_off", "xp_quests",
-            "xp_levels", "xp_locked", "xp_server_band")
+EST_KEYS = ("xp_mode", "xp_fixed", "xp_bonuses", "xp_corr", "xp_manual_last", "xp_spot", "xp_event_off", "xp_event_on",
+            "xp_quests",
+            "xp_levels", "xp_locked", "xp_server_band", "xp_marks", "xp_readings", "xp_scen")
 
 
 def estimate(c, cfg, rng=None):
@@ -1922,6 +2895,7 @@ def estimate(c, cfg, rng=None):
     nível por minuto; ritmo só dos abates), rows (com "total" de cada abate)).
     Guardada enquanto a gravação e a configuração não mudam: a aba XP pedia a mesma conta ~10 vezes por desenho.
     As linhas dos abates são as mesmas em toda conta, então a guardada regrava nelas os totais dela."""
+    sync_members(c, cfg)                  # quantos recebem, se a pessoa corrigiu (os abates são refeitos)
     store = _moment(c)["est"]
     # o registro de aprendizado entra pela versão dele (predict usa as medidas de lá: "registro")
     key = (tuple(rng) if rng is not None else None, repr([(cfg or {}).get(k) for k in EST_KEYS]), QUEST_XP_ON,
@@ -1944,20 +2918,27 @@ def _estimate(c, cfg, rng=None):
     f, source, corr = factor(c, cfg)
     wins = sets = None
     if f is None:
-        wins, sets, marks = windows(c, cfg), settings(cfg, c), marks_of(c)
+        wins, sets, marks = windows(c, cfg), settings(cfg, c), marks_of(c, cfg)
         parts = _parts(c, cfg, wins, sets)
         spots = event_spots(c)
         kcorr = _kill_corrections(c, cfg, source, corr)    # cada abate com a correção do mapa em que aconteceu
+        pm = party_miracles(c)
     total = base = 0.0
     for r in rows:
         if r["xp"] is None:
             r["total"] = None
             continue
-        k = f if f is not None else (factor_at(r["t"], wins, sets, r["mob"], marks, parts.at(r["t"]), spots)
-                                     * kcorr(r["t"]))
+        k = f if f is not None else (factor_at(r["t"], wins, sets, r["mob"], marks, parts.at(r["t"]), spots,
+                                               kill_first(c, r, sets, pm)) * kcorr(r["t"]))
         r["total"] = r["xp"] * k
         base += r["xp"]
         total += r["total"]
+    mvp_xp, mvps = 0.0, 0
+    for t, v in getattr(c, "mvp_exp", ()):
+        if v > 0 and (rng is None or rng[0] <= t <= rng[1]):
+            k = f if f is not None else (factor_at(t, wins, sets, None, marks, parts.at(t), spots) * kcorr(t))
+            mvp_xp += v * k
+            mvps += 1
     quests = quest_rows(c, cfg, rng, wins, sets)
     quest_xp = sum(q["xp"] for q in quests if q["xp"])
     span = (rng[1] - rng[0]) if rng else c.now
@@ -1965,12 +2946,12 @@ def _estimate(c, cfg, rng=None):
     per_min = total * 60000.0 / span if long_enough else None
     nxt = c.session.next_exp
     pct_min = (100.0 * per_min / nxt) if per_min is not None and nxt else None
-    return dict(xp=total + quest_xp, kill_xp=total, quest_xp=quest_xp, quests=quests,
+    return dict(xp=total + quest_xp + mvp_xp, kill_xp=total, quest_xp=quest_xp, quests=quests, mvp_xp=mvp_xp, mvps=mvps,
                 quests_unknown=sum(1 for q in quests if q["xp"] is None), base=base, kills=len(rows), unknown=unknown,
                 factor=(total / base) if base else (f or 1.0),
                 source=source, correction=corr, per_hour=per_min * 60 if per_min is not None else None, per_min=per_min,
                 per_min_pct=pct_min, per_hour_pct=pct_min * 60 if pct_min is not None else None,
-                pct=(100.0 * (total + quest_xp) / nxt) if nxt else None,
+                pct=(100.0 * (total + quest_xp + mvp_xp) / nxt) if nxt else None,
                 kills_per_min=len(rows) * 60000.0 / span if long_enough else None, span=span, rows=rows)
 
 
@@ -1994,7 +2975,12 @@ def sim_real(c, cfg, rng=None):
             out[key] = dict(counted=bool(st["on"]), cover=None, ms=None, pct=float(st["pct"]))
             continue
         merged, val = [], 0.0
-        for s, e, v in sorted(wins.get(key, ())):
+        ws = list(wins.get(key, ()))
+        if key == "miracle":              # o Milagre de quem matou, na divisão igual do grupo, também valeu
+            killers = {r.get("killer") for r in kills(c, rng)[0] if r.get("even")} - {None, c.me}
+            pm = party_miracles(c) if killers else {}
+            ws += [(s, e, 0) for k in killers for s, e in pm.get(k, ())]
+        for s, e, v in sorted(ws):
             s, e = max(s, t0), min(e, t1)
             if e <= s:
                 continue
@@ -2037,14 +3023,16 @@ def simulate(c, cfg, rng, over):
     _f, source, corr = factor(c, cfg)
     kcorr = _kill_corrections(c, cfg, source, corr)
     wins, sets = _overridden(c, cfg, over)
-    marks = marks_of(c)
+    marks = marks_of(c, cfg)
     parts = _Parts(wins, sets)
     spots = event_spots(c)
+    pm, forced = party_miracles(c), (over or {}).get("miracle")
     total = base = 0.0
     for r in rows:
         if r["xp"] is None:
             continue
-        total += r["xp"] * factor_at(r["t"], wins, sets, r["mob"], marks, parts.at(r["t"]), spots) * kcorr(r["t"])
+        total += r["xp"] * factor_at(r["t"], wins, sets, r["mob"], marks, parts.at(r["t"]), spots,
+                                     kill_first(c, r, sets, pm, forced)) * kcorr(r["t"])
         base += r["xp"]
     span = (rng[1] - rng[0]) if rng else c.now
     per_min = total * 60000.0 / span if span and span > 60000 else None
@@ -2075,7 +3063,26 @@ def timeline(c, cfg, rng=None, bucket_ms=60000):
 
 # --- bônus de XP dos equipamentos, visuais e cartas (texto do item no jogo instalado) ---------------------
 
-EXP_LINE = re.compile(r"(?i)^EXP (?:obtida|adquirida|recebida) (?:por|ao derrotar) monstros \+(\d+)%( adicional)?\.?$")
+# todas as formas do iteminfo em português (2026-11-29): "EXP adquirida por/ao derrotar/de monstros", "EXP recebida de
+# monstros", "EXP ao derrotar monstros", o "adqurida" escrito errado e os bônus negativos. Os "da raça X" ficam de fora
+EXP_LINE = re.compile(r"(?i)^EXP (?:(?:obtida|adquirida|adqurida|recebida) )?(?:por|ao derrotar|de) monstros "
+                      r"([+-]\d+)%( adicional)?\.?$")
+# cabeçalhos de condição antes das linhas de XP (todos os do iteminfo em português de 2026-11-29)
+COND_HEADS = (
+    ("each", re.compile(r"(?i)^a cada (\d+ )?refinos?:$")),                 # "A cada 3 refinos:", "A cada refino:"
+    ("refine", re.compile(r"(?i)^refino \+(\d+) ou mais:$")),               # "Refino +9 ou mais:"
+    ("lvmin", re.compile(r"(?i)^nv\. (?:de )?base (\d+) ou mais:$")),        # "Nv. base 175 ou mais:"
+    ("lvmax", re.compile(r"(?i)^nv\. (?:de )?base (?:(\d+) ou menos|até (\d+)):$")),   # "Nv. base até 99:"
+    ("setsum", re.compile(r"(?i)^soma dos refinos do conjunto (\d+) ou mais:$")),
+    ("grade", re.compile(r"(?i)^grau ([a-d]) ou mais:$")),                    # "Grau C ou mais:"
+)
+GRADES = {"d": 1, "c": 2, "b": 3, "a": 4}     # o grau do item no pacote: 0 nenhum, 1 D, 2 C, 3 B, 4 A
+NULLIFY = re.compile(r"(?i)anula os b[ôo]nus")                               # "Anula os bônus deste anel."
+_WORD = re.compile(r"\w+")
+# itens cujo evento já acabou: não contam nem com os bônus de evento ligados, a não ser que a pessoa marque de novo
+# (xp_event_on). O usuário (2026-11-29): "Tire as cartas do evento ... também. Evento já acabou há muitos meses" —
+# as cartas Baby Shark e Família Tubarão, as únicas cartas do jogo com bônus de XP de evento
+EVENT_ENDED = frozenset({300834, 300835})
 _SLOTS = re.compile(r"\s*\[\d\]$")
 
 
@@ -2083,9 +3090,37 @@ def _norm(name):
     return " ".join(_SLOTS.sub("", name or "").lower().split())
 
 
+def _event_sig(lines):
+    """Assinatura do bloco "[Durante o Evento]" de um item: as palavras em minúsculas, sem o s do plural. Os itens de
+    um mesmo evento trazem o mesmo bloco (a Carta Baby Shark e a Carta Família Tubarão só diferem em
+    "monstro"/"monstros"), então desligar um desliga os outros (event_off)."""
+    words = []
+    for line in lines:
+        for w in _WORD.findall(line.lower()):
+            words.append(w[:-1] if len(w) > 3 and w.endswith("s") else w)
+    return " ".join(words) or "evento"
+
+
+def _cond_of(line):
+    """A condição de um cabeçalho ("A cada 3 refinos:" -> ("each", 3)), ("?", 0) se for outro cabeçalho (termina
+    em ":"), ou None se a linha não é cabeçalho."""
+    for kind, pat in COND_HEADS:
+        m = pat.match(line)
+        if m:
+            if kind == "grade":
+                return kind, GRADES[m.group(1).lower()]
+            num = next((g for g in m.groups() if g), None)
+            return kind, int(num) if num else 1
+    return ("?", 0) if line.endswith(":") else None
+
+
 def parse_gear(items):
-    """{item: [(%, nomes do conjunto ou None, só durante o evento?)]} das descrições (iteminfo em português).
-    Fica de fora o que depende de algo que o replay não mostra (raça do monstro, refino, chance...)."""
+    """{item: [(%, nomes do conjunto ou None, evento, condições)]} das descrições (iteminfo em português).
+    evento: False, ou a assinatura do bloco "[Durante o Evento]" (_event_sig). condições: ((tipo, valor), ...) do
+    cabeçalho acima da linha: "each" a % vale por N refinos do item; "refine" refino mínimo; "lvmin"/"lvmax" nível de
+    base de quem veste; "setsum" soma dos refinos do conjunto; "grade" grau mínimo do item; "?" cabeçalho que o
+    programa não entende (não conta). Um item que "anula os bônus" a partir de um nível ganha o "lvmax" em tudo.
+    Fica de fora o que depende de algo que o replay não mostra (raça do monstro, chance...)."""
     out = {}
     for item, info in items.items():
         if not isinstance(item, int) or not isinstance(info, dict):
@@ -2096,22 +3131,37 @@ def parse_gear(items):
         if not any("EXP" in line for line in lines):
             continue
         event, group, collecting, entries = False, None, False, []
-        for line in lines:
+        cond = ()
+        nullify = None
+        for n, line in enumerate(lines):
+            head = _cond_of(line) if line.endswith(":") else None
             if line.startswith("---"):
-                event, group, collecting = False, None, False
+                event, group, collecting, cond = False, None, False, ()
             elif line == "-":
-                group, collecting = None, False
+                group, collecting, cond = None, False, ()
             elif line.lower().startswith("[durante o evento]"):
-                event = True
+                block = []
+                for nxt in lines[n + 1:]:
+                    if nxt.startswith("---"):
+                        break
+                    block.append(nxt)
+                event, cond = _event_sig(block), ()
             elif line.lower() == "conjunto":
-                group, collecting = [], True
+                group, collecting, cond = [], True, ()
+            elif head is not None:
+                collecting = False
+                cond = (head,)
             elif collecting and "%" not in line and "+" not in line and not line.endswith("."):
                 group.append(line)
             else:
                 collecting = False
+                if NULLIFY.search(line) and cond and cond[0][0] == "lvmin":
+                    nullify = cond[0][1]
                 m = EXP_LINE.match(line)
                 if m:
-                    entries.append((int(m.group(1)), tuple(group) if group else None, event))
+                    entries.append((int(m.group(1)), tuple(group) if group else None, event, cond))
+        if nullify:
+            entries = [(p, g, e, c + (("lvmax", nullify - 1),)) for p, g, e, c in entries]
         if entries:
             out[item] = entries
     return out
@@ -2122,6 +3172,7 @@ class _Gear:
 
     def __init__(self):
         self.table, self.names, self.kinds, self._thread = None, {}, {}, None
+        self.fam = {}                 # item -> itens com o mesmo bloco "[Durante o Evento]" (o mesmo evento)
         self.display = {}             # item -> nome que o jogo mostra (a lista para a busca do aviso de item)
         self.art = {}                 # item -> nome do arquivo da ilustração dele no data.grf
         self.heals = set()            # itens que recuperam HP ou SP (poções, elixires)
@@ -2138,6 +3189,7 @@ class _Gear:
                 d = gamecache.items(path)
                 self.names, self.display, self.art, self.kinds = d["names"], d["display"], d["art"], d["kinds"]
                 self.heals = d["heals"]
+                self.fam = families(d["table"])
                 self.table = d["table"]
             except (OSError, ValueError, IndexError, KeyError):
                 self.table = {}
@@ -2171,15 +3223,51 @@ def gear_ready():
     return not path or GEAR.table is not None
 
 
-def event_off(cfg):
-    """Itens cujo bônus "[Durante o Evento]" a pessoa desmarcou (o evento daquele item já acabou)."""
+def families(table):
+    """{item: frozenset dos itens com o mesmo bloco "[Durante o Evento]"} (os de um evento só)."""
+    by = {}
+    for i, entries in table.items():
+        for e in entries:
+            if e[2]:
+                by.setdefault(e[2], set()).add(i)
+    return {i: frozenset(ids) for ids in by.values() for i in ids}
+
+
+def _ids(values):
     out = set()
-    for i in cfg.get("xp_event_off") or []:
+    for i in values or []:
         try:
             out.add(int(i))
         except (TypeError, ValueError):
             pass
-    return frozenset(out)
+    return out
+
+
+def event_off(cfg, fam=None):
+    """Itens cujo bônus "[Durante o Evento]" não conta: os que a pessoa desmarcou, os de evento acabado (EVENT_ENDED,
+    se a pessoa não marcou de novo: xp_event_on) e os do mesmo evento que eles (o mesmo bloco no texto do item). No
+    teste triplo de 2026-11-29 a Carta Família Tubarão da Diva contava +15% com a Carta Baby Shark, do mesmo evento,
+    já desmarcada: a XP exata da Diva só fechou sem ela."""
+    fam = GEAR.fam if fam is None else fam
+    on = _ids(cfg.get("xp_event_on"))
+    out = _ids(cfg.get("xp_event_off")) | (EVENT_ENDED - on)
+    for i in list(out):
+        out |= fam.get(i, frozenset())
+    return frozenset(out - on)
+
+
+def event_toggle(cfg, item, fam=None):
+    """Liga ou desliga o bônus de evento do item e dos do mesmo evento; devolve True se ligou."""
+    fam = GEAR.fam if fam is None else fam
+    group = set(fam.get(item, ())) | {item}
+    turn_on = item in event_off(cfg, fam)
+    off, on = _ids(cfg.get("xp_event_off")), _ids(cfg.get("xp_event_on"))
+    if turn_on:
+        off, on = off - group, on | group
+    else:
+        off, on = off | group, on - group
+    cfg["xp_event_off"], cfg["xp_event_on"] = sorted(off), sorted(on)
+    return turn_on
 
 
 def event_items(c):
@@ -2198,33 +3286,68 @@ def _event_items(c):
     for _t, state in getattr(c, "equip_log", None) or []:
         for it in state.values():
             for i in [it.item_id] + [x for x in it.cards if x]:
-                pct = sum(p for p, _g, ev in table.get(i, ()) if ev)
+                pct = sum(e[0] for e in table.get(i, ()) if e[2])
                 if pct:
                     out[i] = pct
     return out
 
 
-def gear_bonus(worn, event_on, table=None, names=None, event_off=frozenset()):
+def _set_name(n):
+    """O nome de uma peça citada num conjunto, como o do item vestido. O texto às vezes cita entre colchetes
+    ("[Greva Sombria do Perito]"): 61 conjuntos com XP só batem sem eles. "[Visual] X" fica como está."""
+    nn = _norm(n)
+    return nn[1:-1].strip() if nn.startswith("[") and nn.endswith("]") else nn
+
+
+def gear_bonus(worn, event_on, table=None, names=None, event_off=frozenset(), level=None):
     """(% de XP dos itens vestidos, [itens que deram bônus]) para {bit do slot: Item}.
-    event_off: itens cujo bônus de evento não conta mesmo com event_on."""
+    event_off: itens cujo bônus de evento não conta mesmo com event_on. As condições do texto (parse_gear) usam o refino
+    e o grau do item vestido (os de uma carta, os do item onde ela está) e o nível `level` de quem veste (sem ele, as
+    de nível contam): o Gorro Felino Mágico +14 do Cardeal do teste triplo = 4 × 3% = +12%."""
     table = GEAR.table if table is None else table
     names = GEAR.names if names is None else names
     if not table or not worn:
         return 0, []
     ids = set()
+    refine, grade, by_name = {}, {}, {}
     for it in worn.values():
-        ids.add(it.item_id)
-        ids.update(c for c in it.cards if c)
+        r = getattr(it, "refine", 0) or 0
+        gr = getattr(it, "grade", 0) or 0
+        by_name[names.get(it.item_id)] = by_name.get(names.get(it.item_id), 0) + r
+        for i in [it.item_id] + [c for c in it.cards if c]:
+            ids.add(i)
+            refine[i] = max(refine.get(i, 0), r)
+            grade[i] = max(grade.get(i, 0), gr)
     worn_names = {names.get(i) for i in ids}
     total, who = 0, []
     for i in sorted(ids):
         got = 0
-        for pct, group, event in table.get(i, ()):
+        for entry in table.get(i, ()):
+            pct, group, event = entry[:3]
+            cond = entry[3] if len(entry) > 3 else ()
             if event and (not event_on or i in event_off):
                 continue
-            if group and not all(_norm(n) in worn_names for n in group):
+            if group and not all(_norm(n) in worn_names or _set_name(n) in worn_names for n in group):
                 continue
-            got += pct
+            ok = True
+            for kind, val in cond or ():
+                if kind == "each":
+                    pct = pct * (refine.get(i, 0) // max(1, val))
+                elif kind == "refine":
+                    ok = ok and refine.get(i, 0) >= val
+                elif kind == "lvmin":
+                    ok = ok and (level is None or level >= val)
+                elif kind == "lvmax":
+                    ok = ok and (level is None or level <= val)
+                elif kind == "grade":
+                    ok = ok and grade.get(i, 0) >= val
+                elif kind == "setsum":
+                    parts = {_set_name(n) for n in group or ()} | {names.get(i)}
+                    ok = ok and sum(by_name.get(n, 0) for n in parts) >= val
+                else:                                  # cabeçalho que o programa não entende: não conta
+                    ok = False
+            if ok:
+                got += pct
         if got:
             total += got
             who.append(i)
@@ -2246,7 +3369,7 @@ def gear_windows(c, event_on, event_off=frozenset()):
         g = _CACHE["g"] = dict(c=weakref.ref(c), first=log[0], key=key, pct=[])
     pcts = g["pct"]
     for i in range(len(pcts), len(log)):
-        pcts.append(gear_bonus(log[i][1], event_on, event_off=event_off)[0])
+        pcts.append(gear_bonus(log[i][1], event_on, event_off=event_off, level=level_at(c, log[i][0]))[0])
     out = []
     for i, (t, _state) in enumerate(log):
         pct = pcts[i]
@@ -2298,8 +3421,10 @@ def progress(c, cfg, t=None):
     """Onde quem grava está no nível no instante t (agora): dict(level, xp, need, pct, since) ou None. Parte do
     último ponto exato (começo da gravação ou a última subida de nível) mais a XP estimada desde então."""
     t = c.now if t is None else t
-    an = [a for a in anchors(c) if a[0] <= t]
-    up = len(an) > 1                    # o último ponto exato é uma subida de nível
+    exact = [a for a in anchors(c) if a[0] <= t]
+    # o último ponto conhecido: exato (começo da gravação ou subida de nível) ou a leitura que quem joga digitou
+    an = [p[:3] for p in points(c, cfg) if p[0] <= t]
+    up = bool(an) and len(exact) > 1 and an[-1] == exact[-1]     # o último ponto é uma subida de nível
     kept = getattr(c, "reset_level", None)
     if kept is not None and kept[0] <= t and (not an or an[-1][0] < kept[0]):
         an.append(kept)                 # o Zerar apagou os abates de antes: parte de onde estava no nível (keep_level)
@@ -2309,7 +3434,10 @@ def progress(c, cfg, t=None):
     ta, lv, x0 = an[-1]
     nd = need(c, cfg, lv)
     xpv = x0
-    if t > ta:
+    pr = party_rate(c, cfg) if t >= c.now else None
+    if t > ta and pr:
+        xpv += pr["rate"] * (t - ta)      # no grupo: o ritmo medido pelas leituras (os abates longe não aparecem)
+    elif t > ta:
         est = estimate(c, cfg, (ta, t))
         # a entrega no instante da subida foi o que subiu: a XP dela é do nível que fechou, não deste
         xpv += est["xp"] - sum(q["xp"] for q in est["quests"] if q["xp"] and _at_levelup(ta, q["t"], up))
@@ -2422,6 +3550,9 @@ def recent_range(c, cfg):
 def recent_pace(c, cfg):
     """XP por minuto de caça no trecho recente (recent_parts), ou None enquanto aquece. Cada abate conta com o
     Milagre de agora (now_rows), não com o que valeu nele."""
+    pr = party_rate(c, cfg)
+    if pr:                                # no grupo: o ritmo medido pelas leituras
+        return pr["rate"] * 60000.0
     parts = recent_parts(c, cfg)
     if parts is None:
         return None
@@ -2438,9 +3569,10 @@ def recent_pace(c, cfg):
 # primeiro passo do fator de agora (o Milagre; sem ele, o alvo da Oposição). Os outros bônus ficam como valeram:
 # repesar todos pelo fator de agora piorou a previsão (o Njord e os manuais vão e voltam). Prever que o Milagre acaba
 # na hora marcada também piorou: ele renova a cada 25 a 45 min de farm em quem tem.
-def _first_step(a, t, mob, marks):
-    """O primeiro passo do fator de um abate (factor_at): 1 + o Milagre ou, sem ele, o alvo da Oposição."""
-    return 1.0 + (a["first"] or mark_pct(marks, t, mob)) / 100.0
+def _first_step(a, t, mob, marks, first=None):
+    """O primeiro passo do fator de um abate (factor_at): 1 + o Milagre ou, sem ele, o alvo da Oposição; `first`: o de
+    quem matou (kill_first)."""
+    return 1.0 + ((a["first"] or mark_pct(marks, t, mob)) if first is None else first) / 100.0
 
 
 def now_rows(c, cfg, rng):
@@ -2449,11 +3581,12 @@ def now_rows(c, cfg, rng):
     rows = [r for r in estimate(c, cfg, rng)["rows"] if r.get("total")]
     if not rows or factor(c, cfg)[0] is not None:
         return [(r["t"], r["total"]) for r in rows]
-    wins, sets, marks = windows(c, cfg), settings(cfg, c), marks_of(c)
+    wins, sets, marks = windows(c, cfg), settings(cfg, c), marks_of(c, cfg)
     parts = _parts(c, cfg, wins, sets)
     a_now = parts.at(c.now)
-    return [(r["t"], r["total"] * _first_step(a_now, c.now, r["mob"], marks)
-             / _first_step(parts.at(r["t"]), r["t"], r["mob"], marks)) for r in rows]
+    pm = party_miracles(c)
+    return [(r["t"], r["total"] * _first_step(a_now, c.now, r["mob"], marks, kill_first(c, dict(r, t=c.now), sets, pm))
+             / _first_step(parts.at(r["t"]), r["t"], r["mob"], marks, kill_first(c, r, sets, pm))) for r in rows]
 
 
 def miracle_step(c, cfg):
@@ -2777,8 +3910,9 @@ def sim_map(c, cfg, rng, mapname, over=None):
         else:
             wins, sets = windows(c, cfg), settings(cfg, c)
             parts = _parts(c, cfg, wins, sets)
-        marks, spots = marks_of(c), event_spots(c)
+        marks, spots = marks_of(c, cfg), event_spots(c)
     spot_x = spot_maps(cfg).get(map_key(mapname), 0.0)
+    pm = party_miracles(c) if f is None else {}
     total = 0.0
     per_mob = {m: 0.0 for m in known}
     for r in rows:
@@ -2786,10 +3920,11 @@ def sim_map(c, cfg, rng, mapname, over=None):
         share = r["share"]
         if f is None:
             a = dict(parts.at(r["t"]), spot=spot_x)       # o spotlight é o do mapa X, não o do mapa de verdade
+            kf = kill_first(c, r, sets, pm)
         for m, w in known.items():
             data = MOB_EXP[m]
             pen = penalty(data[0] - lv)
-            k = f if f is not None else factor_at(r["t"], wins, sets, m, marks, a, spots) * corr_x
+            k = f if f is not None else factor_at(r["t"], wins, sets, m, marks, a, spots, kf) * corr_x
             v = (data[1] * pen // 100) * share * k
             per_mob[m] += v
             total += v * w / wsum

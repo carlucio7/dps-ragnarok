@@ -65,18 +65,55 @@ HIGHLIGHTS = [
     # (que cai em toda caçada de quem caça por ele): são raros, como o "Oi, tchau"
     ("redeemer", "Redentor", "Absorveu com a Redenção %d vezes a sua vida em dano dos aliados"),
     ("lex", "Chuva de Lex", "Passou de %s Lex Aeterna por segundo numa luta de chefe (no pico de 10 s)"),
-    ("buffed", "Podem ir", "Numa luta de chefe, %d ou mais aliados com os seus buffs em %d%% da luta, em média; ou, "
-                           "numa caçada em grupo, %d rodadas de buff ou mais (%d buffs diferentes em 30 s)"),
+    # teste70, em grupo pequeno (o usuário: "O Podem ir e o Quero um aumento são muito rigorosos e exigem grupos
+    # grandes"): na luta, todos os aliados de um grupo menor; na caçada, o tempo com o grupo buffado (roles.py)
+    ("buffed", "Podem ir", "Numa luta de chefe, %d ou mais aliados (num grupo menor, todos, a partir de %d) com os seus "
+                           "buffs em %d%% da luta, em média; ou, numa caçada em grupo, o grupo buffado por %d min "
+                           "seguidos (uma rodada de %d buffs diferentes a cada %d min) ou %d rodadas de buff ao todo"),
     ("credit", "Sem mim era Wipe", "Os seus efeitos no chefe (Lex, Pólen, Garra Sombria, Avanço Sísmico, áreas...) "
                                    "renderam boa parte do dano do grupo numa luta"),
     ("aoe", "Oi, tchau", "Derrubou %d monstros ou mais com a mesma skill em 1 s"),
-    ("revive", "Quero um aumento", "Trouxe aliados de volta com Ressuscitar %d vezes ou mais"),
+    ("revive", "Quero um aumento", "Trouxe aliados de volta com Ressuscitar %d vezes ou mais (num grupo menor, uma "
+                                   "por aliado, a partir de %d)"),
     ("served", "Bem servido", "Ficou com um MVP chegando depois (os outros já tinham dado %d%% do dano), ou deu %d KS "
                               "ou mais: matou monstros que outro jogador começou"),
     ("no_elixir", "Tá fácil pra ninguém", "Acabou um item de cura (elixir, poção...) no meio da luta"),
     ("marked", "Item marcado", "Caiu um item favorito ou marcado nos avisos, e você pegou"),
-    ("record", "Recorde pessoal", "Bateu um recorde seu: o maior golpe do personagem, ou a XP por hora ou os abates "
-                                  "por minuto num mapa"),
+    # os dois da produção mais especiais (o usuário, teste36) ficam na frente do recorde: o "Falido até amanhã"
+    # (investir 500 milhões é raro) e a comemoração de mais de 1600 elixires por minuto
+    ("broke", "Falido até amanhã", "Investiu mais de %s de zeny em ingredientes, pelos preços da Bancada (e você no "
+                                   "alto de uma montanha de criações)"),
+    # o usuário, teste37: "mais de 90 mil Elixires em uma única sessão. Nome: Para amigos e inimigos"
+    ("friends_foes", "Para amigos e inimigos", "Criou mais de %s elixires (Dourado, Azul e Vermelho somados) numa "
+                                               "sessão"),
+    ("potou_lindo", "Potou lindo, potou lindíssimo", "Mais de %s por minuto no Elixir Dourado e de %s no Azul e no "
+                                                     "Vermelho (com mais de um, a média dos limites), em %d min de "
+                                                     "produção ou mais (%d no Azul e no Vermelho)"),
+    ("record", "Recorde pessoal", "Bateu um recorde seu: o maior golpe do personagem, a XP por hora ou os abates por "
+                                  "minuto num mapa, ou a média por minuto ou o total de um item na produção"),
+    # os da produção (o usuário, teste35: "Quero tudo bem humorado"; os nomes são os dele), do mais raro ao mais comum
+    ("mad_scientist", "Cientista louco", "Criou mais de %s Poções X numa sessão (e o Amdarais chora)"),
+    ("das_kapital", "Das Kapital", "Lucro estimado de mais de %s de zeny (com os preços de venda da Bancada)"),
+    ("bandejao", "Bandejão do personagem", "Criou mais de %s pratos com a Culinária Avançada"),
+    # o usuário, teste45: "um outro cartão para quando os ingredientes são uma grande quantidade de plantas, raízes e
+    # ervas. O nome pode ser Erva uma vez"
+    ("herbs", "Erva uma vez", "Usou mais de %s plantas, raízes e ervas numa sessão de produção (ervas, mudas e "
+                              "sementes de planta, raízes, folhas e flores)"),
+    ("capital", "Capital Girando", "Investiu mais de %s de zeny em ingredientes, pelos preços da Bancada (acima de %s, "
+                                   "vira o Falido até amanhã)"),
+    ("ogh", "Era melhor fazer OGH", "Mais de %d falhas de criação numa sessão (o que sai abaixo do máximo conta)"),
+    ("mess", "Organizador de bagunça", "A bolsa chegou a %d%% de peso %d vezes ou mais na produção"),
+    ("thinker", "Penso, logo só penso mesmo", "Menos de %d%% do tempo de produção criando (em %d min ou mais)"),
+    ("potou_fofo", "Potou fofo, potou fofíssimo", "A média por minuto do elixir no vermelho: abaixo de %s no Elixir "
+                                                  "Dourado e de %s no Azul e no Vermelho (com mais de um, a média dos "
+                                                  "limites), em %d min de produção ou mais (%d no Azul e no "
+                                                  "Vermelho)"),
+    # o usuário, teste44: "Vamos criar um cartão simples para sessão pouco especiais" / "Dia Comum de trabalho": a
+    # sessão de produção sem nenhum outro destaque (antes ficava o resumo genérico, com "Mortes: nenhuma")
+    # teste70: e a caçada também (o usuário: "criar uma versão do dia comum de trabalho para farms e ele apareceria
+    # quando nada mais fosse atingido")
+    ("workday", "Dia comum de trabalho", "Uma sessão de produção ou de caçada que não ganhou nenhum outro cartão: o que "
+                                         "você criou ou caçou, e em quanto tempo"),
     ("untouchable", "Intocável", "Levou %d%% da vida em 10 s sem morrer, ou %d vezes a vida numa gravação sem "
                                  "nenhuma morte"),
     ("top_damage", "Maior DPS do grupo", "O seu DPS foi o maior do seu grupo (o mesmo DPS do widget)"),
@@ -111,6 +148,13 @@ HL_ARGS = {"cards": HL_CARDS, "miracle": HL_MIRACLES, "close": HL_CLOSE_PCT, "ki
 # a cruz da Lex caindo na cabeça do chefe), Podem ir (as asas da Competentia), Sem mim era Wipe (o efeito no chefe),
 # Oi, tchau (a explosão) e Quero um aumento; e os dois que ele pediu depois: Bem servido e Tá fácil pra ninguém
 ROLE_KEYS = ("redeemer", "lex", "buffed", "credit", "aoe", "revive", "served", "no_elixir")
+# os cartões da produção (production.session_facts; o usuário, teste35)
+PROD_KEYS = ("broke", "friends_foes", "potou_lindo", "mad_scientist", "das_kapital", "bandejao", "capital", "ogh", "mess",
+             "thinker", "potou_fofo", "herbs", "workday")
+LIME, VIOLET = "#a3e635", "#a78bfa"   # o "Cientista louco" (a Poção X) e o "Era melhor fazer OGH" (Glast Heim)
+WOOD = "#d4a373"                      # o "Dia comum de trabalho": a madeira do caixote da cena
+HERB = "#6ee7b7"                      # o "Erva uma vez": o verde das folhas
+MAD_MOB = 20573                       # o Fantasma de Amdarais (o da Glast Heim Infernal); sem ele, o Amdarais (2476)
 RECORD_MIN = 10               # recordes de XP por hora e abates por minuto: com pelo menos isto de caça no mapa (min)
 RECORD_KILLS = 50             # ...e pelo menos estes abates lá
 MAIN_SHARE = 0.8              # o mapa da caça: com pelo menos isto dos abates (senão, só "e mais N mapas")
@@ -122,7 +166,10 @@ EMBLEMS = {"maxlevel": "⇑", "mvp_card": "♔", "cards": "♠", "marked": "✦"
            "miracle": "★", "boss": "♚", "close": "➚", "top_hit": "✸", "kills": "⚔", "picked": "⛁", "used": "⚗",
            "long": "⌛", "tough": "☁",
            "redeemer": "⛨", "lex": "✠", "buffed": "✚", "credit": "⇈", "aoe": "☄", "revive": "☥", "served": "♨",
-           "no_elixir": "⚠"}
+           "no_elixir": "⚠",
+           "mad_scientist": "☣", "broke": "☹", "das_kapital": "$", "bandejao": "☕", "capital": "↻", "ogh": "☠",
+           "mess": "⚖", "thinker": "∴", "potou_fofo": "♥", "potou_lindo": "✺", "friends_foes": "☯",
+           "workday": "☼", "herbs": "☘"}
 # os títulos de cada destaque: um deles, sempre o mesmo para a mesma gravação
 TITLES = {
     "maxlevel": ("Nível máximo!", "Chegou ao topo!", "Nível %d!"),
@@ -154,6 +201,20 @@ TITLES = {
     "revive": ("Quero um aumento!",),
     "served": ("Bem servido!",),
     "no_elixir": ("Tá fácil pra ninguém",),
+    # os da produção, com os nomes que o usuário deu (teste35)
+    "mad_scientist": ("Cientista louco",),
+    "broke": ("Falido até amanhã",),
+    "das_kapital": ("Das Kapital",),
+    "bandejao": ("Bandejão do %s",),
+    "capital": ("Capital Girando",),
+    "ogh": ("Era melhor fazer OGH",),
+    "mess": ("Organizador de bagunça",),
+    "thinker": ("Penso, logo só penso mesmo",),
+    "potou_fofo": ("Potou fofo, potou fofíssimo",),
+    "potou_lindo": ("Potou lindo, potou lindíssimo",),
+    "friends_foes": ("Para amigos e inimigos",),
+    "workday": ("Dia comum de trabalho",),
+    "herbs": ("Erva uma vez",),
 }
 # a animação de cada um. Golpes e dano: a luva de boxe dando vários socos ("jabs") ou, num one shot, um soco só, muito
 # forte ("one_punch"); "chase": Porings, Drops, Poporings e Marins fugindo de um jogador; "diamonds": o cartão
@@ -170,11 +231,25 @@ FX = {"maxlevel": "maxlevel", "mvp_card": "mvp_card", "cards": "deck", "marked":
       "close": "glow", "top_hit": "heavy", "kills": "chase", "picked": "coins_stack", "used": "coins_down",
       "long": "glow", "tough": "rain",
       "redeemer": "bulwark", "lex": "lex_double", "buffed": "buff_wings", "credit": "credit_boss", "aoe": "aoe_blast",
-      "revive": "revive", "served": "served_ks", "no_elixir": "no_elixir"}
+      "revive": "revive", "served": "served_ks", "no_elixir": "no_elixir",
+      # produção: coraçõezinhos no "Potou fofo"; o Amdarais chorando no "Cientista louco" (cena com os desenhos do jogo)
+      "mad_scientist": "mad_lab", "broke": "broke_mountain", "das_kapital": "kapital", "bandejao": "canteen",
+      "capital": "capital_spin", "ogh": "ogh_kiss", "mess": "mess_bag", "thinker": "thinker",
+      "potou_fofo": "fofo_poring",
+      # teste36: os elixires sobem como rojões e estouram em fogos; quem grava numa montanha de criações
+      "potou_lindo": "elixir_party",
+      # teste37: os elixires para os amigos e para os rivais
+      "friends_foes": "friends_foes",
+      # teste44: o cartão simples da sessão sem outro destaque (o sol atravessa o palco enquanto quem grava cria)
+      "workday": "workday",
+      # teste45: as plantas brotam do chão e voam para quem grava; a reputação sobe
+      "herbs": "herb_tale"}
 FX_KINDS = ("confetti", "coins_stack", "coins_down", "stars", "sparkle", "glow", "lucky", "flash", "rain", "jabs",
             "one_punch", "chase", "diamonds", "combo", "heavy", "asura", "boss_down", "deck", "mvp_card", "maxlevel",
             "bulwark", "lex_double", "buff_wings", "credit_boss", "aoe_blast", "revive", "served_ks", "served_mvp",
-            "no_elixir")
+            "no_elixir", "hearts", "mad_lab", "elixir_party", "broke_mountain", "capital_spin", "kapital", "canteen",
+            "ogh_kiss", "mess_bag", "thinker", "fofo_poring", "podium", "friends_foes", "workday", "herb_tale",
+            "workday_hunt")
 # os cartões de dano são cenas de luta com os desenhos do jogo: "combo" (Maior DPS: uma sequência rápida de golpes, um
 # monte de números), "heavy" (Maior golpe: um golpe carregado só, um número grande, o monstro cambaleia) e "asura" (one
 # shot: carrega, acerta, o monstro cai e a tela racha). "boss_down" (Chefe derrotado): a luta com o chefe da sessão,
@@ -215,6 +290,14 @@ ROLE_JOBS = {
     "revive": (4256, {8, 4009, 4031, 4057, 4063, 4099, 4256}),
     "served": (4302, None),               # qualquer classe
     "no_elixir": (4302, None),
+    "mad_scientist": (4259, None),        # a cena do "Cientista louco": quem grava; sem o visual, uma Cientista
+    "potou_lindo": (4259, None),          # a comemoração dos 1600 por minuto
+    "broke": (4259, None),                # o "Falido até amanhã" no alto da montanha de criações
+    "capital": (4259, None), "das_kapital": (4259, None), "bandejao": (4259, None), "ogh": (4259, None),
+    "mess": (4259, None), "thinker": (4259, None), "potou_fofo": (4259, None), "record": (4259, None),
+    "friends_foes": (4259, None),
+    "workday": (4259, None),
+    "herbs": (4259, None),
 }
 
 
@@ -244,6 +327,8 @@ def lines(c, cfg, favs=(), marked=(), skip=()):
     from fmt import dec, dur, num
     keys = [k for k in chosen(cfg) if k not in skip]
     est = xp.estimate(c, cfg) if any(k in keys for k in ("xp", "xp_hour", "kills", "quests")) else None
+    if est is not None:
+        est = xp.party_est(c, cfg, est)          # no grupo com a divisão igual: pelas leituras (teste58)
     me = extra = None
     if any(k in keys for k in ("damage", "max_hit", "deaths")):
         rng, dur_ms = an.scope_range(c, None)
@@ -466,6 +551,8 @@ def hl_text(key):
             when = _(when)
             if k in ROLE_KEYS:
                 return _(name), (when % role_args(k)) if "%" in when else when
+            if k in PROD_KEYS:
+                return _(name), when % prod_args(k)
             return _(name), (when % HL_ARGS[k]) if k in HL_ARGS else when
     return key, ""
 
@@ -479,15 +566,52 @@ def role_args(key):
     if key == "lex":
         return dec("%g" % roles.HL_LEX_PER_S)
     if key == "buffed":
-        return (roles.HL_BUFF_MEMBERS, int(round(100 * roles.HL_BUFF_COVER)), roles.HL_ROUNDS,
-                roles.ROUND_KINDS)
+        return (roles.HL_BUFF_MEMBERS, roles.HL_SMALL_MIN, int(round(100 * roles.HL_BUFF_COVER)),
+                roles.HL_ROUND_STREAK_MS // 60000, roles.ROUND_KINDS, roles.HL_ROUND_GAP_MS // 60000, roles.HL_ROUNDS)
     if key == "aoe":
         return roles.HL_MULTI
     if key == "revive":
-        return roles.HL_REVIVE
+        return roles.HL_REVIVE, roles.HL_SMALL_MIN
     if key == "served":
         return int(round(100 * roles.HL_LATE_SHARE)), roles.HL_KS
     return ()
+
+
+def phrase_lines(text, measure, width):
+    """A frase do cartão de fim de sessão em até duas linhas que caibam em `width` (`measure`: a largura de um texto
+    na fonte dela): numa linha se couber; senão, na troca de frase (". ", "? ", "! ") quando as duas partes cabem
+    (o Organizador de bagunça: "Peso em 90%, 10 vezes." / "Já pensou em usar uma calculadora?"); senão, no último
+    espaço que cabe."""
+    if measure(text) <= width:
+        return [text]
+    for i, ch in enumerate(text[:-1]):
+        if ch in ".?!" and text[i + 1] == " ":
+            a, b = text[:i + 1], text[i + 2:]
+            if measure(a) <= width and measure(b) <= width:
+                return [a, b]
+    words = text.split(" ")
+    line = ""
+    for i, w in enumerate(words):
+        trial = (line + " " + w).strip()
+        if line and measure(trial) > width:
+            return [line, " ".join(words[i:])]
+        line = trial
+    return [text]
+
+
+def prod_args(key):
+    """Os limites de um cartão da produção, para o texto da aba Cartões."""
+    import production as pr
+    from fmt import full, num
+    return {"mad_scientist": full(pr.CARD_POTION_X), "broke": num(pr.CARD_BROKE), "das_kapital": num(pr.CARD_PROFIT),
+            "bandejao": full(pr.CARD_FOOD), "capital": (num(pr.CARD_SPENT), num(pr.CARD_BROKE)),
+            "ogh": pr.CARD_FAILS, "mess": (pr.WEIGHT_RED, pr.CARD_HEAVY_N),
+            "thinker": (int(round(100 * pr.CARD_THINK)), pr.CARD_SPAN_MS // 60000),
+            "potou_fofo": (full(round(pr.fofo_limit({}, 1100005))), full(round(pr.fofo_limit({}, 1100004))),
+                           pr.FOFO_MIN, pr.FAST_MIN),
+            "potou_lindo": (full(round(pr.party_limit({}, 1100005))), full(round(pr.party_limit({}, 1100004))),
+                            pr.FOFO_MIN, pr.FAST_MIN),
+            "friends_foes": full(pr.CARD_ELIXIRS), "herbs": full(pr.CARD_HERBS), "workday": ()}[key]
 
 
 def _seed(c):
@@ -603,12 +727,13 @@ def tank(c, window_s=HL_TANK_WINDOW_S):
 
 
 def _map_pace(c, cfg, mapname):
-    """(XP por hora, abates por minuto) dos abates no mapa, pelo tempo de caça lá (as pausas longas ficam de fora),
-    ou None com menos de RECORD_MIN de caça ou RECORD_KILLS abates."""
+    """(XP por hora, abates por minuto de quem grava ou None) dos abates no mapa, pelo tempo de caça lá (as pausas
+    longas ficam de fora), ou None com menos de RECORD_MIN de caça ou RECORD_KILLS abates. Os abates por minuto são os
+    de quem grava: os do grupo na divisão igual dão XP, mas não são dele (teste70)."""
     import xp
     rows = xp.estimate(c, cfg)["rows"]
     total = active = 0.0
-    n = 0
+    n = mine = 0
     spans = sorted(c.map_spans())
     for i, (st, en, m) in enumerate(spans):
         if xp.map_key(m) != mapname:
@@ -619,16 +744,19 @@ def _map_pace(c, cfg, mapname):
             continue
         total += sum(r.get("total") or 0.0 for r in here)
         n += len(here)
+        mine += sum(1 for r in here if r.get("part", 1) > 0)
         active += xp.active_ms(c, (st, en))
     if n < RECORD_KILLS or active < RECORD_MIN * 60000:
         return None
-    return total * 3600000.0 / active, n * 60000.0 / active
+    return total * 3600000.0 / active, (mine * 60000.0 / active) if mine >= RECORD_KILLS else None
 
 
 def update_records(c, cfg):
     """Compara a gravação com os recordes do personagem e guarda os novos em cfg["session_records"]. Devolve os
-    batidos: [(tipo "hit" | "xph" | "kpm", valor, o recorde de antes, mapa)]. A primeira gravação de um personagem (ou
-    de um mapa) só marca o valor, sem festa. A mesma gravação contada de novo compara com o recorde de antes dela."""
+    batidos: [(tipo "hit" | "xph" | "kpm" | "prate" | "ptotal", valor, o recorde de antes, mapa ou item)]. A primeira
+    gravação de um personagem (ou de um mapa, ou de um item) só marca o valor, sem festa, e só conta como recorde
+    passar o melhor de um dia anterior (o usuário, teste45/46: bater uma gravação do mesmo dia só guarda o número). A
+    mesma gravação contada de novo compara com o recorde de antes dela."""
     import analysis as an
     import os
     recs = cfg.setdefault("session_records", {})
@@ -645,21 +773,47 @@ def update_records(c, cfg):
     if maps and total and maps[0][1] >= MAIN_SHARE * total:
         pace = _map_pace(c, cfg, maps[0][0])
         if pace:
-            values += [("xph", "xph:" + maps[0][0], pace[0], maps[0][0]),
-                       ("kpm", "kpm:" + maps[0][0], pace[1], maps[0][0])]
+            values.append(("xph", "xph:" + maps[0][0], pace[0], maps[0][0]))
+            if pace[1] is not None:
+                values.append(("kpm", "kpm:" + maps[0][0], pace[1], maps[0][0]))
+    prod = getattr(c, "prod", None)
+    if prod is not None and prod.crafts:        # a produção: a média por minuto e o total de cada item (teste35)
+        import production
+        for it in (production.summarize(c) or {}).get("items", []):
+            if it["minutes_on"] >= production.min_minutes(it["id"]):   # 10 min (5 no Azul e no Vermelho): um teste
+                values += [("prate", "prate:%d" % it["id"], float(it["avg_on"]), it["name"]),
+                           ("ptotal", "ptotal:%d" % it["id"], float(it["total"]), it["name"])]
+    import time
+    day = rec_day(getattr(c.session, "recorded_at", "")) or time.strftime("%Y-%m-%d")
     for kind, key, value, where in values:
         old = mine.get(key)
         if not isinstance(old, dict):
-            mine[key] = dict(v=value, by=me, prev=None)
+            mine[key] = dict(v=value, by=me, prev=None, day=day, prev_day=None)
             continue
-        base = old.get("prev") if old.get("by") == me else old.get("v")
-        if old.get("by") == me:
+        same = old.get("by") == me
+        base = old.get("prev") if same else old.get("v")
+        # o dia do recorde de antes: guardado junto (desde o teste45) ou tirado do "by" dele (que traz o recorded_at)
+        base_day = old.get("prev_day") if same else (old.get("day") or rec_day((old.get("by") or "").rsplit("|", 1)[-1]))
+        if same:
             old["v"] = max(value, old.get("v") or 0)
         elif value > (old.get("v") or 0):
-            mine[key] = dict(v=value, by=me, prev=old.get("v"))
+            mine[key] = dict(v=value, by=me, prev=old.get("v"), day=day, prev_day=base_day)
+        # só comemora contra um recorde de outro dia (o usuário, teste45, na produção: "esse cartão só deveria aparecer
+        # comparativamente a outro dia. Nunca pela primeira vez"; teste46, "Na caça também"): bater uma gravação do
+        # mesmo dia só guarda o número
+        if base_day is None or base_day >= day:
+            continue
         if base is not None and value > base * 1.0001:
             found.append((kind, value, base, where))
     return found
+
+
+def rec_day(stamp):
+    """O dia (aaaa-mm-dd) de uma gravação pelo recorded_at dela ((2026, 11, 27, 16, 15, 1), "2026-11-27 16:15"...);
+    None se não der para saber."""
+    import re
+    m = re.search(r"(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})", "%s" % (stamp,))
+    return "%s-%02d-%02d" % (m.group(1), int(m.group(2)), int(m.group(3))) if m else None
 
 
 def highlights(c, cfg, favs=(), records=None, marked=()):
@@ -727,18 +881,45 @@ def highlights(c, cfg, favs=(), records=None, marked=()):
         elif kind == "xph":
             chip, sub = _("recorde de XP/h"), _("Sua melhor XP por hora em %s: %s (antes, %s)") % (
                 where, num(value), num(before))
+        elif kind in ("prate", "ptotal"):           # a produção: com um item só, cabe a piada
+            one = len({x[1] for x in c.prod.crafts if not x[5]}) == 1
+            if kind == "prate":
+                chip = _("recorde: %s/min") % full(round(value))
+                sub = (_("%s/min (antes, %s). Chamem o Guinness!") % (full(round(value)), full(round(before)))
+                       if one else _("%s/min de %s (antes, %s)") % (full(round(value)), where, full(round(before))))
+            else:
+                chip = _("recorde de produção")
+                sub = (_("Total %s (antes, %s). A macro quer aumento.") % (full(value), full(before)) if one
+                       else _("%s de %s (antes, %s)") % (full(value), where, full(before)))
         else:
             chip, sub = _("recorde de abates/min"), _("Seus abates por minuto em %s: %s (antes, %s)") % (
                 where, dec("%.1f" % value), dec("%.1f" % before))
         if len(records) > 1:
             chip += " +%d" % (len(records) - 1)
-        if kind == "hit":                       # recorde de golpe: salmão e o golpe carregado (Asura se foi um one shot)
+        if kind in ("prate", "ptotal"):          # a produção: o pódio com o troféu (o padrão das cenas da produção)
+            got["record"] = _hl("record", _title(seed, "record"), chip, GOLD, sub=sub, fx="podium",
+                                scene=prod_scene(c, "record", value=int(round(value))))
+        elif kind == "hit":                     # recorde de golpe: salmão e o golpe carregado (Asura se foi um one shot)
             one = next((x for x in shots if x[0] >= value), None)
             got["record"] = _hl("record", _title(seed, "record"), chip, SALMON, sub=sub,
                                 fx="asura" if one else "heavy",
                                 fight=fight_of(c, hit=value, mob=_mob_of(c, one[3]) if one else None))
         else:
             got["record"] = _hl("record", _title(seed, "record"), chip, GOLD, sub=sub)
+    # os da produção (production.session_facts: contas feitas uma vez, quando a gravação acaba)
+    facts = None
+    asked_prod = want.intersection(PROD_KEYS)
+    if asked_prod and getattr(c, "prod", None) is not None and c.prod.crafts:
+        import production
+        try:
+            facts = production.session_facts(c, cfg)
+        except Exception:  # noqa: BLE001 - um erro nos cartões da produção não leva o resumo junto
+            import sys
+            import traceback
+            traceback.print_exception(*sys.exc_info())
+            facts = None
+        if facts:
+            got.update(prod_hls(c, facts, asked_prod, seed))
     # os cartões de classe e de papel (roles.py)
     asked = want.intersection(ROLE_KEYS)
     if asked:
@@ -791,6 +972,16 @@ def highlights(c, cfg, favs=(), records=None, marked=()):
                              sub=_("O Milagre veio %d vezes nesta gravação") % n)
     if "boss" in want:
         ends = getattr(c, "fight_ends", None) or {}
+        keys = {key for key, _t in ends.values()}
+        if keys:
+            # só os chefes em que quem grava, o grupo dele ou as invocações dele bateram: o MVP que outro grupo matou
+            # na tela não foi "derrotado" por quem grava (a revisão dos cartões, teste48)
+            gid = getattr(c.session, "gid", None)
+            ours = set()
+            for h in c.hits:
+                if h.out and h.dmg > 0 and (h.dst in keys or h.dst_raw in keys) and h.dst not in ours                         and (c.in_party(h.src) or (gid and c.owner_of(h.src) == gid)):
+                    ours.update((h.dst, h.dst_raw))
+            ends = {k: v for k, v in ends.items() if v[0] in ours}
         seen = collections.Counter(c.name_of(key) for key, _t in ends.values())
         if seen:
             total = sum(seen.values())
@@ -816,10 +1007,12 @@ def highlights(c, cfg, favs=(), records=None, marked=()):
             got["close"] = _hl("close", _title(seed, "close"), _("faltam %s") % dec("%.1f%%" % left), TEAL, sub=sub,
                                bar=pr["pct"])
     if "kills" in want:
-        est = xp.estimate(c, cfg)
-        if est["kills"] >= HL_KILLS:
-            per = est["kills_per_min"]
-            got["kills"] = _hl("kills", _title(seed, "kills"), _("%s abates") % full(est["kills"]), BLUE,
+        # só os abates de quem grava: na divisão igual do grupo os dos outros também dão XP, mas não são dele (o
+        # usuário, teste70: o cartão de abates apareceu para o Cardeal que só buffava, "quem matou foi o mestre
+        # celestial")
+        n_own, per = own_kills(c, cfg)
+        if n_own >= HL_KILLS:
+            got["kills"] = _hl("kills", _title(seed, "kills"), _("%s abates") % full(n_own), BLUE,
                                sub=(_("%s por minuto, em média") % dec("%.1f" % per)) if per else None)
     if "picked" in want:
         picked = [(r["name"], r["mine"]) for r in drops if r["mine"]]
@@ -844,12 +1037,175 @@ def highlights(c, cfg, favs=(), records=None, marked=()):
     if "tough" in want and deaths is not None and deaths >= HL_TOUGH:
         got["tough"] = _hl("tough", _title(seed, "tough"), _("%d mortes") % deaths, BLUE,
                            sub=_("%d mortes, mas você seguiu até o fim. Na próxima vai!") % deaths)
+    # o "Dia comum de trabalho" (o usuário, teste44: "Vamos criar um cartão simples para sessão pouco especiais"): a
+    # sessão de produção sem nenhum outro destaque ganha um cartão dela, no lugar do resumo genérico
+    if "workday" in want and not got and facts:
+        got["workday"] = workday_hl(c, facts, seed)
+    elif "workday" in want and not got:
+        hw = hunt_workday_hl(c, cfg, seed)      # a caçada sem nenhum outro destaque (teste70)
+        if hw is not None:
+            got["workday"] = hw
     return [got[k] for k in HL_KEYS if k in got]
 
 
 def _pct(v):
     from fmt import dec
     return dec("%.0f%%" % (100.0 * v))
+
+
+def mad_scene(c, n):
+    """A cena do "Cientista louco": quem grava (o personagem dele), as Poções X e o Fantasma de Amdarais chorando."""
+    import production
+    look = dict(c.session.look) if getattr(c.session, "look", None) else None
+    job = getattr(c.session, "job", None) or ROLE_JOBS["mad_scientist"][0]
+    if look is not None and not look.get("job"):
+        look["job"] = job
+    return dict(look=look, job=job, mob=MAD_MOB, item=production.POTION_X, n=n)
+
+
+def prod_scene(c, key, **extra):
+    """A cena de um cartão da produção com quem grava (o personagem dele; sem o visual, uma Cientista)."""
+    look = dict(c.session.look) if getattr(c.session, "look", None) else None
+    job = getattr(c.session, "job", None) or ROLE_JOBS[key][0]
+    if look is not None and not look.get("job"):
+        look["job"] = job
+    return dict(look=look, job=job, **extra)
+
+
+def prod_hls(c, f, want, seed):
+    """Os destaques da produção com os números de production.session_facts `f` (só os de `want`), bem-humorados (o
+    usuário, teste35). As frases são curtas para caber numa linha do cartão (a piada vem no fim)."""
+    import production as pr
+    from fmt import full, num
+    out = {}
+    n = f["potion_x"]
+    if "mad_scientist" in want and n > pr.CARD_POTION_X:
+        out["mad_scientist"] = _hl("mad_scientist", _title(seed, "mad_scientist"), _("%s Poções X") % full(n), LIME,
+                                   sub=_("%s Poções X. O Amdarais já está chorando.") % full(n), scene=mad_scene(c, n))
+    # o investido em ingredientes pela tabela de preços (a Bancada), venha o material de onde vier; sem a conta, o
+    # gasto na loja
+    money = f["invested"] if f.get("invested") is not None else f["spent"]
+    if "broke" in want and money > pr.CARD_BROKE:     # quem grava no alto da montanha do que criou
+        out["broke"] = _hl("broke", _title(seed, "broke"), _("%s em ingredientes") % num(money), RED,
+                           sub=_("%s investidos. Hoje a janta é miojo.") % num(money),
+                           scene=prod_scene(c, "broke", items=list(f.get("top_items") or []), spent=money))
+    n_el = f.get("elixirs") or 0
+    if "friends_foes" in want and n_el > pr.CARD_ELIXIRS:   # elixir para a guilda e para a rival
+        out["friends_foes"] = _hl("friends_foes", _title(seed, "friends_foes"), _("%s elixires") % full(n_el), SKY,
+                                  sub=_("%s elixires: dá para a guilda e para a rival.") % full(n_el),
+                                  scene=prod_scene(c, "friends_foes",
+                                                   items=list((f.get("elixir") or {}).get("items") or []), n=n_el))
+    if "capital" in want and "broke" not in out and money > pr.CARD_SPENT:   # as moedas girando em volta de quem grava
+        out["capital"] = _hl("capital", _title(seed, "capital"), _("%s em ingredientes") % num(money), AMBER,
+                             sub=_("%s girando na produção. A economia agradece.") % num(money),
+                             scene=prod_scene(c, "capital", items=list(f.get("top_mats") or []), label=num(money)))
+    gain = f["profit"]
+    if "das_kapital" in want and f["priced"] and gain > pr.CARD_PROFIT:
+        out["das_kapital"] = _hl("das_kapital", _title(seed, "das_kapital"), _("+%s de lucro") % num(gain), GREEN,
+                                 sub=_("Lucro de %s. Marx faria um livro sobre você.") % num(gain),
+                                 scene=prod_scene(c, "das_kapital", profit=gain))
+    if "bandejao" in want and f["food"] > pr.CARD_FOOD:   # o balcão cheio de pratos e a fila de famintos
+        out["bandejao"] = _hl("bandejao", _title(seed, "bandejao", c.name_of(c.me)), _("%s pratos") % full(f["food"]),
+                              ORANGE, sub=_("%s pratos. Hoje o bandejão é por sua conta.") % full(f["food"]),
+                              scene=prod_scene(c, "bandejao", items=list(f.get("food_items") or []),
+                                               n=full(f["food"])))
+    n_hb = f.get("herbs") or 0
+    if "herbs" in want and n_hb > pr.CARD_HERBS:        # as plantas brotando e a reputação subindo
+        out["herbs"] = _hl("herbs", _title(seed, "herbs"), _("%s plantas") % full(n_hb), HERB,
+                           sub=_("%s plantas, raízes e ervas. Espero que tenha upado reputação.") % full(n_hb),
+                           # ao fundo, o líder da tribo que vende essas plantas, com o sorrisinho maroto (teste47)
+                           scene=prod_scene(c, "herbs", items=list(f.get("herb_items") or []), n=n_hb,
+                                            mob=pr.GOBLIN_LEADER if f.get("herb_tribe") == "goblin" else pr.ORC_LORD))
+    if "ogh" in want and f["fails"] > pr.CARD_FAILS:     # o Amdarais mandando beijinho
+        out["ogh"] = _hl("ogh", _title(seed, "ogh"), _("%s falhas") % full(f["fails"]), VIOLET,
+                         sub=_("%s falhas. Glast Heim estava logo ali, sabia?") % full(f["fails"]),
+                         scene=prod_scene(c, "ogh", mob=MAD_MOB))
+    if "mess" in want and f["heavy"] >= pr.CARD_HEAVY_N:   # a bolsa transbordando
+        out["mess"] = _hl("mess", _title(seed, "mess"), _("%d vezes em %d%%") % (f["heavy"], pr.WEIGHT_RED), TEAL,
+                          # a frase do usuário (teste38), com a regra na frente (teste39: "não aparecendo a regra
+                          # dele. Por exemplo Peso em 90% 10 vezes")
+                          sub=_("Peso em %d%%, %d vezes. Já pensou em usar uma calculadora?")
+                          % (pr.WEIGHT_RED, f["heavy"]),
+                          scene=prod_scene(c, "mess", items=list((f.get("top_items") or [])[:2])
+                                           + list((f.get("top_mats") or [])[:1])))
+    share = f["craft_share"]
+    if "thinker" in want and share is not None and f["span"] >= pr.CARD_SPAN_MS and share < pr.CARD_THINK:
+        out["thinker"] = _hl("thinker", _title(seed, "thinker"), _("%s criando") % _pct(share), BLUE,
+                             sub=_("Só %s do tempo criando. O resto foi filosofia.") % _pct(share),
+                             scene=prod_scene(c, "thinker", items=list((f.get("top_items") or [])[:1]), share=share,
+                                              label=_("%s criando") % _pct(share)))
+    el = f.get("elixir")
+    if ("potou_lindo" in want and el and el.get("top") and el["minutes"] >= el.get("need", pr.FOFO_MIN)
+            and el["rate"] > el["top"]):            # a comemoração: os elixires viram fogos de artifício
+        rate = full(round(el["rate"]))
+        out["potou_lindo"] = _hl("potou_lindo", _title(seed, "potou_lindo"), _("%s/min") % rate, GOLD,
+                                 sub=_("%s/min. Os NPCs já pedem autógrafo.") % rate,
+                                 scene=prod_scene(c, "potou_lindo", items=list(el.get("items") or []), rate=rate))
+    if "potou_fofo" in want and el and el["minutes"] >= el.get("need", pr.FOFO_MIN) and el["rate"] < el["limit"]:
+        rate = full(round(el["rate"]))
+        out["potou_fofo"] = _hl("potou_fofo", _title(seed, "potou_fofo"), _("%s/min") % rate, PINK,
+                                sub=_("%s/min, cada um feito com carinho (meta: %s)") % (rate, full(round(el["limit"]))),
+                                scene=prod_scene(c, "potou_fofo", mob=1002, items=list(el.get("items") or []),
+                                                 rate=rate))
+    return out
+
+
+def own_kills(c, cfg, rng=None):
+    """(abates de quem grava, por minuto ou None): os abates com golpe dele (ou do homúnculo dele). Na divisão igual
+    do grupo os abates dos outros membros também dão XP (a aba XP e a linha "Abates" contam todos), mas não são dele
+    (o usuário, teste70: o Cardeal que só buffou ganhou o cartão de abates pelos do Mestre Celestial)."""
+    import xp
+    est = xp.estimate(c, cfg, rng)
+    n = sum(1 for r in est["rows"] if r.get("part", 1) > 0)
+    span = est.get("span")
+    return n, (n * 60000.0 / span if span and span > 60000 else None)
+
+
+WORK_MIN_MS = 10 * 60000      # o "Dia comum de trabalho" da caçada: gravação de pelo menos 10 min...
+WORK_MIN_KILLS = 50           # ...com pelo menos estes abates com XP (os do grupo, na divisão igual, contam)
+
+
+def hunt_workday_hl(c, cfg, seed):
+    """O "Dia comum de trabalho" da caçada (o usuário, teste70: "criar uma versão do dia comum de trabalho para farms e
+    ele apareceria quando nada mais fosse atingido"): os abates, a XP e o tempo, com quem grava caçando enquanto o sol
+    atravessa o palco. Quem quase não bateu (buffou, curou o grupo) vê os abates do grupo. None se não foi caçada."""
+    import xp
+    from fmt import dec, dur, full
+    if c.now < WORK_MIN_MS:
+        return None
+    est = xp.party_est(c, cfg, xp.estimate(c, cfg))
+    n = est["kills"]
+    if n < WORK_MIN_KILLS:
+        return None
+    mine, _per = own_kills(c, cfg)
+    group = mine * 2 < n                  # a maior parte dos abates foi do grupo
+    kills = (_("%s abates do grupo") if group else _("%s abates")) % full(n)
+    if (est.get("pct") or 0) >= 0.01:
+        sub = _("%s e +%s do nível em %s de caça. Bate o ponto e até amanhã.") % (
+            kills, dec("%.2f%%" % est["pct"]), dur(c.now))
+    else:
+        sub = _("%s em %s de caça. Bate o ponto e até amanhã.") % (kills, dur(c.now))
+    top = collections.Counter(r["mob"] for r in est["rows"] if r.get("mob")).most_common(1)
+    return _hl("workday", _title(seed, "workday"), kills, WOOD, sub=sub, fx="workday_hunt",
+               scene=prod_scene(c, "workday", mob=top[0][0] if top else None, n=n, support=group))
+
+
+def workday_hl(c, f, seed):
+    """O "Dia comum de trabalho" (o usuário, teste44: "Vamos criar um cartão simples para sessão pouco especiais",
+    "Dia Comum de trabalho"): o que a sessão criou e em quanto tempo de produção, com quem grava criando enquanto o
+    sol atravessa o palco. `f`: production.session_facts."""
+    import meter
+    from fmt import dur, full
+    units, top = f.get("units") or 0, list(f.get("top_items") or [])
+    span = dur(f.get("span") or 0)
+    if f.get("products") == 1 and top:
+        sub = _("%s em %s de produção. Bate o ponto e até amanhã.") % (
+            "%s ×%s" % (meter.item_name(top[0]), full(units)), span)
+    else:
+        sub = _("%s itens de %d produtos em %s de produção. Bate o ponto e até amanhã.") % (
+            full(units), f.get("products") or 0, span)
+    return _hl("workday", _title(seed, "workday"), _("%s itens") % full(units), WOOD, sub=sub,
+               scene=prod_scene(c, "workday", items=top, n=units))
 
 
 def _boss_mob(c):
@@ -994,7 +1350,10 @@ COLORS = {"maxlevel": SKY, "mvp_card": GOLD, "cards": PURPLE, "marked": TEAL, "o
           "untouchable": ICE, "top_damage": SALMON, "miracle": PURPLE, "boss": GOLD, "close": TEAL, "top_hit": SALMON,
           "kills": BLUE, "picked": GOLD, "used": GOLD, "long": BLUE, "tough": BLUE,
           "redeemer": AMBER, "lex": FUCHSIA, "buffed": GREEN, "credit": TEAL, "aoe": ORANGE, "revive": SKY,
-          "served": PINK, "no_elixir": BLUE}
+          "served": PINK, "no_elixir": BLUE,
+          "mad_scientist": LIME, "broke": RED, "das_kapital": GREEN, "bandejao": ORANGE, "capital": AMBER, "ogh": VIOLET,
+          "mess": TEAL, "thinker": BLUE, "potou_fofo": PINK, "potou_lindo": GOLD, "friends_foes": SKY,
+          "workday": WOOD, "herbs": HERB}
 # as cartas das prévias: a do Bafomé (que ele mesmo deixa cair) e uma mão de 9 cartas de monstros comuns
 SAMPLE_DEALS = {"mvp_card": ([4147], 1, 1039),
                 "cards": ([4001, 4001, 4002, 4004, 4006, 4011, 4033, 4045, 4065], 9, None)}
@@ -1048,6 +1407,8 @@ def sample_card_for(cfg, key, look=None):
         card = sample_card(cfg)
         card["hl"] = [main] + [h for h in card["hl"] if h["key"] != key][:2]
         return card
+    if key in PROD_KEYS:
+        return prod_sample_card(key, look)
     title, chip, sub = _sample_texts(key)
     scene = SAMPLE_SCENES.get(key)
     tag = {"picked": "+2.728", "used": "−268"}.get(key)
@@ -1062,6 +1423,75 @@ def sample_card_for(cfg, key, look=None):
     skip = {key, "levelup"} if key == "maxlevel" else {key}   # o "Nível máximo" já diz que subiu (como no de verdade)
     card["hl"] = [main] + [h for h in card["hl"] if h["key"] not in skip][:2]
     return card
+
+
+def _prod_samples():
+    """{destaque: (título, selo, frase)} de exemplo dos cartões da produção (números de mentira, de uma sessão boa;
+    o nome do "Bandejão" é de mentira também)."""
+    import meter
+    import production as pr
+    from fmt import full, num
+    return {
+        "mad_scientist": (_("Cientista louco"), _("%s Poções X") % full(612),
+                          _("%s Poções X. O Amdarais já está chorando.") % full(612)),
+        "broke": (_("Falido até amanhã"), _("%s em ingredientes") % num(612e6),
+                  _("%s investidos. Hoje a janta é miojo.") % num(612e6)),
+        "das_kapital": (_("Das Kapital"), _("+%s de lucro") % num(215e6),
+                        _("Lucro de %s. Marx faria um livro sobre você.") % num(215e6)),
+        "bandejao": (_("Bandejão do %s") % "Poring", _("%s pratos") % full(1320),
+                     _("%s pratos. Hoje o bandejão é por sua conta.") % full(1320)),
+        "capital": (_("Capital Girando"), _("%s em ingredientes") % num(312e6),
+                    _("%s girando na produção. A economia agradece.") % num(312e6)),
+        "ogh": (_("Era melhor fazer OGH"), _("%s falhas") % full(34),
+                _("%s falhas. Glast Heim estava logo ali, sabia?") % full(34)),
+        "mess": (_("Organizador de bagunça"), _("%d vezes em %d%%") % (5, pr.WEIGHT_RED),
+                 _("Peso em %d%%, %d vezes. Já pensou em usar uma calculadora?") % (pr.WEIGHT_RED, 5)),
+        "thinker": (_("Penso, logo só penso mesmo"), _("%s criando") % _pct(0.24),
+                    _("Só %s do tempo criando. O resto foi filosofia.") % _pct(0.24)),
+        "potou_fofo": (_("Potou fofo, potou fofíssimo"), _("%s/min") % full(712),
+                       _("%s/min, cada um feito com carinho (meta: %s)") % (full(712), full(800))),
+        "potou_lindo": (_("Potou lindo, potou lindíssimo"), _("%s/min") % full(1712),
+                        _("%s/min. Os NPCs já pedem autógrafo.") % full(1712)),
+        "friends_foes": (_("Para amigos e inimigos"), _("%s elixires") % full(91240),
+                         _("%s elixires: dá para a guilda e para a rival.") % full(91240)),
+        # a sessão de Frascos de Terrário do usuário (2026-11-27)
+        "herbs": (_("Erva uma vez"), _("%s plantas") % full(10590),
+                  _("%s plantas, raízes e ervas. Espero que tenha upado reputação.") % full(10590)),
+        # um dia comum: 52 mil Dourados em 45 min (1.154 por minuto, no amarelo: nenhum outro cartão)
+        "workday": (_("Dia comum de trabalho"), _("%s itens") % full(52140),
+                    _("%s em %s de produção. Bate o ponto e até amanhã.") % (
+                        "%s ×%s" % (meter.item_name(1100005) or "Elixir Dourado", full(52140)), "45:10")),
+    }
+
+
+def prod_sample_card(key, look=None):
+    """O cartão de exemplo de um destaque da produção: ele no título e dois outros da produção nos selos, sem as
+    informações de caçada (a sessão de produção não tem XP nem abates)."""
+    import production as pr
+    from fmt import full, num
+    smp = _prod_samples()
+    title, chip, sub = smp[key]
+    tag = None
+    job = (look or {}).get("job") or ROLE_JOBS["mad_scientist"][0]
+    extra = {"mad_scientist": dict(mob=MAD_MOB, item=pr.POTION_X, n=612),
+             "potou_lindo": dict(items=list(pr.ELIXIRS), rate=full(1712)),
+             "broke": dict(items=list(pr.ELIXIRS), spent=612e6),
+             "capital": dict(items=[11623, 11622, 713], label=num(312e6)),
+             "das_kapital": dict(profit=215e6),
+             "bandejao": dict(items=[12429, 12430, 12431], n=full(1320)),
+             "ogh": dict(mob=MAD_MOB),
+             "mess": dict(items=[1100005, 11623, 713]),
+             "thinker": dict(items=[1100005], share=0.24, label=smp["thinker"][1]),
+             "potou_fofo": dict(mob=1002, items=[1100005], rate=full(712)),
+             "friends_foes": dict(items=list(pr.ELIXIRS), n=91240),
+             "workday": dict(items=[1100005], n=52140),
+             "herbs": dict(items=[6217, 6210, 1033], n=10590, mob=pr.ORC_LORD)}.get(key)
+    scene = dict(look=look, job=job, **extra) if extra is not None else None
+    main = _hl(key, title, chip, COLORS[key], sub=sub, tag=tag, scene=scene)
+    # o "Dia comum de trabalho" só aparece sem nenhum outro destaque: a prévia dele fica sem selos
+    others = [] if key == "workday" else [_hl(k, smp[k][0], smp[k][1], COLORS[k])
+                                          for k in ("capital", "thinker", "potou_fofo") if k != key][:2]
+    return dict(lines=[], hl=[main] + others, sub="1:02:40 · prontera")
 
 
 def sample_highlights(cfg):

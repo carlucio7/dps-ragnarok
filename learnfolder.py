@@ -25,7 +25,8 @@ BUSY_S = 120                          # gravação mexida há menos que isso fic
 DELAY_MS = int(os.environ.get("RODPS_LEARN_DELAY_MS") or 90000)   # depois de abrir, para não pesar na abertura
 GEAR_WAIT_S = 120                     # espera pela lista de itens do jogo (o bônus dos itens entra na conta)
 # da configuração do jogador, o que a conta da XP pela lista usa (o resto do rascunho começa vazio)
-SETTINGS = ("xp_bonuses", "xp_manual_last", "xp_spot", "xp_levels", "xp_event_off", "xp_fixed", "lang")
+SETTINGS = ("xp_bonuses", "xp_manual_last", "xp_marks", "xp_spot", "xp_levels", "xp_event_off", "xp_event_on", "xp_fixed",
+            "lang")
 
 
 def enabled():

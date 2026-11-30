@@ -16,7 +16,7 @@ def container(chunks, keys):
 
 
 def header(aid, player="Tester", map_name="prt_fild08", date=DATE, entities=(), option=0, look=None, sex=None,
-           xp=None, buffs=()):
+           xp=None, buffs=(), party=(), party_exp=None):
     """Cabecalho + containers. O fluxo (tipo 1) comeca logo depois.
     look: {"hair": 22, "top": 1677, ...} (visual de quem grava, como em rrf.LOOK_CHUNKS); sex: 1/0.
     xp: (id do personagem, XP de base no início, XP do nível) -> chunks 1011, 1015 e 1018.
@@ -33,6 +33,8 @@ def header(aid, player="Tester", map_name="prt_fild08", date=DATE, entities=(), 
         replay_data.append((rrf.RD_SEX, struct.pack("<i", sex)))
     if xp is not None:
         session += [(1011, struct.pack("<I", xp[0])), (1015, struct.pack("<q", xp[1])), (1018, struct.pack("<q", xp[2]))]
+    if party_exp is not None:                 # a divisão de EXP do grupo no começo (1 = igual)
+        session.append((1094, struct.pack("<i", party_exp)))
     init = [(10000, b"")] + [(210, spawn0857(*e)) for e in entities] + [(10001, b"")]
     # mesma ordem do cliente: ReplayData por ultimo, logo antes do fluxo
     blobs = [(rrf.CT_SESSION, container(session, keys)),
@@ -41,6 +43,18 @@ def header(aid, player="Tester", map_name="prt_fild08", date=DATE, entities=(), 
         efst = [(19000, b"")] + [(19011, struct.pack("<Ii3iii", ef, now, 0, 0, 0, total, left))
                                  for ef, now, total, left in buffs] + [(19001, b"")]
         blobs.append((rrf.CT_EFST_LIST, container(efst, keys)))
+    if party:                                 # [(aid, nome, mapa ou "" offline)]: o bloco 4015 do container 7
+        def field(tag, val):
+            return struct.pack("<Hi", tag, len(val)) + val
+        recs = b""
+        for k, (paid, pname, pmap) in enumerate(party):
+            recs += (field(0xFB, b"") + field(0xFD, struct.pack("<I", 1)) + field(0xFE, struct.pack("<I", paid))
+                     + field(0xFF, struct.pack("<I", 900 + k)) + field(0x102, struct.pack("<I", 1 if k else 0))
+                     + field(0x103, struct.pack("<I", 0 if pmap else 1)) + field(0x104, bytes(4))
+                     + field(0x100, pname.encode()) + field(0x101, (pmap + ".rsw").encode() if pmap else b"")
+                     + field(0xFC, b""))
+        blobs.append((rrf.CT_PARTY, container([(4000, b""), (4014, b"Grupo"), (rrf.PARTY_MEMBERS, recs),
+                                                (4001, b"")], keys)))
     blobs.append((rrf.CT_REPLAY_DATA, container(replay_data, keys)))
     head = bytearray(b"<< Ragnarok Replay File Version 0.05 >>\r\n".ljust(0x64, b"\0"))
     head += bytes([5]) + b"GAR" + struct.pack("<hBBBBBB", date[0], date[1], date[2], 0, *date[3:])
@@ -126,9 +140,65 @@ def stop(aid, x, y):
     return struct.pack("<HIhh", rrf.P_STOP, aid, x, y)
 
 
+def server_move(name, x, y):
+    """0x0ac7: quem grava foi para um mapa de outro servidor de mapa (mapa, x, y, IP, porta, domínio)."""
+    return struct.pack("<H16shh", rrf.P_SERVERMOVE, name.encode() + b".gat", x, y) + bytes(134)
+
+
 def map_move(name, x, y):
     """0x0091: quem grava trocou de mapa ou teleportou."""
     return struct.pack("<H16shh", rrf.P_MAPMOVE, name.encode() + b".gat", x, y)
+
+
+def monster_info(cls, hp, level=250, size=2):
+    """0x018c: resultado do Sentido (classe, nível, tamanho, HP atual, DEF, raça, DEFM, propriedade + 9 taxas)."""
+    return struct.pack("<HHHHIHHHH", rrf.P_MONSTER_INFO, cls, level, size, hp, 346, 9, 102, 40) + bytes(9)
+
+
+def devotion(src, targets, dist=11):
+    """0x01cf: a lista inteira da Redenção de um Guardião Real (até 5)."""
+    t = list(targets) + [0] * (5 - len(targets))
+    return struct.pack("<HI5IH", rrf.P_DEVOTION, src, *t, dist)
+
+
+def group_exp(mode):
+    return struct.pack("<HI", rrf.P_GROUP_EXP, mode)
+
+
+def mvp_exp(value):
+    return struct.pack("<HI", rrf.P_MVP_EXP, value)
+
+
+def sys_msg(msg):
+    return struct.pack("<HH", rrf.P_MSG, msg)
+
+
+def name_all(aid, name, party="", guild="", position="", title=0):
+    f = lambda s: s.encode("utf-8").ljust(24, b"\0")  # noqa: E731
+    return struct.pack("<HI", rrf.P_NAME_ALL, aid) + f(name) + f(party) + f(guild) + f(position) + struct.pack("<I", title)
+
+
+def party_member(aid, name, map_name, job, level, online=True, leader=False, party="Grupo"):
+    """0x0ae4: um membro do grupo (o jogo manda 0 no campo de líder para o líder)."""
+    p = struct.pack("<HIIIhhhhB", rrf.P_PARTY_MEMBER, aid, 0, 0 if leader else 1, job, level, 0, 0, 0 if online else 1)
+    return (p + party.encode().ljust(24, b"\0") + name.encode().ljust(24, b"\0")
+            + (map_name + ".gat").encode().ljust(16, b"\0") + b"\0\0")
+
+
+def moving0856(aid, kind, job, name):
+    """0x0856 (quem já andava na tela quando a gravação começou): sem GID, classe no byte 19, nome no 75."""
+    kinds = {v: k for k, v in rrf.OBJ_KIND.items()}
+    p = bytearray(75)
+    struct.pack_into("<HHBI", p, 0, rrf.P_INITIAL_WALK, 0, kinds[kind], aid)
+    struct.pack_into("<h", p, 19, job)
+    p += name.encode()
+    struct.pack_into("<H", p, 2, len(p))
+    return bytes(p)
+
+
+def skill_entry_old(unit, caster, x, y, kind):
+    """0x011f: unidade de skill no chão no formato antigo (a que já estava lá no começo da gravação)."""
+    return struct.pack("<HIIhhBB", rrf.P_SKILL_ENTRY_OLD, unit, caster, x, y, kind, 1)
 
 
 def build(aid, events, **kw):
@@ -225,6 +295,23 @@ def status(aid, efst, on, total=0, left=0, val1=0):
 def party_hp(aid, value, max_hp):
     """0x080e: HP de um membro do grupo (só quem está no grupo recebe)."""
     return struct.pack("<HIii", rrf.P_PARTY_HP, aid, value, max_hp)
+
+
+def party_leave(aid, name, reason=0):
+    """0x0105: um membro saiu do grupo (0 = saiu, 1 = expulso), no formato do rAthena."""
+    return struct.pack("<HI24sB", rrf.P_PARTY_LEAVE, aid, name.encode(), reason)
+
+
+def party_pos(aid, x, y):
+    """0x0107: um membro do grupo no minimapa (o jogo só manda dos que estão no mesmo mapa)."""
+    return struct.pack("<HIhh", rrf.P_PARTY_POS, aid, x, y)
+
+
+def party_list(members, party="Grupo"):
+    """0x0ae5: o grupo inteiro; members = [(aid, nome, mapa ou "" se offline)], 54 bytes cada."""
+    body = b"".join(struct.pack("<II24s16sBBhh", aid, 0, name.encode(), ((m + ".gat") if m else "").encode(), 1,
+                                0 if m else 1, 4256, 200) for aid, name, m in members)
+    return struct.pack("<HH", rrf.P_PARTY_LIST, 28 + len(body)) + party.encode().ljust(24, b"\0") + body
 
 
 def resurrect(aid):

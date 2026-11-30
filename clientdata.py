@@ -33,7 +33,7 @@ COLUMNS = {"en": 2, "pt": 7, "es": 9}          # colunas das tabelas do jogo
 MAX_KEY = 4                                    # chaves de monstros têm 4 letras
 MAX_NAME = 48                                  # textos maiores que isso são frases, não nomes
 I18N_PREFIX = b"data\\i18n\\sc\\"
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 SUFFIX = {"en": "enus", "es": "eses", "pt": "ptbr"}
 LUA = "data\\luafiles514\\lua files\\"
 ID_FILES = {"skill": LUA + "skillinfoz\\skillid.lub", "status": LUA + "stateicon\\efstids.lub",
@@ -167,8 +167,12 @@ def read_game_names(grf, lang, pt_names=None, pt_monsters=None):
     try:
         with open(item_file, "rb") as f:
             items = _table(f.read(), "tbl")
-        out["item"] = {i: v["identifiedDisplayName"] for i, v in items.items()
-                       if isinstance(i, int) and isinstance(v, dict) and v.get("identifiedDisplayName")}
+        # como o jogo mostra: o nome e, se tiver, os slots ("Espada Vil Invernal [1]")
+        out["item"] = {i: v["identifiedDisplayName"] + (" [%d]" % v["slotCount"] if isinstance(v.get("slotCount"), int)
+                                                         and v["slotCount"] > 0 else "")
+                       for i, v in items.items()
+                       if isinstance(i, int) and isinstance(v, dict) and isinstance(v.get("identifiedDisplayName"), str)
+                       and v["identifiedDisplayName"].strip()}
     except OSError:
         pass
     col = {"en": 0, "pt": 1, "es": 2}[lang]
