@@ -1926,6 +1926,20 @@ CATALOG = {
     "%s (área no chão)": ("%s (ground area)", "%s (área en el suelo)"),
     "No chão: %s começou": ("On the ground: %s started", "En el suelo: %s empezó"),
     "No chão: %s acabou": ("On the ground: %s ended", "En el suelo: %s terminó"),
+    "No chão: %s perdeu %d de %d células": ("On the ground: %s lost %d of %d cells",
+                                             "En el suelo: %s perdió %d de %d celdas"),
+    "perdeu %d de %d células": ("lost %d of %d cells", "perdió %d de %d celdas"),
+    "apagadas por %s (%s)": ("erased by %s (%s)", "borradas por %s (%s)"),
+    "pelo golpe que acertou: o jogo não manda esse status": (
+        "from the hit that landed: the game does not send this status",
+        "por el golpe que acertó: el juego no envía este estado"),
+    "pelo uso: o jogo não manda esse status de outro jogador": (
+        "from the use: the game does not send this status for another player",
+        "por el uso: el juego no envía este estado de otro jugador"),
+    "No chefe: %s renovado": ("On the boss: %s renewed", "En el jefe: %s renovado"),
+    "+%d%% de dano recebido por %s, pelo golpe que acertou (o jogo não manda esse status)": (
+        "+%d%% damage taken for %s, from the hit that landed (the game does not send this status)",
+        "+%d%% de daño recibido por %s, por el golpe que acertó (el juego no envía este estado)"),
     "nível %d": ("level %d", "nivel %d"),
     "apagada por %s (%s)": ("erased by %s (%s)", "borrada por %s (%s)"),
     "+%d%% no dano de %s de quem bate de dentro da área (rAthena)": (
@@ -4549,6 +4563,41 @@ CATALOG.update({
                                               'la mediana entre una creación y la otra'),
     'FPS do jogo': ('Game FPS', 'FPS del juego'),
     'Travadas': ('Freezes', 'Congelamientos'),
+    # linhas de desempenho do modo produção (2026-12-01)
+    'O FPS de agora (amarelo abaixo de 60, vermelho abaixo de 30) e, ao lado, o pior e o melhor segundo desde a '
+    'primeira criação': (
+        'The FPS right now (yellow below 60, red below 30) and, beside it, the worst and the best second since the '
+        'first craft',
+        'El FPS de ahora (amarillo por debajo de 60, rojo por debajo de 30) y, al lado, el peor y el mejor segundo '
+        'desde la primera creación'),
+    'Travadas do jogo': ('Game freezes', 'Congelamientos del juego'),
+    'Quantas vezes o jogo travou por 0,3 s ou mais desde a primeira criação e a maior delas; amarela por 1 min '
+    'depois de uma': (
+        'How many times the game froze for 0.3 s or more since the first craft, and the longest; yellow for 1 min '
+        'after one',
+        'Cuántas veces el juego se congeló 0,3 s o más desde la primera creación y el mayor; amarilla durante 1 min '
+        'después de uno'),
+    'Picos de lag': ('Lag spikes', 'Picos de lag'),
+    'Respostas do servidor acima de 0,3 s com o jogo rodando normal (do seu clique à resposta) e, ao lado, a '
+    'resposta típica; amarela por 1 min depois de um pico': (
+        'Server responses above 0.3 s while the game was running normally (from your click to the response) and, '
+        'beside it, the typical response; yellow for 1 min after a spike',
+        'Respuestas del servidor de más de 0,3 s con el juego funcionando normal (de tu clic a la respuesta) y, al '
+        'lado, la respuesta típica; amarilla durante 1 min después de un pico'),
+    'Quebras do loop': ('Loop breaks', 'Cortes del bucle'),
+    'Quando um clique da macro de compras não pegou no jogo e a rodada saiu do ritmo: quantas vezes, a causa da '
+    'última e há quanto tempo; vermelha por 2 min': (
+        'When a click of the buying macro did not register in the game and the round lost its rhythm: how many '
+        'times, the cause of the last one and how long ago; red for 2 min',
+        'Cuando un clic de la macro de compras no se registró en el juego y la ronda perdió el ritmo: cuántas veces, '
+        'la causa de la última y hace cuánto; roja durante 2 min'),
+    'mín %d · máx %d': ('min %d · max %d', 'mín %d · máx %d'),
+    'maior %.1f s': ('longest %.1f s', 'mayor %.1f s'),
+    'resposta %d ms': ('response %d ms', 'respuesta %d ms'),
+    '%s · há %s': ('%s · %s ago', '%s · hace %s'),
+    'Comprar': ('Buy', 'Comprar'),
+    'compra': ('purchase', 'compra'),
+    'chat': ('chat', 'chat'),
     '%s de %s (%s)': ('%s of %s (%s)', '%s de %s (%s)'),
     'Mensagens "Sucesso"': ('"Success" messages', 'Mensajes "Éxito"'),
     'o jogo diz uma por criação': ('the game says one per craft', 'el juego dice uno por creación'),
@@ -4609,9 +4658,12 @@ CATALOG.update({
     'Do produto da aba: quantas criações falharam e quanto isso é das tentativas': (
         'Of the tab\'s product: how many crafts failed and how much of the attempts that is',
         'Del producto de la pestaña: cuántas creaciones fallaron y cuánto es eso de los intentos'),
-    'Do produto da aba: criando, comprando (loja ou sentado) e parado, numa faixa só': (
-        'Of the tab\'s product: crafting, buying (shop or sitting) and stopped, in one bar',
-        'Del producto de la pestaña: creando, comprando (tienda o sentado) y parado, en una sola franja'),
+    'Do produto da aba: criando, comprando (loja ou sentado) e parado, numa faixa só; no fim da lista, fica sempre '
+    'embaixo': (
+        'Of the tab\'s product: crafting, buying (shop or sitting) and stopped, in one bar; at the end of the list, '
+        'it always stays at the bottom',
+        'Del producto de la pestaña: creando, comprando (tienda o sentado) y parado, en una sola franja; al final '
+        'de la lista, queda siempre abajo'),
     'O zeny gasto nas compras do NPC na sessão': ('The zeny spent buying from the NPC in the session',
                                                   'El zeny gastado en las compras del NPC en la sesión'),
     'Do produto da aba, com os preços de venda da Bancada': ('Of the tab\'s product, with the Potion Bench selling '
@@ -4735,12 +4787,11 @@ CATALOG.update({
     'Aparece por 20 s nesta posição, no momento que você escolheu nos avisos abaixo': (
         'Shows for 20 s in this position, at the moment you chose in the alerts below',
         'Aparece por 20 s en esta posición, en el momento que elegiste en los avisos de abajo'),
-    'SOR, DES, INT, CRV e ASPD de agora, cada um num retângulo de uma cor; como a última da lista, fica sempre na '
-    'última linha do widget': (
-        'LUK, DEX, INT, CRT and ASPD right now, each in a box of its own color; as the last of the list, it always '
-        'stays on the widget\'s last row',
-        'SUE, DES, INT, CRT y ASPD de ahora, cada uno en un recuadro de un color; como la última de la lista, queda '
-        'siempre en la última fila del widget'),
+    'SOR, DES, INT, CRV e ASPD de agora, cada um num retângulo de uma cor; no fim da lista, fica sempre embaixo': (
+        'LUK, DEX, INT, CRT and ASPD right now, each in a box of its own color; at the end of the list, it always '
+        'stays at the bottom',
+        'SUE, DES, INT, CRT y ASPD de ahora, cada uno en un recuadro de un color; al final de la lista, queda '
+        'siempre abajo'),
     'Linhas do widget em produção (as de cima primeiro; as setas sobem e descem cada linha; cabem tantas quantas '
     'linhas o widget tiver)': (
         'Widget lines in production (top ones first; the arrows move each line up and down; as many fit as the widget '

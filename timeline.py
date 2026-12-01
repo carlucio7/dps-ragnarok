@@ -29,10 +29,10 @@ HP_STEP_MS = 1000             # sem golpes, a curva de HP ganha um ponto por seg
 HP_FLOOR = 0.005              # chefe com modelo, vivo: a curva estimada não encosta no zero antes da morte
 HP_FIT = (0.5, 1.5)           # quanto a regeneração do modelo pode ser ajustada para a curva fechar na morte
 # faixas ligadas ao abrir (as outras aparecem desligadas na lista)
-DEFAULT_ON = {dd.DARK_CLAW, dd.FLORESCER, 1402, dd.MAX_PAIN}
+DEFAULT_ON = {dd.DARK_CLAW, dd.FLORESCER, 1402, dd.MAX_PAIN, dd.RAID}   # RAID: o Ataque Surpresa (o usuário pediu para ver)
 # cores das faixas (o resto usa a paleta dos jogadores)
 LANE_COLORS = {dd.DARK_CLAW: "#a78bfa", dd.FLORESCER: "#4ade80", 1402: "#f59e0b", dd.MAX_PAIN: "#ef4444",
-               1142: "#22d3ee", dd.VENOM_IMPRESS: "#a3e635"}
+               1142: "#22d3ee", dd.VENOM_IMPRESS: "#a3e635", dd.RAID: "#f9a8d4"}
 EVENT_COLORS = {"boss": "#f97316", "reflect": "#ef4444", "claw": "#a78bfa", "strong": "#fbbf24", "elo": "#38bdf8",
                 "res": "#4ade80", "lex": "#e879f9"}
 # força de cada golpe no chefe pela fração do HP que ele tirou: abaixo de 0,5%, de 0,5% a 1%, acima de 1% e acima
@@ -84,6 +84,7 @@ CLOCK_MS = 2010               # período do relógio quando a luta não dá para
 PHASE_LIMITS = {1: 0.90, 2: 0.60}   # vida que encerra a fase: 90% na 1 (perdeu 10%) e 60% na 2 (o usuário)
 WINDOW_COLOR = "#bfdbfe"      # azul bem claro (o usuário: "Tente um azul claro, branco ou algo próximo")
 DEATH_COLOR = "#f87171"
+BLESS_COLOR = "#fcd34d"       # Bênção da Natureza (Animista), no membro do grupo que a recebeu
 
 
 def clock(c, aids):
@@ -410,6 +411,27 @@ def build(c, key, rng=None):
     # Alívio do chefe: um trecho por nível, com a redução de dano (as Almas vivas sobem o nível)
     relief = sorted((max(s, t0), min(st_end(a, ef, s, e), t1), "-%d%%" % c.status_val.get((a, RELIEVE, s), 0))
                     for a, ef, s, e in c.statuses() if a in x.boss_aids and ef == RELIEVE and e >= t0 and s <= t1)
+    # o Ataque Surpresa que veio do golpe (x.raid: o servidor não manda o status): o trecho diz o +15%, e a lista diz
+    # quem acertou (cada acerto renova os 10 s)
+    raid_events = []
+    lane = next((l for l in lanes if l["key"] == "st%d" % dd.RAID), None) if x.raid else None
+    if lane is not None:
+        raid_name = lane["name"]
+        lane["items"] = [(s, e, "+%d%%" % dd.RAID_BOSS_PCT) for s, e in lane["items"]]
+        lane["own_events"] = True
+        raid_hits = sorted((h.t, h.src) for h in x.hits if h.skill == dd.RAID_SKILL and h.dmg > 0 and h.dst_raw in x.raid)
+        for s, e in dd._merge([sp for v in x.raid.values() for sp in v]):
+            for k, (t, a) in enumerate(h for h in raid_hits if s <= h[0] <= e):
+                if t0 <= t <= t1:
+                    raid_events.append(dict(
+                        t=t, kind="status", lane=lane["key"], aid=a, who=c.name_of(a), value=None,
+                        what=(_("No chefe: %s começou") if k == 0 else _("No chefe: %s renovado")) % raid_name,
+                        detail=_("+%d%% de dano recebido por %s, pelo golpe que acertou (o jogo não manda esse "
+                                 "status)") % (dd.RAID_BOSS_PCT, dd._secs(dd.RAID_MS))))
+            if t0 <= e <= t1 and e < c.now:
+                raid_events.append(dict(t=e, kind="status", lane=lane["key"], aid=None, who="", value=None,
+                                        what=_("No chefe: %s acabou") % raid_name,
+                                        detail=_("durou %s") % dd._secs(e - s)))
     if relief:
         lanes.insert(0, _lane("st%d" % RELIEVE, _("Alívio (redução de dano)"), "span", "#94a3b8", True, relief))
     # propriedade e tamanho do chefe, nas lutas em que ele troca: logo abaixo do Alívio
@@ -439,6 +461,14 @@ def build(c, key, rng=None):
                 u = an.area_eraser(c, a, e) if cause else None
                 if u is not None and not c.is_friendly(u[2]):
                     area_cuts[a["skill"]].append((e, cause))    # o ✕ no fim do trecho, na faixa da área
+            # o monstro que apagou só um pedaço (o Ganbantein leva as células até 4 de onde cai): o ✕ no meio do
+            # trecho, e o resto segue no chão (o usuário, 2026-11-30: "O ganbantein queimou ou não o vulcão?")
+            for tc, n, total, u in an.area_bites(c, a, s, e):
+                if t0 <= tc <= t1:
+                    why = an.area_bite_text(c, u)
+                    area_cuts[a["skill"]].append((tc, _("perdeu %d de %d células") % (n, total) + " · " + why))
+                    area_events.append(dict(base, t=tc, what=_("No chão: %s perdeu %d de %d células") % (name, n, total),
+                                            detail=why))
     for skill, spans in sorted(area_spans.items()):
         lane = _lane("ar%d" % skill, meter.skill_name(skill), "span", AREA_COLORS.get(skill, "#94a3b8"),
                      skill not in AREA_OFF, [tuple(sp) for sp in dd._merge(spans)])
@@ -493,6 +523,43 @@ def build(c, key, rng=None):
                                       detail=meter.transform_mob_name(m) or ""))
             if e <= t1 and e < c.now:        # acabou (no tempo ou numa morte): sem dizer que "morreu"
                 tf_events.append(dict(base, t=e, what=_("Transformação acabou"), detail=_("durou %s") % dd._secs(e - s)))
+
+    # Bênção da Natureza do Animista: 10 s de P.ATQ e S.ATQM no membro do grupo que a recebeu (depois, 1 min sem
+    # poder receber de novo); uma faixa com um trecho por bênção e o nome de quem recebeu
+    bless_name = meter.skill_name(dd.BLESSING_SKILL)
+    bless, bless_events = [], []
+    seen_bless = [(a, s, e) for a, ef, s, e in c.statuses() if ef == dd.BLESSING and a in pset]
+    blessed = []                       # (quem recebeu, início, fim, quem deu, saiu do uso?)
+    for a, s, e in seen_bless:
+        giver = next((u[2] for u in c.uses if u[4] == dd.BLESSING_SKILL and u[3] == a and -2000 <= s - u[0] <= 1000),
+                     None)
+        blessed.append((a, s, e, giver, False))
+    # o status da Bênção de outro jogador não chega a quem grava (o Animista que lançou só vê o uso, no
+    # RagnarokReplay_0222): os 10 s saem do uso, até a morte de quem recebeu
+    for u in c.uses:
+        if u[4] != dd.BLESSING_SKILL or u[3] not in pset:
+            continue
+        if any(a == u[3] and -2000 <= s - u[0] <= 1000 for a, s, _e in seen_bless):
+            continue
+        end = u[0] + dd.BLESSING_MS
+        died = next((t for t, a2 in c.death_log if a2 == u[3] and u[0] < t < end), None)
+        blessed.append((u[3], u[0], died if died is not None else end, u[2], True))
+    for a, s, e, giver, inferred in sorted(blessed, key=lambda r: r[1]):
+        if e < t0 or s > t1:
+            continue
+        bless.append((max(s, t0), min(e, t1), c.name_of(a)))
+        base = dict(kind="bless", lane="bless", aid=a, who=c.name_of(a), value=None, target=giver)
+        if s >= t0:
+            detail = _("de %s") % c.name_of(giver) if giver is not None else ""
+            if inferred:
+                detail += (" · " if detail else "") + _("pelo uso: o jogo não manda esse status de outro jogador")
+            bless_events.append(dict(base, t=s, what=_("%s começou") % bless_name, detail=detail))
+        if e <= t1 and e < c.now:
+            bless_events.append(dict(base, t=e, what=_("%s acabou") % bless_name, detail=_("durou %s") % dd._secs(e - s)))
+    if bless:
+        lane = _lane("bless", bless_name, "span", BLESS_COLOR, True, sorted(bless))
+        lane.update(own_events=True, player=True)
+        lanes.append(lane)
 
     def tf_at(h):
         """O monstro da transformação de quem deu o golpe `h` naquele instante (o Grand Pere), ou None. Só os golpes
@@ -708,12 +775,18 @@ def build(c, key, rng=None):
     # mortes: uma faixa contínua de cada morte até a volta; com mais de um morto, o número no trecho e os nomes no
     # mouse (o usuário, 2026-11-25: "a morte de um jogador como uma faixa continua e não apenas um ponto"). Cada morte
     # e ressurreição continua na lista de eventos
+    # as mortes de todo o gráfico, com a folga antes e depois da luta, como na lista (o usuário, 2026-11-30: "Não to
+    # vendo a parte de morte": no RagnarokReplay_0222 o Cardeal morreu 2,4 s depois do último golpe visto, e a faixa
+    # só pegava as mortes até 1 s depois da luta); quem já estava morto antes do gráfico e voltou nele, do começo
     dead_links = {}
     for a in pset:
-        sp = [(s, min(b, t1)) for s, b in x.dead_at(a) if s <= t1 and b >= t0]
+        sp = [(s, min(b, t1)) for s, b in x.dead_at(a, t0, t1) if s <= t1 and b >= t0]
+        for t, a2 in c.res_log:
+            if a2 == a and t0 < t <= t1 and not any(s <= t <= b for s, b in sp):
+                sp.append((t0, t))
         if sp:
-            dead_links[a] = sp
-    if dead_links:
+            dead_links[a] = sorted(sp)
+    if dead_links or any(e["lane"] == "deaths" for e in events):
         items = [(s, e, "", _("Mortos: %s") % ", ".join(sorted((c.name_of(a) for a in who), key=str.lower)))
                  for s, e, who in devotion_spans(dead_links, t1) if e > s]
         lanes.append(_lane("deaths", _("Mortes"), "span", DEATH_COLOR, True, items))
@@ -769,7 +842,7 @@ def build(c, key, rng=None):
                 events=events, hit_events=hit_events,
                 marks=sorted(marks), players=order, party=set(x.party), dmg=dmg,
                 names={a: c.name_of(a) for a in order}, starts=starts, phase_dmg=dd.phase_damage(x),
-                lane_events=status_events(c, lanes) + area_events + dev_events + tf_events,
+                lane_events=status_events(c, lanes) + area_events + dev_events + tf_events + bless_events + raid_events,
                 windows=windows)
 
 

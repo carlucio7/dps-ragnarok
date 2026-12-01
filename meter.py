@@ -780,6 +780,7 @@ class Combat:
         self.item_share = []          # (t, 0/1): itens do grupo (1 = o que um pega é dividido no grupo; só o 0x07d8)
         self.party_info = {}          # aid -> dict(name, job, level, map, online, leader): o que o jogo diz do grupo
         self.party_maps = collections.defaultdict(list)   # aid -> [(t, mapa ou "" se offline)]
+        self.roster_at_start = False  # o cabeçalho trouxe o retrato do grupo (quem não está nele entrou depois)
         self.party_name = ""
         self.party_pos = collections.defaultdict(list)    # aid -> [(t, x, y)]: membro do grupo no minimapa
         # aid -> [t]: o membro do grupo deu sinal no mapa de quem grava (a vida e a posição no minimapa, que o jogo só
@@ -1855,10 +1856,15 @@ class Combat:
                 self.status_after[(aid, efst, start)] = t
                 return
             # acabou sem o início ter aparecido: o jogador já estava com ele quando a gravação começou
-            # (só os seus buffs vêm prontos no início; os dos outros só aparecem quando acabam)
+            # (só os seus buffs vêm prontos no início; os dos outros só aparecem quando acabam). Em vários buffs o
+            # "começou" de outro jogador nunca chega, só o fim (o Despertar do Balaio de Gato): cada fim é um efeito
+            # que durou no máximo o tempo que o jogo mandou para ele nesta gravação
             e = self.entities.get(aid)
-            if first and t > 0 and (aid == self.me or (e is not None and e.kind == "pc")):
-                self.status_log.append((aid, efst, 0, t))
+            if t > 0 and (aid == self.me or (e is not None and e.kind == "pc")):
+                if first:
+                    self.status_log.append((aid, efst, self._unseen_start(aid, efst, t), t))
+                elif key not in self.status_seen and self.status_total.get(efst):
+                    self.status_log.append((aid, efst, self._unseen_start(aid, efst, t), t))
             return
         del self.status_on[key]
         self.status_due.pop(key, None)
@@ -1868,6 +1874,19 @@ class Combat:
             if t - self._alerted.get(efst, -10 ** 9) > 10000:
                 self._alerted[efst] = t
                 self.alert(t, "buff", _("%s acabou") % status_name(efst))
+
+    def _unseen_start(self, aid, efst, t):
+        """Começo de um status que só apareceu ao acabar, em t. Sem saber a duração: o começo da gravação (ele já estava
+        ativo). Com a maior duração que o jogo mandou para esse efeito nesta gravação (de quem grava ou de outro), ele
+        não pode ter começado antes de t menos ela; o uso da skill que o põe, por ele ou nele, visto nesse intervalo,
+        diz quando começou (no RagnarokReplay_0222 o Despertar de 12 s do Mestre Celestial aparecia de 0:00 a 7:54)."""
+        longest = self.status_total.get(efst)
+        if not longest or longest >= t:
+            return 0
+        lo = t - longest - STATUS_GRACE_MS
+        skills = set((EFST.get(str(efst)) or {}).get("s") or ())
+        used = [u[0] for u in self.uses if lo <= u[0] <= t and u[4] in skills and aid in (u[1], u[2], u[3])]
+        return max(used) if used else t - longest
 
     def lasting(self, efst, sts=None):
         """[(início, fim)] de um status de quem grava que não acaba com a morte (VIP, manuais, Milagre...):
@@ -2877,6 +2896,7 @@ class ReplayFile:
                     # fluxo só chega quando alguém troca de mapa ou sai do jogo)
                     for m in rrf.party_at_start(h, buf):
                         self.combat.on_party_member(0, m)
+                        self.combat.roster_at_start = True
                     first_pos = rrf.initial_positions(h, buf)
                     for e in rrf.initial_entities(h, buf) + rrf.moving_entities(h, buf):
                         self.combat.add_entity(e)

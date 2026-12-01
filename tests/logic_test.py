@@ -2455,6 +2455,92 @@ gal = aal.get("Ganbantein apagou áreas do grupo", {})
 check(gal.get("sev") == 0 and gal.get("who") == "Tester 1×" and "1 vez(es)" in gal.get("detail", "")
       and "Vulcão 1×" in gal["detail"] and "Ganbantein apagou áreas do grupo" not in bal,
       "Dedo Duro: resumo do Ganbantein que apagou áreas, com em cima de quem caiu -> %s" % gal)
+# --- 2026-11-30 (RagnarokReplay_0222 e dsads.rrf): o Ganbantein que apaga só um pedaço do Vulcão, a morte logo
+# depois do último golpe, o Ataque Surpresa (pelo golpe: o servidor não manda o status) e a Bênção da Natureza
+
+
+def partial_fight(recast=False):
+    """Vulcão 3×3 sob quem grava (99..101, 94..96) e um Ganbantein do chefe em (104, 99): o 9×9 dele leva só as 4
+    células de x 100..101, y 95..96 aos 4 s, e as outras 5 ficam até 9 s. Com `recast`, o Elementalista refaz o
+    Vulcão aos 9 s no mesmo lugar (a troca não é motivo de faltar)."""
+    ev = [(0, at(fr.spawn(ABOSS, "mob", 1038, "Chefe", boss=2), 100, 100)),
+          (0, fr.spawn(EM, "pc", 4261, "Elementa")), (100, fr.party_hp(EM, 50000, 50000)), (0, fr.stop(ME, 100, 95))]
+    ev += [(1000 + i * 1000, fr.skill_damage(ME, ABOSS, AHIT, skill=2218, hits=1)) for i in range(12)]
+    ev += [(500, fr.ground_skill(EM, 285, 5, 100, 95))]
+    ev += [(500, fr.ground_area(8000 + i, EM, 99 + i % 3, 94 + i // 3, 0x9A, 5)) for i in range(9)]
+    bit = [i for i in range(9) if 99 + i % 3 >= 100 and 94 + i // 3 >= 95]
+    ev += [(4000, fr.ground_skill(ABOSS, 483, 65535, 104, 99))] + [(4000, fr.ground_gone(8000 + i)) for i in bit]
+    ev += [(9000, fr.ground_gone(8000 + i)) for i in range(9) if i not in bit]
+    if recast:
+        ev += [(9000, fr.ground_skill(EM, 285, 5, 100, 95))]
+        ev += [(9000, fr.ground_area(8100 + i, EM, 99 + i % 3, 94 + i // 3, 0x9A, 5)) for i in range(9)]
+    ev += [(13500, fr.vanish(ABOSS, 1))]
+    return combat_of(fr.build(ME, sorted(ev, key=lambda e: e[0]))[0])
+
+
+cp = partial_fight()
+dp = tl.build(cp, ABOSS)
+vp = next(l for l in dp["lanes"] if l["key"] == "ar285")
+pev = [(e["t"], e["what"], e["detail"]) for e in dp["lane_events"] if e["kind"] == "area"]
+check(vp["items"] == [(500, 9000)] and vp["cuts"] == [(4000, "perdeu 4 de 9 células · apagadas por Ganbantein (Chefe)")]
+      and (4000, "No chão: Vulcão perdeu 4 de 9 células", "apagadas por Ganbantein (Chefe)") in pev
+      and [b[:3] for b in an.area_bites(cp, cp.areas[0], 500, 9000)] == [(4000, 4, 9)],
+      "linha do tempo: o Ganbantein que leva só um pedaço do Vulcão (o 9×9 dele pega 4 das 9 células) ganha o ✕ no "
+      "meio do trecho, com quantas células se foram; o resto segue no chão -> %s / %s" % (vp.get("cuts"), pev))
+rp = dd.analyze(partial_fight(recast=True), ABOSS)
+check(not any("apagada por Vulcão" in a["detail"] for a in rp["alerts"])
+      and any(a["what"] == "Ganbantein apagou áreas do grupo" and "Vulcão 1×" in a["detail"] for a in rp["alerts"]),
+      "Dedo Duro: o Vulcão refeito em cima do que sobrou não vira motivo no alerta da área; o Ganbantein que levou um "
+      "pedaço segue no resumo dele -> %s" % [(a["what"], a["detail"]) for a in rp["alerts"]])
+RB, RA, RK, RN = 66000, 2611, 2612, 2613          # chefe, Cardeal, quem tem Ataque Surpresa, Animista
+ev = [(100, fr.spawn(RB, "mob", BETEL, "Betelgeuse", boss=2)), (100, fr.spawn(RA, "pc", 4256, "Card")),
+      (100, fr.spawn(RK, "pc", 4260, "Mand")), (100, fr.spawn(RN, "pc", 4308, "Ani"))]
+ev += [(150, fr.party_hp(a, 50000, 50000)) for a in (RA, RK, RN)]
+ev += [(t, fr.skill_damage(ME, RB, 1000000, hits=1)) for t in (1000, 2000, 3000, 4000, 5000)]
+ev += [(2500, fr.skill_damage(RK, RB, 700, skill=214, hits=1))]           # acertou: +15% por 10 s
+ev += [(1500, fr.skill_use(RN, RA, 5448))]                                 # só o uso: o status do outro não chega
+ev += [(2000, fr.skill_use(RN, ME, 5448)), (2000, fr.status(ME, 1378, True, 10000, 10000, 5)),
+       (12000, fr.status(ME, 1378, False))]
+ev += [(7400, fr.vanish(RA))]                                               # morreu 2,4 s depois do último golpe
+cr = combat_of(fr.build(ME, sorted(ev, key=lambda e: e[0]))[0])
+kr = next(f["key"] for f in dd.boss_fights(cr) if cr.entities[f["key"]].job == BETEL)
+dr = tl.build(cr, kr)
+lr = {l["key"]: l for l in dr["lanes"]}
+xr = dd.Ctx(cr, kr, None)
+check(lr.get("deaths", {}).get("bars") == [(7400, 8000, RA)]
+      and any(e["lane"] == "deaths" and e["t"] == 7400 for e in dr["events"]),
+      "linha do tempo: a morte 2,4 s depois do último golpe (na folga do gráfico) tem a listra, como na lista -> %s" % (
+          lr.get("deaths", {}).get("bars")))
+rr = dd.analyze(cr, kr)
+rrow = next((d for d in rr["debuffs"] if d["key"] == "deb|%d" % dd.RAID), {})
+check(xr.raid == {RB: [(2500, 12500)]} and lr.get("st395", {}).get("items") == [(2500, 8000, "+15%")]
+      and lr["st395"]["on"]
+      and any(e["lane"] == "st395" and e["what"] == "No chefe: Ataque Surpresa começou" and e["aid"] == RK
+              for e in dr["lane_events"])
+      and not any("Ataque Surpresa" in a["what"] for a in rr["alerts"])
+      and not rrow.get("bad") and "pelo golpe que acertou" in rrow.get("note", ""),
+      "Ataque Surpresa que acertou (o servidor não manda o status): +15%% no chefe por 10 s na Linha do tempo, e no "
+      "Dedo Duro só a linha da tabela, sem o \"nunca apareceu no chefe\" nem cobrança -> %s %s %s" % (
+          xr.raid, lr.get("st395", {}).get("items"), rrow))
+bl = lr.get("bless", {})
+check([it[:2] for it in bl.get("items", [])] == [(1500, 7400), (2000, 8000)] and bl.get("player")
+      and any(e["lane"] == "bless" and e["aid"] == RA and "pelo uso" in e["detail"] for e in dr["lane_events"])
+      and any(e["lane"] == "bless" and e["aid"] == ME and e["detail"] == "de Ani" for e in dr["lane_events"]),
+      "Bênção da Natureza: a faixa em quem recebeu, pelo status (quem grava) ou pelo uso (o status de outro jogador "
+      "não chega), até a morte -> %s" % bl.get("items"))
+# Despertar do Balaio de Gato (RagnarokReplay_0222): de outro jogador só chega o fim. O começo vem do uso da skill
+# ou, sem ele, da duração que o jogo mandou (12 s em quem grava), e cada fim vira um trecho; antes, o primeiro ia do
+# começo da gravação até o fim (0:00 a 7:54) e os outros sumiam
+ev = [(100, fr.spawn(2621, "pc", 4308, "Ani")), (100, fr.spawn(2622, "pc", 4302, "Sky")),
+      (5000, fr.status(ME, 953, True, 12000, 12000, 100)), (17000, fr.status(ME, 953, False)),
+      (17000, fr.status(2622, 953, False)),                                   # o 1º fim do outro, sem o começo
+      (30000, fr.skill_use(2622, 2622, 5053)), (40000, fr.status(2622, 953, False)),    # o uso diz quando começou
+      (60000, fr.status(2622, 953, False))]                                  # sem uso: a duração conhecida
+cbw = combat_of(fr.build(ME, sorted(ev, key=lambda e: e[0]))[0])
+sbw = sorted((s, e) for a, ef, s, e in cbw.statuses(2622) if ef == 953)
+check(sbw == [(5000, 17000), (30000, 40000), (48000, 60000)],
+      "status de outro jogador que só aparece ao acabar (o Despertar do Balaio de Gato): o começo vem do uso da "
+      "skill ou da duração que o jogo mandou, e cada fim vira um trecho -> %s" % sbw)
 # rajada do chefe: células diferentes em menos de 200 ms são usos diferentes; a mesma célula repetida, não
 ev = [(0, fr.spawn(ABOSS, "mob", 1038, "Chefe", boss=2)), (100, fr.ground_skill(ABOSS, 483, 65535, 10, 10)),
       (150, fr.ground_skill(ABOSS, 483, 65535, 10, 15)), (160, fr.ground_skill(ABOSS, 483, 65535, 10, 15))]
@@ -5773,8 +5859,8 @@ check(not c_ck.prod.crafts and len(c_ck.prod.fails) == 1 and c_ck.prod.fails[0][
 # teste35; peso verde de 85% a 89%, vermelho a partir de 90%)
 _old = {"prod": {"lines": ["alert", "items", "rate", "chance", "stock", "weight", "no_mat", "time"]}}
 _ls = prodmod.settings(_old)["lines"]
-check(_ls == ["alert", "items", "avg_min", "avg_hour", "rate", "chance", "stock", "weight", "fails", "time",
-              "attrs"]
+check(_ls == ["alert", "items", "avg_min", "avg_hour", "rate", "chance", "stock", "weight", "fails",
+              "fps", "freezes", "lag", "breaks", "time", "attrs"]
       and prodmod.settings({})["lines"] == prodmod.DEFAULT_LINES
       and [prodmod.rate_level({}, v) for v in (1300, 1200, 1100, 800, 799)] == ["good", "mid", "mid", "mid", "bad"]
       and [prodmod.weight_level(v) for v in (50, 84.9, 85, 89.9, 90, 95)] == [None, None, "good", "good", "bad", "bad"],
@@ -6059,10 +6145,81 @@ check(prodmod.trigger_replay(c_pd) == "replay" and prodmod.trigger_replay(_NoCra
       and prodmod.attr_values(_Stats38(), _v38, _s38) == [("luk", 336, "replay"), ("dex", 120, "replay"),
                                                          ("int", 130, "replay"), ("crt", 100, "default"),
                                                          ("aspd", 193.0, "replay")]
-      and prodmod.DEFAULT_LINES[-1] == "attrs" and prodmod.settings(_cf38)["lines"] == ["alert", "items", "attrs"]
-      and prodmod.settings(_cf38b)["lines"] == ["alert"],
+      and prodmod.DEFAULT_LINES[-2:] == ["attrs", "time"]
+      and prodmod.settings(_cf38)["lines"] == ["alert", "items", "fps", "freezes", "lag", "breaks", "attrs"]
+      and prodmod.settings(_cf38b)["lines"] == ["alert", "fps", "freezes", "lag", "breaks"],
       "replay aberto com criação pergunta pelo modo produção; atributos: o que o jogo mostra (SOR com o bônus, ASPD "
       "como a janela), a CRV da Bancada quando o replay não diz; a linha entra no fim da lista de quem já tinha uma")
+
+# desempenho no modo produção (o usuário, 2026-12-01: travadas, FPS mínimo e máximo, picos de lag e as quebras do loop
+# de compras; "Pode adicionar as 4 faixas"). Quem tinha os atributos no meio da lista (como o usuário, com o "time"
+# depois deles) recebe as 4 acima dos dois (o usuário: "Por padrão coloque a faixa de atributos e criando/comprando
+# abaixo de todas"); o pé que fecha a lista fica preso embaixo
+_cfp = {"prod": {"lines": ["items", "rate", "avg_min", "avg_hour", "chance", "stock", "fails", "weight", "attrs", "time"],
+                 "lines_v": 3}}
+check(prodmod.settings(_cfp)["lines"][-6:] == ["fps", "freezes", "lag", "breaks", "attrs", "time"]
+      and prodmod.settings(_cfp)["lines_v"] == prodmod.LINES_V and set(prodmod.PERF_LINES) <= set(prodmod.LINE_KEYS)
+      and prodmod.bottom_lines(["items", "attrs", "time"]) == ["attrs", "time"]
+      and prodmod.bottom_lines(["time", "items", "attrs"]) == ["attrs"]
+      and prodmod.bottom_lines(["attrs", "items"]) == [],
+      "as 4 linhas de desempenho entram na lista de quem já tinha uma -> %s" % prodmod.settings(_cfp)["lines"])
+# o cliente grava os próprios cliques (0x08ae): do clique à resposta é o tempo de resposta; a janela Comprar/Vender sem o
+# Comprar em 1,5 s é uma quebra, e a quantidade no chat logo depois é a mesma quebra
+_uip = lambda code, b=185: struct.pack("<HHHiiiii", 0x08AE, 0x0384, 26, code, b, 0, 0, 0)  # noqa: E731
+_tp = prodmod.Tracker(1)
+_tp.crafts.append([1000, 1100004, 12, 2497, 10, False, ()])
+_tp.feed(1100, rrf.P_UI, _uip(0x5E))
+_tp.feed(1137, rrf.P_MSG_SKILL, struct.pack("<HHI", 0x07E6, 2497, 1574))
+_tp.feed(2000, 0x00C4, struct.pack("<HI", 0x00C4, 863))
+_tp.feed(2860, rrf.P_UI, _uip(0x19, 225))
+_tp.feed(2890, rrf.P_SHOP_LIST, struct.pack("<HH", 0x0B77, 4))
+_tp.feed(3400, rrf.P_UI, struct.pack("<HHHiiiii", 0x08AE, 0x0385, 26, 0x17, 87, 41, 3, -1))
+_tp.feed(0, rrf.P_UI, struct.pack("<HHHiii", 0x08AE, 0x0386, 18, 15, 1, 3) + b"340")   # o texto, com tempo 0
+_tp.feed(4500, rrf.P_UI, _uip(0x0F))
+_tp.feed(4900, rrf.P_UI, _uip(0x17))
+_tp.feed(5300, 0x00CA, struct.pack("<HB", 0x00CA, 0))
+_tp.feed(6000, 0x00C4, struct.pack("<HI", 0x00C4, 858))
+_tp.feed(7600, rrf.P_CHAT_SELF, struct.pack("<HH", 0x008E, 18) + b"Tester : 340\0")
+_tp.feed(40000, rrf.P_MOVE_SELF, bytes(12))
+check(_tp.rtt == [(1100, 37), (2860, 30), (4900, 400)] and _tp.slow == [(4900, 400)]
+      and _tp.breaks == [[6000, "deal", 7600]],
+      "tempo de resposta do clique gravado à resposta; quebra quando o Comprar não pega (a quantidade no chat é a "
+      "mesma); andar longe da produção não conta -> %s %s" % (_tp.rtt, _tp.breaks))
+_tw = prodmod.Tracker(1)
+_tw.crafts.append([1000, 1100004, 12, 2497, 10, False, ()])
+_tw.feed(2000, rrf.P_MSG_SKILL, struct.pack("<HHI", 0x07E6, 2497, 1573))
+_tw.feed(4500, rrf.P_MOVE_SELF, bytes(12))
+_tw.feed(9000, rrf.P_MOVE_SELF, bytes(12))
+_tb = prodmod.Tracker(1)
+_tb.crafts.append([1000, 1100004, 12, 2497, 10, False, ()])
+_tb.feed(2000, rrf.P_UI, struct.pack("<HHHiiiii", 0x08AE, 0x0385, 26, 0x17, 87, 41, 3, -1))
+_tb.feed(2500, rrf.P_UI, _uip(0x0F))
+_tb.feed(6000, 0x00C4, struct.pack("<HI", 0x00C4, 858))
+check([b[:2] for b in _tw.breaks] == [[4500, "walk"]] and [b[:2] for b in _tb.breaks] == [[2500, "buy"]],
+      "andar logo depois do fim da criação (o Comprar caiu no chão) e a compra sem o Comprar da loja são quebras; "
+      "andar 7 s depois, não -> %s %s" % (_tw.breaks, _tb.breaks))
+_fr, _f = [], 0
+for _t in range(0, 10001, 250):
+    _fr.append((_t, _f))
+    _f += 8 if 5000 <= _t < 6000 else 40          # 160 FPS, com um segundo a 32
+_fw = prodmod.FrameWatch()
+_part = _fr[:15]
+_fw.update(_part, 0)
+_lo15 = _fw.lo
+_part += _fr[15:]                                 # ao vivo a lista cresce: lê só o que chegou
+_fw.update(_part, 0)
+_tq = prodmod.Tracker(1)
+_tq.crafts.append([1000, 1100004, 12, 2497, 10, False, ()])
+_tq.slow += [(5100, 400), (9000, 450)]
+_tq.rtt += [(4000, 36), (5100, 400), (9000, 450), (9500, 38)]
+_ps = prodmod.perf_summary(_tq, _fr, [(5000, 5400), (8000, 8100), (300, 900)], prodmod.FrameWatch())
+check(_lo15 == 160 and round(_fw.lo) == 32 and round(_fw.hi) == 160 and round(prodmod.FrameWatch.now(_fr)) == 160
+      and _ps["freezes"] == 1 and _ps["worst"] == 400 and _ps["spikes"] == 1 and _ps["spike_t"] == 9450
+      and _ps["typical"] == 219.0 and _ps["breaks"] == 0 and round(_ps["fps_min"]) == 32
+      and prodmod.perf_summary(prodmod.Tracker(1), _fr, [], prodmod.FrameWatch()) is None
+      and [prodmod.ago_text(v) for v in (0, 59999, 60000, 7200000)] == ["0 s", "59 s", "1 min", "2 h"],
+      "FPS de agora, o pior e o melhor segundo (lidos aos poucos), travadas de 0,3 s ou mais, picos de lag fora das "
+      "travadas -> %s %s %s" % (_fw.lo, _fw.hi, _ps))
 
 # teste39: a frase do cartão em duas linhas quando não cabe numa (na troca de frase; senão, no último espaço que cabe)
 _m39 = lambda t: 6 * len(t)  # noqa: E731
@@ -7098,6 +7255,146 @@ _rr65 = xpmod.party_rate(_lo65, _rcfg65)
 check(_rr65 and _rr65["t0"] == 4 * 60000 and abs(_rr65["rate"] * 60000 - 100) < 1e-6,
       "membros matando longe: o ritmo vai da 1ª à 2ª leitura (%s XP/min, desde %s min)" % (
           _rr65 and round(_rr65["rate"] * 60000, 3), _rr65 and _rr65["t0"] / 60000.0))
+
+# depois da 2.0 (replays de um jogador num grupo de 12 na clock_01, 30/11): 1) no LATAM cada saída de membro passa a
+# divisão para "cada um com a sua" e o líder religa depois (de 4 s a 7,5 min); a tela não larga o que as leituras
+# mediram nesse meio tempo (caía de ~15% para ~1,6% e voltava) nem quando o grupo acaba; 2) nos primeiros 3 min num
+# mapa o cenário ainda não se sabe e, para somar a XP, vale o de logo depois; 3) o espírito do Mestre Elemental manda a
+# vida ao grupo como um membro e não conta no mapa, e quem entra no grupo depois não conta desde o começo do trecho
+
+
+def _longe73(end_ms, blip=None, alone=None):
+    """Quem grava mata 1 Poring por minuto; o membro 57502 anda longe (mata fora da tela), o 57501 fica parado. blip =
+    (de, até) em ms com a divisão desligada; alone = instante em que quem grava sai do grupo (o grupo acabou)."""
+    ev = [(0, fr.group_exp(1))]
+    for i in range(int(end_ms // 60000) + 1):
+        aid = 73100 + i
+        ev += [(10000 + i * 60000, fr.spawn(aid, "mob", 1002, "Poring", pos=(32, 31))),
+               (10500 + i * 60000, fr.skill_damage(ME, aid, 9000)), (10600 + i * 60000, fr.vanish(aid, 1))]
+    for i in range(int(end_ms // 20000) + 1):
+        ev.append((i * 20000, fr.stop(ME, 30, 30)))
+        ev.append((i * 20000 + 1, fr.party_pos(57502, 120 + (i * 9) % 60, 140 + (i * 7) % 60)))
+        ev.append((i * 20000 + 2, fr.party_pos(57501, 160, 150)))
+    if blip:
+        ev += [(blip[0], fr.group_exp(0)), (blip[1], fr.group_exp(1))]
+    if alone:
+        ev += [(alone, fr.group_exp(0)), (alone + 1, fr.party_leave(ME, "Tester"))]
+    ev = [e for e in ev if e[0] <= end_ms] + [(end_ms, fr.stop(ME, 30, 30))]
+    path = os.path.join(_tmp54, "grupo73_%d_%s_%s.rrf" % (end_ms, blip and blip[0], alone))
+    with open(path, "wb") as f:
+        f.write(fr.build(ME, sorted(ev, key=lambda e: e[0]), xp=(7213, 1000, 100000), party=_ros57,
+                         map_name="tst_fild57")[0])
+    rf = meter.ReplayFile(path, 15000)
+    rf.poll(max_bytes=1 << 30)
+    c = rf.combat
+    c.finished = False
+    return c
+
+
+def _reads73(c):
+    cfg = {}
+    xpmod.add_reading(c, cfg, 10 * 60000, 240, 3.0, 0.1)          # 200 XP por minuto desde o começo (1000 de 100000)
+    xpmod.add_reading(c, cfg, 18 * 60000, 240, 4.6, 0.1)
+    return cfg
+
+
+_end73 = 20 * 60000 + 10000
+_on73 = _longe73(_end73)
+_bl73 = _longe73(_end73, blip=(20 * 60000, 20 * 60000 + 30000))
+_on73c, _bl73c = _reads73(_on73), _reads73(_bl73)
+_eon73 = xpmod.party_est(_on73, _on73c, xpmod.estimate(_on73, _on73c))
+_ebl73 = xpmod.party_est(_bl73, _bl73c, xpmod.estimate(_bl73, _bl73c))
+_seen73 = xpmod.estimate(_bl73, _bl73c, (20 * 60000, _end73))["kill_xp"]
+_pace73 = xpmod.recent_pace(_bl73, _bl73c)
+check(not xpmod.unseen_now(_bl73, _bl73c) and xpmod.unseen_lately(_bl73, _bl73c)
+      and _eon73.get("party") == "leituras" and _ebl73.get("party") == "leituras"
+      and abs(_eon73["xp"] - (3600 + 200 * (_end73 - 18 * 60000) / 60000.0)) < 1e-6
+      and abs(_ebl73["xp"] - (3600 + 400 + _seen73)) < 1e-6 and abs(_ebl73["per_min"] - 200) < 1e-6
+      and _pace73 and abs(_pace73 - 200) < 1e-6,
+      "a divisão desligada por uma saída de membro: a tela segue nas leituras (%.0f com ela ligada, %.0f desligada há "
+      "10 s), o ritmo do grupo segue (%s/min)" % (_eon73["xp"], _ebl73["xp"], _pace73))
+_end73b = 25 * 60000
+_al73 = _longe73(_end73b, alone=19 * 60000)
+_al73c = _reads73(_al73)
+_eal73 = xpmod.party_est(_al73, _al73c, xpmod.estimate(_al73, _al73c))
+_seen73b = xpmod.estimate(_al73, _al73c, (19 * 60000, _end73b))["kill_xp"]
+_pace73b = xpmod.recent_pace(_al73, _al73c)
+check(xpmod.party_on_map(_al73, _end73b, raw=True) == 1 and not xpmod.unseen_lately(_al73, _al73c)
+      and _eal73.get("party") == "leituras" and abs(_eal73["xp"] - (3600 + 200 + _seen73b)) < 1e-6
+      and abs(_eal73["per_min"] - _eal73["xp"] * 60000.0 / _end73b) < 1e-6 and (_pace73b or 0) < 100,
+      "o grupo acabou (quem grava saiu aos 19 min): a XP segue a das leituras até ali mais os abates vistos depois "
+      "(%.0f), o ritmo por minuto vira a média da gravação e o da previsão vem dos abates (%s/min)" % (
+          _eal73["xp"], _pace73b and round(_pace73b, 3)))
+_pc73 = xpmod._pieces(_lo65, {}, 0, 5 * 60000)
+check([round(a / 60000.0, 2) for a, _b, _u in _pc73] == [0, 1, 2, 3, 4] and all(u for _a, _b, u in _pc73)
+      and xpmod.scenario(_lo65, {}, 60000)["kind"] == "vistos",
+      "os primeiros 3 min num mapa (a tela ainda diz abates à vista): para somar a XP vale o cenário de logo depois "
+      "(%s)" % [u for _a, _b, u in _pc73])
+
+
+def _elem73():
+    """O grupo do cabeçalho (quem grava e dois membros no mapa); o espírito de um Mestre Elemental perto manda a vida ao
+    grupo; um jogador manda um sinal ms antes de entrar no grupo aos 5 min."""
+    ev = [(0, fr.group_exp(1)), (1000, fr.spawn(73900, "elem", 20816, "Ardor", pos=(31, 31)))]
+    for i in range(30):
+        ev.append((i * 20000, fr.stop(ME, 30, 30)))
+        ev.append((i * 20000 + 1, fr.party_hp(73900, 5000, 9000)))
+    ev += [(299990, fr.party_hp(73950, 100, 100)), (300000, fr.party_member(73950, "Novo", "tst_fild57", 4256, 240))]
+    path = os.path.join(_tmp54, "grupo73_espirito.rrf")
+    with open(path, "wb") as f:
+        f.write(fr.build(ME, sorted(ev, key=lambda e: e[0]), xp=(7213, 1000, 100000), party=_ros57,
+                         map_name="tst_fild57")[0])
+    rf = meter.ReplayFile(path, 15000)
+    rf.poll(max_bytes=1 << 30)
+    return rf.combat
+
+
+_el73 = _elem73()
+check(73900 in _el73.party and _el73.roster_at_start and xpmod.party_on_map(_el73, 120000) == 3
+      and xpmod.party_on_map(_el73, 400000) == 4,
+      "o espírito do Mestre Elemental manda a vida ao grupo e não conta no mapa; quem entra aos 5 min conta dali em "
+      "diante (%d aos 2 min, %d aos 6 min)" % (xpmod.party_on_map(_el73, 120000), xpmod.party_on_map(_el73, 400000)))
+
+
+
+def _trip73(end_ms):
+    """O grupo "longe" no prt_fild08 (o 57502 anda longe), duas leituras (12 e 28 min) e uma ida à cidade de 2 min (40
+    a 42 min) com a volta ao mesmo mapa."""
+    ros = [(ME, "Tester", "prt_fild08"), (57501, "Cardeal", "prt_fild08"), (57502, "Outro", "prt_fild08")]
+    ev = [(0, fr.group_exp(1)), (40 * 60000, fr.map_move("prontera", 150, 150)),
+          (42 * 60000, fr.map_move("prt_fild08", 30, 30))]
+    for i in range(int(end_ms // 60000) + 1):
+        if 39 <= i <= 42:
+            continue
+        aid = 73300 + i
+        ev += [(10000 + i * 60000, fr.spawn(aid, "mob", 1002, "Poring", pos=(32, 31))),
+               (10500 + i * 60000, fr.skill_damage(ME, aid, 9000)), (10600 + i * 60000, fr.vanish(aid, 1))]
+    for i in range(int(end_ms // 20000) + 1):
+        ev.append((i * 20000, fr.stop(ME, 30, 30)))
+        ev.append((i * 20000 + 1, fr.party_pos(57502, 120 + (i * 9) % 60, 140 + (i * 7) % 60)))
+        ev.append((i * 20000 + 2, fr.party_pos(57501, 160, 150)))
+    ev = [e for e in ev if e[0] <= end_ms] + [(end_ms, fr.stop(ME, 30, 30))]
+    path = os.path.join(_tmp54, "grupo73_cidade_%d.rrf" % end_ms)
+    with open(path, "wb") as f:
+        f.write(fr.build(ME, sorted(ev, key=lambda e: e[0]), xp=(7213, 1000, 100000), party=ros,
+                         map_name="prt_fild08")[0])
+    rf = meter.ReplayFile(path, 15000)
+    rf.poll(max_bytes=1 << 30)
+    c = rf.combat
+    c.finished = False
+    cfg = {}
+    xpmod.add_reading(c, cfg, 12 * 60000, 240, 3.4, 0.1)
+    xpmod.add_reading(c, cfg, 28 * 60000, 240, 6.6, 0.1)
+    return c, cfg
+
+
+_tr73, _trc73 = _trip73(55 * 60000)
+_tb73, _tbc73 = _trip73(43 * 60000)
+check(xpmod._party_since(_tr73) == 0 and xpmod.unseen_now(_tr73, _trc73) and not xpmod.reading_wanted(_tr73, _trc73)
+      and not xpmod.unseen_now(_tb73, _tbc73) and xpmod.unseen_lately(_tb73, _tbc73)
+      and xpmod.party_est(_tb73, _tbc73, xpmod.estimate(_tb73, _tbc73)).get("party") == "leituras",
+      "a ida de 2 min à cidade não recomeça as leituras do mapa (a faixa não pede uma 3ª 13 min depois da volta); no "
+      "1º minuto de volta o cenário ainda não se sabe e o do grupo segue valendo")
 
 # teste64: a caça (o usuário, teste63: "Ao sair da Ordem dos desbravadores para Alberta por exemplo ele apitava alguma
 # coisa"). 1) A troca de mapa não relê as aparições antigas do MVP (cada uma tocava o som de novo) e um mapa sem MVP no

@@ -46,6 +46,39 @@ SHOP_MS = 15000                       # compra: o item entra logo depois da jane
 MOVE_MS = 1000                        # a saída do carrinho chega até ~10 ms antes da entrada na bolsa
 STOP_MS = 1500                        # intervalo entre criações acima disto é uma parada (a mediana é ~0,25 s)
 ZENY = 20                             # 0x00b1 tipo 20: zeny de quem grava
+# desempenho e quebras do loop de compras (o usuário, 2026-12-01: "verifique todos os meus replays de produção para
+# identificar travamentos do client, quedas bruscas de fps e, se possível, lag spikes... o loop de compras é quebrado
+# por algum motivo e precisa ser reiniciado"; depois "Pode adicionar as 4 faixas"). O cliente grava os próprios
+# cliques (rrf.P_UI): do clique à resposta do servidor é o tempo de resposta (mediana de 36 a 44 ms nos 10 replays;
+# toda resposta acima de 120 ms caiu numa travada do próprio jogo). As quebras começavam num clique da macro que o jogo
+# não registrou (o Comprar da janela Comprar/Vender, 2,3% das vezes, nos cliques de 5 ms); a quantidade no chat, o
+# zoom e o personagem andando vinham depois (o usuário: "O personagem andar ou dar zoom é resultado, não causa")
+UI_CLICKS, UI_BASKET = 0x0384, 0x0385  # rrf.P_UI: os cliques e a quantidade; o item posto na cesta da loja
+UI_CRAFT, UI_QTY, UI_DEAL, UI_BUY = 0x5E, 0x0F, 0x19, 0x17   # item escolhido no menu de criação, quantidade,
+                                                             # janela Comprar/Vender, Comprar da loja
+UI_DEAL_BUY = 225                     # na janela Comprar/Vender: o Comprar (outro valor: fechou sem comprar)
+P_DEAL = 0x00C4                       # ZC_SELECT_DEALTYPE: a janela Comprar/Vender do NPC abriu
+RESP_MAX_MS = 5000                    # clique sem resposta em 5 s: não conta
+LAG_SPIKE_MS = 300                    # resposta acima disto com o jogo rodando normal: pico de lag
+LAG_TYPICAL_N = 200                   # a resposta típica: a mediana das últimas
+FREEZE_MS = 300                       # travada do jogo (a mesma medida de stats.FREEZE_MS)
+DEAL_CLICK_MS = 1500                  # janela Comprar/Vender sem o Comprar em 1,5 s: o clique não pegou
+BUY_CLICK_MS = 3000                   # item na cesta sem o Comprar da loja em 3 s: a compra não foi confirmada
+LOOP_ACTIVE_MS = 15000                # só é quebra com a produção rodando: a última criação há menos de 15 s
+BREAK_MERGE_MS = 20000                # sinais a menos de 20 s um do outro: a mesma quebra
+# andar só é sinal logo depois do fim da criação ("Material não existe"), a hora em que a macro clica no NPC: no
+# Manipular Poção andar faz parte da rotina (o proc da bota; o 0191 deu 17 andadas assim)
+WALK_AFTER_NOMAT_MS = 6000
+# a causa de cada quebra é o primeiro sinal dela. O personagem andar vem de um clique em Comprar que caiu no chão
+# porque a janela do NPC não abriu
+BREAK_CAUSES = {"deal": "Comprar não pegou", "buy": "Compra não confirmada", "chat": "Quantidade foi para o chat",
+                "walk": "A janela do NPC não abriu"}
+# no widget, a causa curta (a coluna da direita tem 40% da linha)
+BREAK_SHORT = {"deal": "Comprar", "buy": "compra", "chat": "chat", "walk": "NPC"}
+RECENT_MS = 60000                     # travada ou pico de lag há menos de 1 min: a linha fica amarela
+BREAK_RECENT_MS = 120000              # quebra há menos de 2 min: vermelha
+FPS_LOW, FPS_BAD = 60, 30             # FPS de agora abaixo disso: amarelo, vermelho
+FPS_NOW_MS = 2000                     # o FPS de agora: a média dos últimos 2 s
 
 
 def _u16(d, o):
@@ -72,7 +105,13 @@ class Tracker:
         self.shop_t = []              # t de cada pacote de loja de NPC
         self.move_t = []              # t de cada saída do carrinho ou do armazém para a bolsa
         self.zeny = []                # (t, zeny)
+        self.rtt = []                 # (t do clique, ms): do clique que o cliente gravou à resposta do servidor
+        self.slow = []                # as respostas de LAG_SPIKE_MS ou mais (os picos, sem percorrer todas)
+        self.breaks = []              # [t, causa, t do último sinal]: as quebras do loop de compras (BREAK_CAUSES)
         self.version = 0
+        self._want = None             # (t, pacotes que respondem) do último clique ainda sem resposta
+        self._deal = None             # t da janela Comprar/Vender aberta, esperando o Comprar
+        self._basket = None           # t do último item na cesta (ou quantidade), esperando o Comprar da loja
         self._pend = []               # (t, item, qtd) material gasto ainda sem produto
         self._list_t = None
         self._shop_t = None
@@ -92,6 +131,21 @@ class Tracker:
         self.version += 1
 
     def feed(self, t, pid, d):
+        if t > 0:                     # o texto digitado (rrf.P_UI 0x0386) vem com tempo 0
+            w = self._want
+            if w is not None and pid in w[1]:
+                ms = t - w[0]
+                if 0 <= ms <= RESP_MAX_MS:
+                    self.rtt.append((w[0], ms))
+                    if ms >= LAG_SPIKE_MS:
+                        self.slow.append((w[0], ms))
+                self._want = None
+            if self._deal is not None and t - self._deal > DEAL_CLICK_MS:
+                self._break(self._deal, "deal")
+                self._deal = None
+            if self._basket is not None and t - self._basket > BUY_CLICK_MS:
+                self._break(self._basket, "buy")
+                self._basket = None
         if pid in rrf.P_CRAFT_LIST:
             self._list_t = t
         elif pid == rrf.P_ITEM_DEL:
@@ -127,6 +181,8 @@ class Tracker:
         elif pid in rrf.SHOP_PACKETS:
             self._shop_t = t
             self.shop_t.append(t)
+            if pid == P_DEAL:
+                self._deal = t if self._active(t) else None
             if pid == rrf.P_SHOP_LIST:
                 for item, price, disc in shop_list(d):
                     self.prices[item] = (price, disc)
@@ -137,6 +193,53 @@ class Tracker:
                     self.zeny.append((t, val))
         elif pid == rrf.P_SKILL_LIST:
             self.skill_lv.update(skill_levels(d))
+        elif pid == rrf.P_UI:
+            if t > 0:
+                self._ui(t, d)
+        elif pid == rrf.P_CHAT_SELF:
+            msg = d[4:].split(b"\0", 1)[0].split(b" : ", 1)[-1].strip() if len(d) > 4 else b""
+            if msg.isdigit():         # a quantidade que a macro digitou caiu no chat
+                self._break(t, "chat")
+        elif pid == rrf.P_MOVE_SELF:  # a macro de compras não anda: o clique em Comprar caiu no chão
+            if self.no_mat and 0 <= t - self.no_mat[-1] <= WALK_AFTER_NOMAT_MS:
+                self._break(t, "walk")
+
+    def _ui(self, t, d):
+        """Um clique que o cliente gravou: espera a resposta do servidor (o tempo de resposta) e acompanha a compra no
+        NPC (as quebras do loop)."""
+        if len(d) < 10:
+            return
+        sub, code = _u16(d, 2), struct.unpack_from("<i", d, 6)[0]
+        if sub == UI_BASKET:
+            if code == UI_BUY:
+                self._basket = t
+        elif sub != UI_CLICKS:
+            return
+        elif code == UI_CRAFT:
+            self._want = (t, (rrf.P_MSG_SKILL, rrf.P_CRAFT_RESULT))
+        elif code == UI_DEAL:
+            if len(d) >= 14 and struct.unpack_from("<i", d, 10)[0] == UI_DEAL_BUY:
+                self._want = (t, (rrf.P_SHOP_LIST, 0x00C6))
+            self._deal = None
+        elif code == UI_BUY:
+            self._want = (t, (0x00CA,))
+            self._basket = None
+        elif code == UI_QTY and self._basket is not None:
+            self._basket = t
+
+    def _active(self, t):
+        """A produção rodando: a última criação há menos de LOOP_ACTIVE_MS."""
+        return bool(self.crafts) and 0 <= t - self.crafts[-1][0] <= LOOP_ACTIVE_MS
+
+    def _break(self, t, cause):
+        """Um sinal de quebra do loop de compras: abre uma quebra nova ou soma à de agora (BREAK_MERGE_MS)."""
+        if not self._active(t):
+            return
+        if self.breaks and t - self.breaks[-1][2] <= BREAK_MERGE_MS:
+            self.breaks[-1][2] = max(self.breaks[-1][2], t)
+            return
+        self.breaks.append([t, cause, t])
+        self.version += 1
 
     def _recipe(self):
         m = collections.Counter()
@@ -218,6 +321,86 @@ class Tracker:
 
     def first_t(self):
         return self.crafts[0][0] if self.crafts else None
+
+
+class FrameWatch:
+    """O FPS do jogo pelo contador de quadros que o leitor do replay guarda a cada 250 ms (rrf.StreamReader.frames,
+    (t, quadro)): o pior e o melhor segundo desde t0 (lo, hi), lidos só do que chegou desde a última vez (ao vivo a
+    lista cresce), e o de agora (now)."""
+
+    def __init__(self):
+        self.src, self.t0, self.i, self.j, self.lo, self.hi = None, None, 0, 0, None, None
+
+    def update(self, frames, t0):
+        if frames is not self.src or t0 != self.t0:
+            self.src, self.t0, self.lo, self.hi = frames, t0, None, None
+            i = 0
+            while i < len(frames) and frames[i][0] < t0:
+                i += 1
+            self.i = self.j = i
+        i, j, n = self.i, self.j, len(frames)
+        while i < n:
+            ti, fi = frames[i]
+            j = max(j, i + 1)
+            while j < n and frames[j][0] - ti < 1000:
+                j += 1
+            if j >= n:
+                break                 # o segundo que começa em i ainda não fechou
+            tj, fj = frames[j]
+            if fj >= fi and tj > ti:
+                v = (fj - fi) * 1000.0 / (tj - ti)
+                self.lo = v if self.lo is None else min(self.lo, v)
+                self.hi = v if self.hi is None else max(self.hi, v)
+            i += 1
+        self.i, self.j = i, j
+
+    @staticmethod
+    def now(frames):
+        """O FPS dos últimos FPS_NOW_MS (None sem pontos bastantes)."""
+        if len(frames) < 2:
+            return None
+        tl, fl = frames[-1]
+        k = len(frames) - 2
+        while k > 0 and tl - frames[k][0] < FPS_NOW_MS:
+            k -= 1
+        tk, fk = frames[k]
+        return (fl - fk) * 1000.0 / (tl - tk) if tl > tk and fl >= fk else None
+
+
+def perf_summary(tr, frames, stalls, fw):
+    """As linhas de desempenho do modo produção, desde a primeira criação: dict(fps (agora), fps_min, fps_max (o
+    pior e o melhor segundo), freezes (travadas de FREEZE_MS ou mais), worst (a maior, ms), freeze_t (fim da última),
+    spikes (respostas de LAG_SPIKE_MS ou mais fora das travadas), spike_t, typical (a mediana das últimas respostas,
+    ms), breaks (quebras do loop), brk ([t, causa, t do último sinal] da última)) ou None antes da primeira criação.
+    `frames`/`stalls`: do leitor do replay (None sem ele); `fw`: a FrameWatch de quem desenha."""
+    t0 = tr.first_t()
+    if t0 is None:
+        return None
+    out = dict(fps=None, fps_min=None, fps_max=None, freezes=0, worst=0, freeze_t=None, spikes=0, spike_t=None,
+               typical=None, breaks=len(tr.breaks), brk=tr.breaks[-1] if tr.breaks else None)
+    if frames:
+        fw.update(frames, t0)
+        out["fps"], out["fps_min"], out["fps_max"] = fw.now(frames), fw.lo, fw.hi
+    st = [(a, b) for a, b in stalls or () if b >= t0]
+    for a, b in st:
+        if b - a >= FREEZE_MS and a >= t0:
+            out["freezes"] += 1
+            out["worst"] = max(out["worst"], b - a)
+            out["freeze_t"] = b
+    for t, ms in tr.slow:
+        if t >= t0 and not any(a < t + ms and b > t for a, b in st):
+            out["spikes"] += 1
+            out["spike_t"] = t + ms
+    last = [ms for _t, ms in tr.rtt[-LAG_TYPICAL_N:]]
+    if last:
+        out["typical"] = statistics.median(last)
+    return out
+
+
+def ago_text(ms):
+    """Há quanto tempo, curto: "40 s", "3 min", "2 h"."""
+    s = max(0, int(ms // 1000))
+    return "%d s" % s if s < 60 else "%d min" % (s // 60) if s < 3600 else "%d h" % (s // 3600)
 
 
 def shop_list(d):
@@ -832,15 +1015,29 @@ LINES = [("alert", "Aviso de buff", "Aparece por 20 s nesta posição, no moment
          ("stock", "Material na bolsa", "Para quantas criações do produto da aba ainda dá o material da bolsa"),
          ("weight", "Peso e SP", "O peso da bolsa (verde de 85% a 89%, vermelho a partir de 90%) e o SP"),
          ("fails", "Falhas de criação", "Do produto da aba: quantas criações falharam e quanto isso é das tentativas"),
-         ("time", "Onde foi o tempo", "Do produto da aba: criando, comprando (loja ou sentado) e parado, numa faixa só"),
+         ("time", "Onde foi o tempo", "Do produto da aba: criando, comprando (loja ou sentado) e parado, numa faixa "
+                                      "só; no fim da lista, fica sempre embaixo"),
          ("spent", "Gasto na loja", "O zeny gasto nas compras do NPC na sessão"),
          ("profit", "Lucro estimado", "Do produto da aba, com os preços de venda da Bancada"),
-         ("attrs", "Atributos", "SOR, DES, INT, CRV e ASPD de agora, cada um num retângulo de uma cor; como a "
-                                "última da lista, fica sempre na última linha do widget")]
+         ("fps", "FPS do jogo", "O FPS de agora (amarelo abaixo de 60, vermelho abaixo de 30) e, ao lado, o pior e "
+                                "o melhor segundo desde a primeira criação"),
+         ("freezes", "Travadas do jogo", "Quantas vezes o jogo travou por 0,3 s ou mais desde a primeira criação e a "
+                                         "maior delas; amarela por 1 min depois de uma"),
+         ("lag", "Picos de lag", "Respostas do servidor acima de 0,3 s com o jogo rodando normal (do seu clique à "
+                                 "resposta) e, ao lado, a resposta típica; amarela por 1 min depois de um pico"),
+         ("breaks", "Quebras do loop", "Quando um clique da macro de compras não pegou no jogo e a rodada saiu do "
+                                       "ritmo: quantas vezes, a causa da última e há quanto tempo; vermelha por 2 min"),
+         ("attrs", "Atributos", "SOR, DES, INT, CRV e ASPD de agora, cada um num retângulo de uma cor; no fim da "
+                                "lista, fica sempre embaixo")]
 LINE_KEYS = [k for k, _n, _d in LINES]
-DEFAULT_LINES = ["alert", "items", "avg_min", "avg_hour", "rate", "chance", "stock", "weight", "fails", "time",
-                 "attrs"]
-LINES_V = 3                          # versão da lista: as linhas novas entram na configuração de quem já tinha uma
+PERF_LINES = ("fps", "freezes", "lag", "breaks")
+# os atributos e o Criando · Comprando · Parado ficam no pé, abaixo de todas (o usuário, 2026-12-01: "Por padrão
+# coloque a faixa de atributos e criando/comprando abaixo de todas"); no fim da lista, os dois ficam presos embaixo
+# mesmo quando o widget não tem linhas para todas (até aqui só os atributos, e só sendo a última)
+BOTTOM_LINES = ("attrs", "time")
+DEFAULT_LINES = ["alert", "items", "avg_min", "avg_hour", "rate", "chance", "stock", "weight", "fails",
+                 "fps", "freezes", "lag", "breaks", "attrs", "time"]
+LINES_V = 4                          # versão da lista: as linhas novas entram na configuração de quem já tinha uma
 # a linha dos atributos (o usuário, teste38: "SOR, DEX, INT, CRV, ASPD e o número ao lado ou abaixo de cada um deles.
 # Cada retângulo de uma cor diferente"), nessa ordem
 ATTRS = ("luk", "dex", "int", "crt", "aspd")
@@ -921,9 +1118,26 @@ def settings(cfg):
         p["lines"] = ls
     if p.get("lines_v", 1) < 3 and "attrs" not in p["lines"]:   # teste38: os atributos, no pé do widget
         p["lines"].append("attrs")
+    if p.get("lines_v", 1) < 4:           # 2026-12-01: as 4 linhas de desempenho, acima dos atributos e do
+        ls = p["lines"]                   # Criando · Comprando quando eles são o fim da lista; senão no fim
+        at = len(ls) - len(bottom_lines(ls))
+        for k in PERF_LINES:
+            if k not in ls:
+                ls.insert(at, k)
+                at += 1
     p["lines_v"] = LINES_V
     p["lines"] = [k for k in p["lines"] if k in LINE_KEYS]
     return p
+
+
+def bottom_lines(lines):
+    """As linhas do pé (BOTTOM_LINES) que fecham a lista, na ordem dela: ficam presas embaixo no widget."""
+    out = []
+    for k in reversed(lines):
+        if k not in BOTTOM_LINES or k in out:
+            break
+        out.insert(0, k)
+    return out
 
 
 def alert_rules(cfg):

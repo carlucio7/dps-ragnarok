@@ -1765,6 +1765,55 @@ def area_eraser(c, area, t):
     return None
 
 
+AREA_BITE_CELLS = 4           # o Ganbantein apaga as células até 4 de onde cai (9×9)
+AREA_BITE_GAP_MS = 100        # células que saem juntas: os pacotes chegam no mesmo instante ou com poucos ms
+
+
+def area_bites(c, area, s, e):
+    """Pedaços que um monstro apagou da área sem acabar com ela: o Ganbantein apaga as células até 4 de onde caiu, e
+    o resto fica no chão (no dsads.rrf, 35 das 49 células do Vulcão; as 14 da borda ficaram até ele ser refeito).
+    [(instante, células apagadas, células no chão antes, uso)] dentro do trecho (s, e); o fim do trecho fica de fora
+    (ali ela saiu inteira, e area_end_cause conta). Só vale o uso que caiu perto das células que saíram."""
+    units = area["units"]
+    ends = sorted({u[1] for u in units if u[1] is not None and s <= u[1] < e})
+    groups = []
+    for t in ends:
+        if groups and t - groups[-1][-1] <= AREA_BITE_GAP_MS:
+            groups[-1].append(t)
+        else:
+            groups.append([t])
+    out = []
+    for g in groups:
+        ta, tb = g[0], g[-1]
+        gone = [u for u in units if u[1] is not None and ta <= u[1] <= tb]
+        before = [u for u in units if u[0] < ta and (u[1] is None or u[1] >= ta)]
+        if not gone or len(gone) >= len(before):
+            continue                       # saiu inteira (um fim de trecho), ou não havia nada antes
+        best = None
+        for u in c.uses:
+            if u[3] != 0 or u[4] not in AREA_ERASERS or abs(u[0] - ta) > AREA_ERASE_MS or c.is_friendly(u[2]):
+                continue
+            cell = c.ground_cells.get((u[0], u[2], u[4]))
+            if cell is None:
+                best = best or (99, u)
+                continue
+            dist = min(max(abs(x - cell[0]), abs(y - cell[1])) - r for _s, _e, x, y, r in gone)
+            if dist <= AREA_BITE_CELLS and (best is None or dist < best[0]):
+                best = (dist, u)
+        if best is not None:
+            out.append((ta, len(gone), len(before), best[1]))
+    return out
+
+
+def area_bite_text(c, u):
+    """Quem apagou o pedaço da área (e em cima de quem a skill caiu)."""
+    text = _("apagadas por %s (%s)") % (meter.skill_name(u[4]), c.name_of(c.resolve(u[2])))
+    on = ground_use_on(c, u)
+    if on:
+        text += _(", que caiu em %s") % ", ".join(c.name_of(a) for a in on)
+    return text
+
+
 def area_end_cause(c, area, t):
     """Texto de por que a área saiu do chão no instante t (vazio quando só acabou o tempo). Quando foi skill de
     monstro, diz também em cima de quem ela caiu."""

@@ -46,6 +46,11 @@ DPS_SHARE = 0.02              # quem fez menos que isso do dano do grupo não co
 MIN_WINDOW_MS = 5000          # trechos menores que isso não dão para julgar
 BACK_MS = 15000               # buff que não voltou até 15 s depois de ressuscitar = perdido
 UNSEEN_MS = 360000            # um buff dado antes de gravar dura no máximo isso (5–6 min)
+# o Ataque Surpresa que acertou: o alvo recebe mais dano por 10 s ("Pelos próximos 10 segundos ... Monstros Chefes:
+# recebem 15% mais dano", a descrição do jogo). O servidor não manda esse status (395) para quem está em volta: nenhuma
+# das gravações o tem, nem logo depois dos golpes que acertaram. O efeito sai do golpe com dano (o que errou não põe
+# nada; o usuário, 2026-11-30: "nesse caso ele deu 700 de dano o que confirma o hit")
+RAID_SKILL, RAID, RAID_MS, RAID_BOSS_PCT = 214, 395, 10000, 15
 ENDOW_UNSEEN_MS = 1200000     # conversores e encantamentos de arma duram até 20 min
 LONG_CD_MS, BIG_AP = 20000, 50
 HARD_CD_MS = 60000            # perdido ao morrer só é "difícil de renovar" com recarga longa ou AP alto
@@ -238,6 +243,21 @@ def _merge(spans):
         else:
             out.append([s, e])
     return out
+
+
+def raid_spans(c, hits, boss_aids):
+    """{aid do chefe: [(início, fim)]} do Ataque Surpresa que acertou: RAID_MS a partir de cada golpe com dano, juntos
+    quando se encostam (cada acerto renova), até o chefe da fase sumir."""
+    out = collections.defaultdict(list)
+    for h in hits:
+        if h.skill != RAID_SKILL or h.dmg <= 0 or h.dst_raw not in boss_aids:
+            continue
+        end = h.t + RAID_MS
+        gone = c.deaths.get(h.dst_raw)
+        if gone is not None and gone > h.t:
+            end = min(end, gone)
+        out[h.dst_raw].append((h.t, end))
+    return {a: [tuple(sp) for sp in _merge(v)] for a, v in out.items()}
 
 
 def _total(windows):
@@ -439,6 +459,13 @@ class Ctx:
             if e >= lo and s <= self.end:
                 self.st[a].append((efst, s, e))
         self.boss_aids = set(order)
+        # o Ataque Surpresa que acertou o chefe entra como status dele (o servidor não manda); self.raid diz que veio
+        # do golpe (a Linha do tempo mostra o +15% e quem acertou)
+        self.raid = {}
+        for a, spans in raid_spans(c, hits, self.boss_aids).items():
+            if not any(ef == RAID for ef, _s, _e in self.st.get(a, ())):
+                self.raid[a] = spans
+                self.st[a].extend((RAID, s, e) for s, e in spans)
         self.party = party_members(c)
         pset = set(self.party)
         self.dmg = collections.Counter()
@@ -472,11 +499,14 @@ class Ctx:
                 return _("Clímax") if t >= self.climax else _("Antes do clímax")
         return _("troca de fase") if self.start <= t <= self.end else self.whole
 
-    def dead_spans(self, aid):
-        """[(morte, quando voltou ou None)] dentro da luta. Volta = pacote de ressurreição; sem ele,
-        o primeiro sinal de vida (HP do grupo acima de 0, um golpe dele) ou, no máximo, a morte seguinte."""
+    def dead_spans(self, aid, lo=None, hi=None):
+        """[(morte, quando voltou ou None)] dentro da luta (ou entre lo e hi: o gráfico da Linha do tempo, com a folga
+        antes e depois dela). Volta = pacote de ressurreição; sem ele, o primeiro sinal de vida (HP do grupo acima de
+        0, um golpe dele) ou, no máximo, a morte seguinte."""
         c = self.c
-        deaths = sorted(t for t, a in c.death_log if a == aid and self.start - 1000 <= t <= self.end + 1000)
+        lo = self.start - 1000 if lo is None else lo
+        hi = self.end + 1000 if hi is None else hi
+        deaths = sorted(t for t, a in c.death_log if a == aid and lo <= t <= hi)
         if not deaths:
             return []
         res = sorted(t for t, a in c.res_log if a == aid and t >= deaths[0])
@@ -492,9 +522,12 @@ class Ctx:
             out.append((t, back, exact))
         return out
 
-    def dead_at(self, aid):
-        """[(morte, volta)] com volta = fim da luta quando não voltou."""
-        return [(t, back if back is not None else self.end) for t, back, _x in self.dead.get(aid, ())]
+    def dead_at(self, aid, lo=None, hi=None):
+        """[(morte, volta)] com volta = fim da luta quando não voltou. Com lo e hi: as mortes entre eles, e volta = hi
+        quando não voltou."""
+        if lo is None and hi is None:
+            return [(t, back if back is not None else self.end) for t, back, _x in self.dead.get(aid, ())]
+        return [(t, back if back is not None else hi) for t, back, _x in self.dead_spans(aid, lo, hi)]
 
     def alive(self, aid, windows):
         holes = [(t, b if b is not None else self.end) for t, b, _x in self.dead.get(aid, ())]
@@ -803,10 +836,17 @@ def _debuffs(x, alerts, refl, poisoned, gaps=()):
             notes.append((_("com veneno na arma: ") + _names(c, poisoned)) if poisoned else _("ninguém com veneno na arma"))
         if rule.cost_note():
             notes.append(rule.cost_note())
+        # o Ataque Surpresa deduzido do golpe (o jogo não manda o status): 10 s por acerto, que pede Esconderijo; a
+        # tabela mostra o tempo coberto, sem cobrar nem alertar (o usuário pediu para ver, não uma regra)
+        raid = RAID in rule.ids and bool(x.raid)
+        if raid:
+            notes.append(_("pelo golpe que acertou: o jogo não manda esse status"))
         row = dict(key="deb|%d" % min(rule.ids), debuff=rule.name, who=who_gives, note=" · ".join(notes), need=need)
         _phase_cols(row, ups)
-        row["bad"] = any(u is not None and u < need for u in ups)
+        row["bad"] = any(u is not None and u < need for u in ups) and not raid
         rows.append(row)
+        if raid:
+            continue
         if venom and not poisoned:
             continue
         if not seen:
@@ -958,8 +998,12 @@ def _areas(x, alerts, rows):
             else:
                 detail = _("só %s do dano de %s saiu de dentro da área · %s") % (_pct(u), el_name, group)
             begin = p["climax_start"] or p["start"]
+            # o que um monstro apagou (o Ganbantein); a troca por outra área do próprio grupo (o Vulcão refeito em
+            # cima do que sobrou) não é motivo de faltar (o usuário, 2026-11-30, no dsads.rrf: o alerta dizia "apagada
+            # por Vulcão")
             ends = [(e, a) for a in areas for _s, e in c.area_spans(a) if p["start"] - 5000 <= e <= p["end"]]
-            causes = sorted({an.area_end_cause(c, a, e) for e, a in ends} - {""})
+            causes = sorted({an.area_end_cause(c, a, e) for e, a in ends
+                             if (lambda u: u is not None and not c.is_friendly(u[2]))(an.area_eraser(c, a, e))} - {""})
             if causes:
                 detail += " · " + ", ".join(causes)
             last = max((u2[0] for u2 in c.uses if u2[4] == skill and u2[3] == 0 and u2[0] < begin), default=None)

@@ -2,6 +2,18 @@
 
 Português · [English](#english) · [Español](#español)
 
+## 2.1.0
+
+Melhorias de XP em grupo e da Linha do tempo, e linhas de desempenho na produção.
+
+- XP em grupo: a tela não perde mais as leituras quando alguém sai do grupo ou o grupo acaba, e uma ida rápida à cidade não pede leituras de novo.
+- XP em grupo: os espíritos do Mestre Elemental não contam mais como membros, e quem entra no meio conta a partir de quando chegou.
+- Linha do tempo: mostra mortes logo depois da luta, o Ganbantein que queima só parte de uma área, o Ataque Surpresa e a Bênção da Natureza.
+- Linha do tempo: buffs de outros jogadores que só avisam o fim, como o Despertar, aparecem com a duração certa.
+- Dedo Duro: no aviso de área apagada, a área que o próprio grupo pôs de novo não aparece mais como culpada.
+- Produção: o widget ganha as linhas FPS, Travadas, Picos de lag e Quebras do loop, que mostra quando um clique da macro de compras não pegou no jogo.
+- Produção: os atributos e o Criando · Comprando · Parado ficam no pé do widget, abaixo das outras linhas.
+
 ## 2.0.0
 
 Novas abas de Produtividade, Caça de MVPs e Histórico, XP em grupo e gargalos nos testes.
@@ -325,6 +337,18 @@ Primeira versão pública.
 
 ## English
 
+### 2.1.0
+
+Party XP and Timeline improvements, and performance rows in production.
+
+- Party XP: the screen no longer loses your readings when someone leaves the party or the party ends, and a quick trip to town no longer asks for readings again.
+- Party XP: Elemental Master spirits no longer count as members, and someone who joins midway counts from when they arrived.
+- Timeline: shows deaths right after the fight, a Ganbantein that burns only part of an area, Sightless Mind and Blessing of Mystical Creatures.
+- Timeline: buffs of other players that only report when they end now show the right duration.
+- Snitch: in the erased-area warning, an area the party itself placed again no longer shows up as the culprit.
+- Production: the widget gets the rows FPS, Freezes, Lag spikes and Loop breaks, which shows when a click of the buying macro did not register in the game.
+- Production: the attributes and Crafting · Buying · Stopped stay at the bottom of the widget, below the other rows.
+
 ### 2.0.0
 
 New Productivity, MVP hunt and History tabs, party XP and bottlenecks in tests.
@@ -647,6 +671,18 @@ First public version.
 ---
 
 ## Español
+
+### 2.1.0
+
+Mejoras de XP en grupo y de la Línea de tiempo, y filas de rendimiento en la producción.
+
+- XP en grupo: la pantalla ya no pierde las lecturas cuando alguien sale del grupo o el grupo termina, y un viaje rápido a la ciudad ya no pide lecturas otra vez.
+- XP en grupo: los espíritus del Elementalista ya no cuentan como miembros, y quien entra a mitad cuenta desde que llegó.
+- Línea de tiempo: muestra muertes justo después de la pelea, el Ganbantein que quema solo parte de un área, Asalto y Bendición de la Naturaleza.
+- Línea de tiempo: los buffs de otros jugadores que solo avisan el final aparecen con la duración correcta.
+- Soplón: en el aviso de área borrada, el área que el propio grupo volvió a poner ya no aparece como culpable.
+- Producción: el widget gana las filas FPS, Congelamientos, Picos de lag y Cortes del bucle, que muestra cuándo un clic de la macro de compras no se registró en el juego.
+- Producción: los atributos y Creando · Comprando · Parado quedan al pie del widget, debajo de las otras filas.
 
 ### 2.0.0
 

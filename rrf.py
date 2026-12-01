@@ -525,14 +525,22 @@ P_STORE_OUT = 0x00F6       # ZC_DELETE_ITEM_FROM_STORE: idem, do armazém
 P_SHOP_LIST = 0x0B77       # lista de compra do NPC: item, preço e preço com desconto
 SHOP_PACKETS = {0x00C4, 0x00C6, 0x00CA, P_SHOP_LIST, 0x09D5, 0x09D7}   # comprar/vender no NPC, mercado
 P_LONGPARAM = 0x00B1       # ZC_LONGPAR_CHANGE: zeny (20) de quem grava
+# eventos de interface que o próprio cliente grava (não vêm do servidor; achado em 2026-12-01): tipo u16 no byte 2,
+# tamanho u16 no 4, campos i32 do 6. Tipo 0x0384: o item escolhido no menu de criação (0x5e), a quantidade confirmada
+# (0x0f; quantidade no byte 18), a janela Comprar/Vender (0x19; 225 no byte 10 = Comprar) e o Comprar da loja (0x17).
+# 0x0385 código 0x17: um item posto na cesta da loja, com o preço e o preço com desconto. 0x0386: o texto digitado
+# na quantidade, gravado com tempo 0. Do clique à resposta do servidor é o tempo de resposta
+P_UI = 0x08AE
+P_CHAT_SELF = 0x008E       # ZC_NOTIFY_PLAYERCHAT: o que quem grava falou no chat ("Nome : texto")
 CRAFT_PACKETS = P_CRAFT_LIST | SHOP_PACKETS | {P_CRAFT_RESULT, P_MSG_SKILL, P_CART_OUT, P_STORE_OUT, P_LONGPARAM}
-PROD_PACKETS = CRAFT_PACKETS | {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37}   # o que production.Tracker lê
+PROD_PACKETS = CRAFT_PACKETS | {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37, P_UI, P_CHAT_SELF, P_MOVE_SELF}   # o que
+                                                                                                    # production.Tracker lê
 WANTED = STAT_PACKETS | DAMAGE_PACKETS | SPAWN_PACKETS | SKILL_USE_PACKETS | CAST_PACKETS | STATUS_PACKETS | POSITION_PACKETS | ITEM_PACKETS | {
     P_VANISH, P_MAPMOVE, P_SERVERMOVE, P_SERVERMOVE_OLD, P_GROUND_UNIT, P_HP_INFO, 0x010F, P_PARAM, P_PARTY_HP, P_WEAR, P_TAKEOFF, P_ITEM_ADD,
     P_OPTION, P_EFFECT, P_RESURRECT, P_SPRITE, P_STARSKILL, P_QUEST_DONE, P_QUEST_HUNT, P_GROUND_GONE,
     P_GROUND_SKILL, P_BROADCAST, P_QUEST_ADD, P_ITEM_DEL, P_NPC_SAY, P_MONSTER_INFO, P_DEVOTION, P_GROUP_EXP,
     P_GROUP_EXP2, P_PARTY_MEMBER, P_PARTY_LIST, P_PARTY_POS, P_PARTY_LEAVE, P_MVP_EXP, P_MSG, P_MSG_VALUE, P_NAME_ALL, P_LOOK,
-    P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO} | CRAFT_PACKETS
+    P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO, P_UI, P_CHAT_SELF} | CRAFT_PACKETS
 
 
 def parse_boss_info(d):

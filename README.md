@@ -20,7 +20,7 @@ Um widget que mostra o seu DPS e o ranking do grupo em tempo real, lendo a grava
 - **XP:** estimativa por minuto e por hora, tempo até o próximo nível com as missões entregues, progresso das caças, comparação entre gravações e um simulador de bônus e de outros mapas. O modo automático se corrige com a XP exata, e o relatório de aprendizado mostra o que o programa aprendeu. Em grupo, conta a divisão igual com todos os membros no mapa, e você pode digitar o % da sua barra de XP para calibrar na hora.
 - **Copiar imagem:** o widget e a análise viram imagem pronta para colar no Discord, com a opção de esconder os nomes.
 - **Drops:** coloridos por tipo, com favoritos e itens ocultos. Marque um item para ouvir um som quando ele cair e ver onde caiu, com o /navi a um clique.
-- **Produtividade:** poções, elixires e pratos criados por minuto, falhas, lucro e a Bancada de Poções com receitas e preços, e um modo de produção no widget.
+- **Produtividade:** poções, elixires e pratos criados por minuto, falhas, lucro e a Bancada de Poções com receitas e preços, e um modo de produção no widget, com FPS, travadas, picos de lag e quebras do loop de compras.
 - **Caça de MVPs:** o minimapa mostra onde o MVP pode estar e onde você já olhou, e a tumba guarda a hora da morte para contar a volta dele.
 - **Histórico:** as sessões de farm, caça e produção ficam guardadas. Selecione várias para ver a soma.
 
@@ -55,7 +55,7 @@ A widget that shows your DPS and the party ranking in real time by reading the g
 - **XP:** estimate per minute and per hour, time to the next level with turned-in quests, hunt progress, comparison between recordings and a simulator for other bonuses and maps. The automatic mode corrects itself with the exact XP, and the learning report shows what the program learned. In a party it counts even share with every member on the map, and you can type the % of your XP bar to calibrate right away.
 - **Copy image:** the widget and the analysis become an image ready to paste on Discord, with the option to hide names.
 - **Drops:** colored by type, with favorites and hidden items. Mark an item to hear a sound when it drops and see where it fell, with the /navi one click away.
-- **Productivity:** potions, elixirs and dishes made per minute, failures, profit and the Potion Bench with recipes and prices, plus a production mode in the widget.
+- **Productivity:** potions, elixirs and dishes made per minute, failures, profit and the Potion Bench with recipes and prices, plus a production mode in the widget, with FPS, freezes, lag spikes and buying-loop breaks.
 - **MVP hunt:** the minimap shows where the MVP may be and where you already looked, and the tomb keeps the time of death to count down its return.
 - **History:** farm, hunt and production sessions are saved. Select several to see the total.
 
@@ -77,7 +77,7 @@ Un widget que muestra tu DPS y el ranking del grupo en tiempo real, leyendo la g
 - **XP:** estimación por minuto y por hora, tiempo hasta el próximo nivel con las misiones entregadas, progreso de las cazas, comparación entre grabaciones y un simulador de bonos y de otros mapas. El modo automático se corrige con la XP exacta, y el informe de aprendizaje muestra lo que el programa aprendió. En grupo cuenta la división igual con todos los miembros en el mapa, y puedes escribir el % de tu barra de XP para calibrar en el acto.
 - **Copiar imagen:** el widget y el análisis se convierten en una imagen lista para pegar en Discord, con la opción de ocultar los nombres.
 - **Drops:** con colores por tipo, favoritos y objetos ocultos. Marca un objeto para oír un sonido cuando caiga y ver dónde cayó, con el /navi a un clic.
-- **Productividad:** pociones, elixires y platos creados por minuto, fallas, ganancia y la Mesa de Pociones con recetas y precios, y un modo de producción en el widget.
+- **Productividad:** pociones, elixires y platos creados por minuto, fallas, ganancia y la Mesa de Pociones con recetas y precios, y un modo de producción en el widget, con FPS, congelamientos, picos de lag y cortes del bucle de compras.
 - **Caza de MVPs:** el minimapa muestra dónde puede estar el MVP y dónde ya miraste, y la tumba guarda la hora de la muerte para contar su vuelta.
 - **Historial:** las sesiones de farm, caza y producción quedan guardadas. Selecciona varias para ver la suma.
 

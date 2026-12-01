@@ -264,12 +264,20 @@ def member_on_map(c, aid, t, span):
     membro no mesmo mapa conta (o leech fica minutos sem mandar posição nem vida). Depois de uma entrada da lista os
     sinais não valem: logo depois de trocar de mapa o jogo manda a posição do membro no mapa NOVO a todo o grupo.
     Sem lista nenhuma até t (gravação sem o retrato), o membro que deu sinal no trecho antes da primeira entrada dele
-    na lista já estava lá desde o começo do trecho (quem chega a um mapa entra na lista)."""
+    na lista já estava lá desde o começo do trecho (quem chega a um mapa entra na lista). Com o retrato no cabeçalho,
+    quem não estava nele entrou no grupo depois (no aaaaaaa.rrf um sinal chegava ms antes da entrada na lista e o
+    membro contava desde o começo do trecho). Só jogadores: os espíritos do Mestre Elemental (Ardor, Serpens...) mandam
+    a vida ao grupo (0x080e) como um membro, e no mesmo replay contavam 3 a mais no mapa."""
+    e = c.entities.get(aid)
+    if e is not None and e.kind != "pc":
+        return False
     s0, s1, here = span
     log = (getattr(c, "party_maps", None) or {}).get(aid) or ()
     i = bisect.bisect_right([tt for tt, _m in log], t) - 1
     if i >= 0:
         return _same_map(log[i][1], here)
+    if getattr(c, "roster_at_start", False):
+        return False
     return _party_sign(c, aid, s0, min(s1 + 1, log[0][0]) if log else s1 + 1)
 
 
@@ -577,7 +585,7 @@ def reading_expect(c, cfg):
     nd = float(pr["need"])
     lost = pr.get("lost") or 0.0
     gain = max(0.0, pr["xp"] + lost - x0)
-    if unseen_now(c, cfg):
+    if unseen_lately(c, cfg):
         lo_f, hi_f = READ_DOUBT if party_rate(c, cfg) else (0.0, None)
     else:
         sc = session_correction(c, cfg)
@@ -890,14 +898,15 @@ def scenario(c, cfg, t=None):
     sync_members(c, cfg)
     t = c.now if t is None else t
     over = scen_override(c, cfg, t)
-    key = (id(c), int(t // SCEN_STEP_MS), repr(over), len(c.hits) // 100,
+    share_at = getattr(c, "share_at", None)
+    even = share_at is not None and share_at(t) == 1
+    # a divisão entra na chave: ela desliga por segundos dentro de um minuto (cada saída de membro, _pieces)
+    key = (id(c), int(t // SCEN_STEP_MS), even, repr(over), len(c.hits) // 100,
            sum(len(v) for v in (getattr(c, "party_pos", None) or {}).values()) // 20)
     cache = _CACHE.setdefault("scen", {})
     hit = cache.get(key)
     if hit is not None:
         return hit
-    share_at = getattr(c, "share_at", None)
-    even = share_at is not None and share_at(t) == 1
     auto_n = party_on_map(c, t, raw=True) if even else 1
     n = party_on_map(c, t) if even else 1
     if not even or n <= 1:
@@ -944,16 +953,167 @@ def _unseen_in(c, cfg, t0, t1):
     return unseen_now(c, cfg, t1)
 
 
+# No LATAM cada saída de membro passa a divisão da XP para "cada um com a sua" (0x0101 = 0 antes e depois do 0x0105) e
+# o líder religa quando vê (0x07d8 = 1). No replay de um jogador num grupo de 12 na clock_01 (247aaa.rrf, 30/11) foram
+# 11 vezes em 107 min, de 4 s a 7,5 min desligada; nesse meio tempo a XP é a de cada um (os abates à vista contam
+# inteiros). A tela largava o que as leituras mediram a cada saída: com elas, caía de ~15% para ~1,6% e voltava. Agora
+# a XP depois de um ponto conhecido soma cada pedaço pelo que ele foi (_seen_split), e o ritmo da previsão e o aviso das
+# leituras seguem os do grupo por UNSEEN_HOLD_MS depois que a divisão desliga com membros ainda no mapa
+UNSEEN_HOLD_MS = 10 * 60000
+
+
+def _recent_longe(c, cfg, t):
+    """Houve cenário "longe" nos UNSEEN_HOLD_MS antes de t (de minuto em minuto)?"""
+    x = max(0, t - UNSEEN_HOLD_MS)
+    while x < t:
+        if unseen_now(c, cfg, x):
+            return True
+        x += SCEN_STEP_MS
+    return False
+
+
+def _early_guess(c, cfg, since, end, ongoing):
+    """(longe, decidido) para os primeiros SCEN_MIN_MS num trecho de mapa que começou em `since` (a tela diz "vistos"
+    porque ainda não se sabe): o cenário do primeiro minuto depois deles com a divisão ligada, no mesmo trecho. Sem
+    ele ainda (o trecho segue), o provisório: "longe" se ele valia nos UNSEEN_HOLD_MS antes da chegada (a volta da
+    cidade ao mapa em que o grupo mata longe)."""
+    share_at = c.share_at
+    x = since + SCEN_MIN_MS
+    while x <= min(end, c.now):
+        if share_at(x) == 1:
+            return unseen_now(c, cfg, x), True
+        x += SCEN_STEP_MS
+    if ongoing:
+        return _recent_longe(c, cfg, since), False
+    return False, True
+
+
+def _pieces(c, cfg, t0, t1):
+    """[(início, fim, longe)] de t0 a t1, cortado nos minutos e nas trocas da divisão da XP; cada pedaço com o cenário
+    do começo dele. Nos primeiros SCEN_MIN_MS num mapa o cenário ainda não se sabe: ali vale o de logo depois
+    (_early_guess; no 247aaa o grupo já matava longe desde o começo, e o ritmo da 1ª leitura saía 26%/h em vez de
+    ~20%/h). Os pedaços passados não mudam (o cenário em t só usa o que veio até t) e ficam guardados nas gravações com
+    o retrato do grupo no cabeçalho (sem ele, o sinal de um membro mais tarde no trecho conta para trás)."""
+    cuts = {t0, t1}
+    m = (int(t0) // SCEN_STEP_MS + 1) * SCEN_STEP_MS
+    while m < t1:
+        cuts.add(m)
+        m += SCEN_STEP_MS
+    for t, _v in getattr(c, "exp_share", None) or ():
+        if t0 < t < t1:
+            cuts.add(t)
+    st = _CACHE.get("pieces")
+    if st is None or st["c"]() is not c:
+        st = _CACHE["pieces"] = dict(c=weakref.ref(c), d={})
+    keep = getattr(c, "roster_at_start", False)
+    store = st["d"]
+    if len(store) > 20000:
+        store.clear()
+    spans = c.map_spans()
+    starts = [s for s, _e, _m in spans]
+    share_at = getattr(c, "share_at", None)
+    out = []
+    ts = sorted(cuts)
+    for a, b in zip(ts, ts[1:]):
+        if b <= a:
+            continue
+        key = (a, repr(scen_override(c, cfg, a)))
+        u = store.get(key) if keep else None
+        if u is None:
+            final = True
+            i = bisect.bisect_right(starts, a) - 1
+            if i >= 0 and a - starts[i] < SCEN_MIN_MS and share_at is not None and share_at(a) == 1:
+                u, final = _early_guess(c, cfg, starts[i], spans[i][1], i == len(spans) - 1)
+            else:
+                u = unseen_now(c, cfg, a)
+            if keep and final and a + SCEN_STEP_MS < c.now:
+                store[key] = u
+        out.append((a, b, u))
+    return out
+
+
+def _seen_split(c, cfg, t0, t1):
+    """(ms no cenário "longe", XP dos abates à vista fora dele) de t0 a t1: nos pedaços "longe" a XP vem pelo ritmo
+    das leituras; fora deles (a divisão desligada por uma saída de membro, o grupo junto, sozinho) pelos abates que a
+    gravação vê, com o fator de cada um (estimate)."""
+    ps = _pieces(c, cfg, t0, t1)
+    longe = sum(b - a for a, b, u in ps if u)
+    if all(u for _a, _b, u in ps):
+        return longe, 0.0
+    rows = sorted((r["t"], r["total"]) for r in estimate(c, cfg)["rows"] if r.get("total"))
+    ts = [t for t, _x in rows]
+    acc = [0.0]
+    for _t, x in rows:
+        acc.append(acc[-1] + x)
+    other = 0.0
+    for a, b, u in ps:
+        if not u:
+            other += acc[bisect.bisect_right(ts, b)] - acc[bisect.bisect_right(ts, a)]
+    return longe, other
+
+
+def unseen_lately(c, cfg):
+    """O cenário "longe" agora, ou há pouco: até UNSEEN_HOLD_MS depois que a divisão desligou com membros ainda no
+    mapa (uma saída de membro; o líder religa), e nos primeiros SCEN_MIN_MS de volta a um mapa (o cenário ainda não se
+    sabe) se ele valia nos UNSEEN_HOLD_MS antes da chegada. O ritmo da previsão e o aviso das leituras seguem os do
+    grupo."""
+    if unseen_now(c, cfg):
+        return True
+    if party_on_map(c, c.now, raw=True) <= 1:
+        return False                      # o grupo acabou, quem grava saiu dele ou está noutro mapa: sozinho
+    log = getattr(c, "exp_share", None) or ()
+    if log and log[-1][1] != 1:           # a divisão desligou e o líder ainda não religou
+        t_off = log[-1][0]
+        return 0 < t_off and c.now - t_off <= UNSEEN_HOLD_MS and unseen_now(c, cfg, t_off - 1)
+    spans = c.map_spans()
+    if spans and c.now - spans[-1][0] < SCEN_MIN_MS:
+        return _recent_longe(c, cfg, spans[-1][0])
+    return False
+
+
+def _party_since(c):
+    """A chegada ao mapa de caça de agora, para as leituras com membros matando longe. A volta ao mesmo mapa depois de
+    uma passagem curta por outro (a cidade, a Kafra, a torre no caminho: menos de READ_LONGE_FIRST_MS lá e sem abates)
+    não recomeça a conta: no aaaaaaa.rrf o jogador foi à cidade e voltou em 2 min, e a faixa pedia de novo as duas
+    leituras do mapa (o usuário: no máximo duas por mapa)."""
+    spans = c.map_spans()
+    if not spans:
+        return 0
+    here = map_key(spans[-1][2])
+    since = spans[-1][0]
+    ts = None
+    for s, e, m in reversed(spans[:-1]):
+        if map_key(m) == here:
+            since = s
+            continue
+        if e - s >= READ_LONGE_FIRST_MS:
+            break
+        if ts is None:
+            ts = sorted(r["t"] for r in kills(c)[0] if r["xp"])
+        if bisect.bisect_right(ts, e) - bisect.bisect_left(ts, s) >= CALIBRATE_MIN_KILLS:
+            break
+    return since
+
+
 def party_rate(c, cfg):
-    """O ritmo de XP medido pelas leituras para quem está num grupo com a divisão igual (party_now): do ponto
-    conhecido mais antigo da última hora até o último, no mesmo nível, com pelo menos PARTY_RATE_MIN_MS entre eles (o
-    nível novo ainda curto usa o anterior: a XP por abate não muda com o nível). dict(rate = XP por ms, t0, t1, u
-    incerteza relativa) ou None (fora do grupo, ou sem leitura que meça). Só no cenário "longe" (teste65): com os
-    abates à vista (leech, slaves, grupo junto) a XP vai pelos abates, e a leitura corrige o fator."""
-    if not unseen_now(c, cfg):
+    """O ritmo de XP do grupo medido pelas leituras, para os pedaços em que membros matam longe (cenário "longe",
+    teste65): no mesmo nível, da 1ª à última leitura (com uma só, do último ponto exato até ela), a XP que a barra andou
+    menos a dos abates à vista nos pedaços fora do "longe" (_seen_split), sobre o tempo "longe" (pelo menos
+    PARTY_RATE_MIN_MS). O nível novo ainda curto usa o anterior: a XP por abate não muda com o nível. dict(rate = XP
+    por ms, t0, t1, u incerteza relativa) ou None (sem leitura, ou as leituras não mediram um trecho "longe": com os
+    abates à vista, leech, slaves ou grupo junto, a XP vai pelos abates e a leitura corrige o fator). Vale também com
+    a divisão desligada agora: party_view soma cada pedaço pelo que ele foi."""
+    pts = points(c, cfg)
+    if not any(p[3] > 0 for p in pts):
         return None
+    key = (id(c), repr(pts), len(c.death_log), len(c.hits) // 200, len(getattr(c, "exp_share", ()) or ()),
+           repr([(cfg or {}).get(k) for k in EST_KEYS]))
+    hit = _CACHE.get("prate")
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    res = None
     by_level = {}
-    for p in points(c, cfg):
+    for p in pts:
         by_level.setdefault(p[1], []).append(p)
     for lv in sorted(by_level, reverse=True):
         ps = by_level[lv]
@@ -968,8 +1128,13 @@ def party_rate(c, cfg):
         gain = last[2] - start[2] + death_loss(c, cfg, start[0], start[2], lv, last[0])[0]
         if gain <= 0:
             continue
-        return dict(rate=gain / float(last[0] - start[0]), t0=start[0], t1=last[0], u=(start[3] + last[3]) / gain)
-    return None
+        longe, other = _seen_split(c, cfg, start[0], last[0])
+        if longe < PARTY_RATE_MIN_MS or gain - other <= 0:
+            continue
+        res = dict(rate=(gain - other) / float(longe), t0=start[0], t1=last[0], u=(start[3] + last[3]) / gain)
+        break
+    _CACHE["prate"] = (key, res)
+    return res
 
 
 def party_view(c, cfg):
@@ -991,23 +1156,32 @@ def party_view(c, cfg):
             total += nd - a[2] + b[2]
         else:
             return None
-    total += pr["rate"] * max(0, c.now - pts[-1][0])
+    if c.now > pts[-1][0]:                # depois do último ponto: o ritmo nos pedaços "longe", os abates vistos fora
+        longe, other = _seen_split(c, cfg, pts[-1][0], c.now)
+        total += pr["rate"] * longe + other
     return dict(xp=max(0.0, total), per_min=pr["rate"] * 60000.0, rate=pr["rate"], u=pr["u"])
 
 
 def party_est(c, cfg, est, rng=None):
     """A estimativa da tela num grupo com a divisão igual (party_now): o total e o ritmo pelas leituras (party_view),
     com est["party"] = "leituras"; sem ritmo medido ainda, est["party"] = "vistos" (só os abates que a gravação viu,
-    abaixo do real). Fora do grupo, ou num recorte (uma luta), a estimativa como veio."""
-    if rng is not None or not unseen_now(c, cfg):
+    abaixo do real). Fora do grupo, ou num recorte (uma luta), a estimativa como veio. As leituras seguem valendo com
+    a divisão desligada (uma saída de membro) e depois que o grupo acaba: o ritmo do grupo só até ali, e o ritmo por
+    minuto passa a ser a média da gravação quando o grupo deixa de matar longe (unseen_lately)."""
+    if rng is not None:
         return est
-    out = dict(est)
     pv = party_view(c, cfg)
     if pv is None:
+        if not unseen_now(c, cfg):
+            return est
+        out = dict(est)
         out["party"] = "vistos"
         return out
+    out = dict(est)
     nxt = c.session.next_exp
     per_min = pv["per_min"]
+    if not unseen_lately(c, cfg):
+        per_min = pv["xp"] * 60000.0 / c.now if c.now > 60000 else pv["per_min"]
     out.update(xp=pv["xp"], per_min=per_min, per_hour=per_min * 60, party="leituras", party_u=pv["u"],
                per_min_pct=(100.0 * per_min / nxt) if nxt else None,
                per_hour_pct=(6000.0 * per_min / nxt) if nxt else None,
@@ -1023,8 +1197,7 @@ def _party_wanted(c, cfg):
     perde a conta: o ritmo vai da 1ª à 2ª leitura, quando ela vier."""
     if not _hunt_map(c):
         return False
-    spans = c.map_spans()
-    since = spans[-1][0] if spans else 0
+    since = _party_since(c)
     rs = [r for r in readings(c, cfg) if r[0] >= since]
     pr = party_rate(c, cfg)
     u = pr["u"] if pr and pr["t1"] >= since else None
@@ -1082,7 +1255,7 @@ def reading_wanted(c, cfg):
     a medida velha: stale_hint), menos de READ_MAX leituras e a medida pelas leituras ainda larga (acima de
     READ_GOOD_U), quando _ask_due diz que é a hora. Com membros matando longe (cenário "longe"), _party_wanted."""
     if (c.session.base_exp is not None and not getattr(c, "by_hand", False) and not getattr(c, "finished", False)
-            and unseen_now(c, cfg)):
+            and unseen_lately(c, cfg)):
         return _party_wanted(c, cfg)
     here = _hint_map(c, cfg) if c.session.base_exp is not None else None
     if not here or getattr(c, "by_hand", False):
@@ -1109,11 +1282,10 @@ def calibrating(c, cfg, wanted=None):
         wanted = reading_wanted(c, cfg)
     if wanted or c.session.base_exp is None or getattr(c, "by_hand", False) or getattr(c, "finished", False):
         return False
-    if unseen_now(c, cfg):
+    if unseen_lately(c, cfg):
         if not _hunt_map(c):
             return False
-        spans = c.map_spans()
-        since = spans[-1][0] if spans else 0
+        since = _party_since(c)
         rs = [r for r in readings(c, cfg) if r[0] >= since]
         pr = party_rate(c, cfg)
         u = pr["u"] if pr and pr["t1"] >= since else None
@@ -3436,7 +3608,10 @@ def progress(c, cfg, t=None):
     xpv = x0
     pr = party_rate(c, cfg) if t >= c.now else None
     if t > ta and pr:
-        xpv += pr["rate"] * (t - ta)      # no grupo: o ritmo medido pelas leituras (os abates longe não aparecem)
+        # no grupo: o ritmo medido pelas leituras nos pedaços "longe" (os abates longe não aparecem) e os abates vistos
+        # nos outros (a divisão desligada por uma saída de membro, o grupo que acabou)
+        longe, other = _seen_split(c, cfg, ta, t)
+        xpv += pr["rate"] * longe + other
     elif t > ta:
         est = estimate(c, cfg, (ta, t))
         # a entrega no instante da subida foi o que subiu: a XP dela é do nível que fechou, não deste
@@ -3551,7 +3726,7 @@ def recent_pace(c, cfg):
     """XP por minuto de caça no trecho recente (recent_parts), ou None enquanto aquece. Cada abate conta com o
     Milagre de agora (now_rows), não com o que valeu nele."""
     pr = party_rate(c, cfg)
-    if pr:                                # no grupo: o ritmo medido pelas leituras
+    if pr and unseen_lately(c, cfg):      # no grupo matando longe: o ritmo medido pelas leituras
         return pr["rate"] * 60000.0
     parts = recent_parts(c, cfg)
     if parts is None:

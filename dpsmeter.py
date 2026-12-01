@@ -6704,6 +6704,8 @@ class DpsApp(class_scenes.ClassScenes):
             rows.append(dict(label=_("Esperando a primeira criação"), value="", right="", frac=0.0, me=False))
         val, vsrc = production.profile(self.cfg, cb)
         whatif = ()
+        perf = False                          # as linhas de desempenho: calculadas uma vez, na primeira delas
+        pinned = production.bottom_lines(p["lines"])     # o pé (atributos, Criando · Comprando) preso embaixo
 
         def level(v):
             return LEVEL_COLORS[production.rate_level(self.cfg, v, item)]
@@ -6733,9 +6735,18 @@ class DpsApp(class_scenes.ClassScenes):
                 names = {"luk": _("SOR"), "dex": _("DES"), "int": _("INT"), "crt": _("CRV"), "aspd": _("ASPD")}
                 boxes = [(names[k], "%d" % round(v) if v is not None else "—", ATTR_BOXES[k][1],
                           v is None or where == "default") for k, v, where in production.attr_values(cb, val, vsrc)]
-                # presa na última linha do widget só quando é a última da lista (as setas a mexem, teste43)
+                # presa embaixo só quando fecha a lista (as setas a mexem, teste43)
                 rows.append(dict(label="", value="", right="", frac=0.0, me=False, boxes=boxes,
-                                 last=key == p["lines"][-1]))
+                                 pin=key in pinned))
+            elif key in production.PERF_LINES:     # desempenho (o usuário, 2026-12-01): da sessão, não do produto
+                if perf is False:
+                    reader = self.prod_reader(cb)
+                    fw = self.__dict__.setdefault("prod_fw", production.FrameWatch())
+                    perf = production.perf_summary(tr, getattr(reader, "frames", None),
+                                                   getattr(reader, "stalls", None), fw)
+                row = self.perf_row(key, perf, cb.now) if perf else None
+                if row:
+                    rows.append(row)
             elif ps is None:
                 continue                      # as outras linhas são do produto
             elif key == "items":
@@ -6791,12 +6802,50 @@ class DpsApp(class_scenes.ClassScenes):
                     rows.append(dict(label=_("Criando %.0f%% · Comprando %.0f%% · Parado %.0f%%") % (
                         100 * craft, 100 * buy, 100 * stop), value="", right="", frac=0.0, me=False,
                         segs=[(craft, LEVEL_COLORS["good"]), (buy, LEVEL_COLORS["mid"]),
-                              (stop, LEVEL_COLORS["bad"])]))
+                              (stop, LEVEL_COLORS["bad"])], pin=key in pinned))
             elif key == "profit":
                 total, ok = production.profit(self.cfg, cb, d, item)
                 if ok:
                     rows.append(dict(label=_("Lucro estimado"), value=num(total), right="z", frac=0.0, me=False))
         return rows
+
+    def prod_reader(self, cb):
+        """O leitor do replay de `cb` (os quadros e as travadas do jogo) ou None."""
+        f = self.watcher.file
+        return getattr(f, "reader", None) if f is not None and getattr(f, "combat", None) is cb else None
+
+    def perf_row(self, key, perf, cnow):
+        """Uma linha de desempenho do modo produção (production.PERF_LINES; o usuário, 2026-12-01: "contagem de
+        travamentos, fps mínimo e máximo", os picos de lag e as quebras do loop de compras) ou None sem o que mostrar.
+        `cnow`: o relógio do replay (ms)."""
+        if key == "fps":
+            v = perf["fps"]
+            if v is None:
+                return None
+            lvl = "bad" if v < production.FPS_BAD else "mid" if v < production.FPS_LOW else None
+            right = (_("mín %d · máx %d") % (round(perf["fps_min"]), round(perf["fps_max"]))
+                     if perf["fps_min"] is not None else "")
+            return dict(label=_("FPS"), value="%d" % round(v), right=right, frac=0.0, me=False,
+                        value_color=LEVEL_COLORS[lvl] if lvl else None)
+        if key == "freezes":
+            n = perf["freezes"]
+            recent = perf["freeze_t"] is not None and cnow - perf["freeze_t"] < production.RECENT_MS
+            return dict(label=_("Travadas"), value=num(n),
+                        right=dec(_("maior %.1f s") % (perf["worst"] / 1000.0)) if n else "", frac=0.0, me=False,
+                        value_color=LEVEL_COLORS["mid"] if recent else None)
+        if key == "lag":
+            recent = perf["spike_t"] is not None and cnow - perf["spike_t"] < production.RECENT_MS
+            right = _("resposta %d ms") % round(perf["typical"]) if perf["typical"] is not None else ""
+            return dict(label=_("Picos de lag"), value=num(perf["spikes"]), right=right, frac=0.0, me=False,
+                        value_color=LEVEL_COLORS["mid"] if recent else None)
+        if key == "breaks":
+            b = perf["brk"]
+            right = (_("%s · há %s") % (_(production.BREAK_SHORT[b[1]]), production.ago_text(cnow - b[0]))
+                     if b else "")
+            recent = b is not None and cnow - b[2] < production.BREAK_RECENT_MS
+            return dict(label=_("Quebras do loop"), value=num(perf["breaks"]), right=right, frac=0.0, me=False,
+                        value_color=LEVEL_COLORS["bad"] if recent else None)
+        return None
 
     def draw_prod_rows(self, cb, now):
         c, s, t = self.canvas, self.s, self.t
@@ -6804,8 +6853,8 @@ class DpsApp(class_scenes.ClassScenes):
         n = self.cfg["rows"]
         y = self.rows_y0() * s
         rows = self.prod_rows(cb, now)
-        tail = [r for r in rows if r.get("boxes") and r.get("last")]     # os atributos no fim da lista: sempre na
-        rows = [r for r in rows if not (r.get("boxes") and r.get("last"))][:max(0, n - len(tail))] + tail[:n]  # última
+        tail = [r for r in rows if r.get("pin")]     # o pé (atributos, Criando · Comprando) no fim da lista: sempre
+        rows = [r for r in rows if not r.get("pin")][:max(0, n - len(tail))] + tail[-n:] if n else []   # embaixo
         x0, x1 = 10 * s, W - 10 * s
         small = self.fonts["small"]
         # a coluna da direita vai até 40% da linha: um texto mais comprido é cortado com reticências e não empurra
