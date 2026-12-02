@@ -3923,6 +3923,18 @@ CATALOG.update({
     'Grand Pere': ('Grand Pere', 'Gran Pere'),       # o nome do monstro no jogo em cada idioma
     'Transformação %s': ('%s Transformation', 'Transformación %s'),
     'transformado em %s': ('transformed into %s', 'transformado en %s'),
+    # os bônus sorteados do Anel dos Nibelungos (meter.RING_EFFECTS)
+    'Velocidade de ataque +20%': ('Attack speed +20%', 'Velocidad de ataque +20%'),
+    'Dano físico racial +20%': ('Physical damage vs. all races +20%', 'Daño físico contra todas las razas +20%'),
+    'Dano mágico +20%': ('Magic damage +20%', 'Daño mágico +20%'),
+    'HP máx. +30%': ('Max HP +30%', 'HP máx. +30%'),
+    'SP máx. +30%': ('Max SP +30%', 'SP máx. +30%'),
+    'Todos os atributos +15': ('All stats +15', 'Todos los atributos +15'),
+    'Precisão +50': ('HIT +50', 'PREC +50'),
+    'Esquiva +50': ('FLEE +50', 'EVA +50'),
+    'Custo de SP das habilidades -30%': ('Skill SP cost -30%', 'Costo de SP de las habilidades -30%'),
+    'Regen. natural de HP +100%': ('Natural HP recovery +100%', 'Recuperación natural de HP +100%'),
+    'Regen. natural de SP +100%': ('Natural SP recovery +100%', 'Recuperación natural de SP +100%'),
     '+200% de dano físico e mágico contra Neutro e cura de 2.000 HP ao começar; dura 5 s (a carta diz 6). Vem da '
     'Carta Jitterbug com as Cartas Pere Cantante e Pere Dançante': (
         '+200% physical and magic damage against Neutral and a 2,000 HP heal when it starts; lasts 5 s (the card '

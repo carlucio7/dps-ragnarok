@@ -758,13 +758,20 @@ class CardsTab:
             area = t["kind"] == "area"
             total = None if area else (t.get("secs") or 0) * 1000 or 20000 + 10000 * (i % 3)
             lft = None if area else min(total, left[i % len(left)])
-            name, mob = cards.name_of(t), BETEL if t["where"] == "target" else None
+            name, mob, via = cards.name_of(t), BETEL if t["where"] == "target" else None, None
             if t["kind"] == "status" and t["id"] == meter.TRANSFORM_EFST:
                 # o exemplo da transformação é a do Grand Pere (Carta Jitterbug): 5 s, com o desenho dele
                 name, mob = meter.transform_name(meter.PIANO_MOB), meter.PIANO_MOB
                 total = (t.get("secs") or 0) * 1000 or meter.TRANSFORM_MS[meter.PIANO_MOB]
                 lft = min(total, 3200)
-            rows.append(dict(key="%s:%d" % (t["kind"], t["id"]), name=name, where=t["where"],
+            elif t["kind"] == "ring" or (t["kind"] == "status" and t["id"] == meter.RING_EFST):
+                # o Anel dos Nibelungos: o bônus no nome e o Anel embaixo, com o minuto que ele dura (o exemplo do
+                # Anel em si é o de dano físico)
+                ring = t["id"] if t["kind"] == "ring" else meter.RING_PHYSICAL
+                name, via = meter.ring_effect(ring), meter.status_name(meter.RING_EFST)
+                total = (t.get("secs") or 0) * 1000 or meter.RING_MS
+                lft = min(total, 41000)
+            rows.append(dict(key="%s:%d" % (t["kind"], t["id"]), name=name, where=t["where"], via=via,
                              target="Betelgeuse" if t["where"] == "target" else None,
                              left=lft, total=total, off=(total - lft) if total else i * 7000,
                              since=42000, boss=False, mob=mob,
@@ -1121,7 +1128,7 @@ class CardsTab:
 
     @staticmethod
     def where_order(row):
-        return ("any", "me") if row["kind"] == "area" else ("me", "target")
+        return cards.where_choices(row["kind"])
 
     def where_selected(self):
         row = self.t_mine.selected()

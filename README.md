@@ -13,7 +13,7 @@ Medidor de DPS e análise de replays para Ragnarok Online (ROLatam).
 Um widget que mostra o seu DPS e o ranking do grupo em tempo real, lendo a gravação de replay do próprio jogo.
 
 - **Widget:** DPS ao vivo, ranking do grupo, skills, alvos, drops e XP. Fixe até duas informações para ver em qualquer aba. Ele avisa quando o chefe muda (propriedade, tamanho, Dor Máxima, defesa, dano que vira cura), mostra o que te matou, resume a luta quando o chefe morre e a sessão quando a gravação para, com destaques de cada classe.
-- **Cartões e efeitos:** ligue ou desligue cada cartão do widget e acompanhe qualquer buff, debuff ou efeito de chão (Garra Sombria, Cometa, Pólen...) com o tempo que falta, com prévia ao vivo e sons seus (.wav ou .mp3).
+- **Cartões e efeitos:** ligue ou desligue cada cartão do widget e acompanhe qualquer buff, debuff ou efeito de chão (Garra Sombria, Cometa, Pólen...) com o tempo que falta, com prévia ao vivo e sons seus (.wav ou .mp3). O Anel dos Nibelungos mostra qual bônus veio, e dá para acompanhar só o de dano físico.
 - **Análise completa:** resumo (com MVP e saque), jogadores, equipamento com os ícones dos itens, monstros animados, drops, XP, buffs, mortes, testes de build lado a lado com os gargalos de cada um e visuais.
 - **Linha do tempo:** cada luta contra chefe com DPS, HP do chefe, a força de cada golpe, Lex Aeterna, debuffs, mortes e skills.
 - **Dedo Duro:** o que faltou nas lutas contra chefe (buffs, debuffs, Garra Sombria, Oposição, Vulcão e Insígnia, mortes).
@@ -48,7 +48,7 @@ Um widget que mostra o seu DPS e o ranking do grupo em tempo real, lendo a grava
 A widget that shows your DPS and the party ranking in real time by reading the game's own replay recording.
 
 - **Widget:** live DPS, party ranking, skills, targets, drops and XP. Pin up to two pieces of info to see on any tab. It warns when the boss changes (property, size, Max Pain, defense, damage that heals it), shows what killed you, sums up the fight when the boss dies and the session when the recording stops, with highlights for each class.
-- **Cards and effects:** turn each widget card on or off and track any buff, debuff or ground effect (Dark Claw, Magic Poison, All Bloom...) with the time left, with a live preview and your own sounds (.wav or .mp3).
+- **Cards and effects:** turn each widget card on or off and track any buff, debuff or ground effect (Dark Claw, Magic Poison, All Bloom...) with the time left, with a live preview and your own sounds (.wav or .mp3). Harmonic Lick (Ring of Nibelungen) shows which bonus you got, and you can track just the physical damage one.
 - **Full analysis:** summary (with MVP and loot), players, equipment with item icons, animated monsters, drops, XP, buffs, deaths, build tests side by side with each one's bottlenecks and costumes.
 - **Timeline:** each boss fight with DPS, boss HP, the strength of each hit, Lex Aeterna, debuffs, deaths and skills.
 - **Snitch:** what was missing in boss fights (buffs, debuffs, Dark Claw, Opposition, Volcano and Insignia, deaths).
@@ -70,7 +70,7 @@ A widget that shows your DPS and the party ranking in real time by reading the g
 Un widget que muestra tu DPS y el ranking del grupo en tiempo real, leyendo la grabación de replay del propio juego.
 
 - **Widget:** DPS en vivo, ranking del grupo, habilidades, objetivos, drops y XP. Fija hasta dos datos para verlos en cualquier pestaña. Avisa cuando el jefe cambia (propiedad, tamaño, Dolor Máximo, defensa, daño que lo cura), muestra qué te mató, resume la pelea cuando el jefe muere y la sesión cuando se detiene la grabación, con destacados de cada clase.
-- **Tarjetas y efectos:** activa o desactiva cada tarjeta del widget y sigue cualquier buff, debuff o efecto de suelo (Garra Tenebrosa, Veneno mágico, Polen...) con el tiempo que falta, con vista previa en vivo y tus propios sonidos (.wav o .mp3).
+- **Tarjetas y efectos:** activa o desactiva cada tarjeta del widget y sigue cualquier buff, debuff o efecto de suelo (Garra Tenebrosa, Veneno mágico, Polen...) con el tiempo que falta, con vista previa en vivo y tus propios sonidos (.wav o .mp3). Fraseo armónico (Anillo de Nibelungen) muestra qué bonificación te tocó, y puedes seguir solo la de daño físico.
 - **Análisis completo:** resumen (con MVP y botín), jugadores, equipo con los íconos de los objetos, monstruos animados, drops, XP, buffs, muertes, pruebas de build lado a lado con los cuellos de botella de cada una y visuales.
 - **Línea de tiempo:** cada pelea contra jefe con DPS, HP del jefe, la fuerza de cada golpe, Lex Aeterna, debuffs, muertes y habilidades.
 - **Soplón:** qué faltó en las peleas contra jefes (buffs, debuffs, Garra Tenebrosa, Oposición, Volcán e Insignia, muertes).

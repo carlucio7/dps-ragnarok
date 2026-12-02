@@ -875,16 +875,21 @@ def parse_cast(d):
 
 
 def parse_status(pid, d):
-    """(aid, efst, ligou, duração total ms, restante ms, val1). val1 é o nível ou a força do
-    efeito (ex.: Clímax 4, Florescer 100 = -100% de resistência a fogo, conversor = elemento)."""
+    """(aid, efst, ligou, duração total ms, restante ms, val1, val2). val1 é o nível ou a força do
+    efeito (ex.: Clímax 4, Florescer 100 = -100% de resistência a fogo, conversor = elemento); val2 só importa em
+    poucos (o Anel dos Nibelungos manda nele o bônus sorteado, 1 a 11)."""
     try:
         efst, aid, on = struct.unpack_from("<HIB", d, 2)
-        total = left = val1 = 0
+        total = left = val1 = val2 = 0
         if pid == P_STATUS3:
             total, left, val1 = struct.unpack_from("<IIi", d, 9)
+            if len(d) >= 25:
+                val2 = struct.unpack_from("<i", d, 21)[0]
         elif pid == P_STATUS2:
             left, val1 = struct.unpack_from("<Ii", d, 9)
-        return aid, efst, on != 0, total, left, val1
+            if len(d) >= 21:
+                val2 = struct.unpack_from("<i", d, 17)[0]
+        return aid, efst, on != 0, total, left, val1, val2
     except struct.error:
         return None
 

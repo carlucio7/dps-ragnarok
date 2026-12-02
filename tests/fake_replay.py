@@ -287,9 +287,15 @@ def rekey(data, date):
     return bytes(out)
 
 
-def status(aid, efst, on, total=0, left=0, val1=0):
-    """0x0983: buff/debuff ligou ou desligou (val1 = nível ou força do efeito)."""
-    return struct.pack("<HHIBIIiii", rrf.P_STATUS3, efst, aid, 1 if on else 0, total, left, val1, 0, 0)
+def status(aid, efst, on, total=0, left=0, val1=0, val2=0):
+    """0x0983: buff/debuff ligou ou desligou (val1 = nível ou força do efeito; val2 = o bônus sorteado do Anel dos
+    Nibelungos)."""
+    return struct.pack("<HHIBIIiii", rrf.P_STATUS3, efst, aid, 1 if on else 0, total, left, val1, val2, 0)
+
+
+def status2(aid, efst, on, left=0, val1=0, val2=0):
+    """0x043f: o mesmo com só o tempo que falta (o jogo reenvia assim quando alguém volta à vista)."""
+    return struct.pack("<HHIBIiii", rrf.P_STATUS2, efst, aid, 1 if on else 0, left, val1, val2, 0)
 
 
 def party_hp(aid, value, max_hp):

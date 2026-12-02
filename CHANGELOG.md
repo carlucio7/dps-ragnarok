@@ -2,6 +2,13 @@
 
 Português · [English](#english) · [Español](#español)
 
+## 2.1.1
+
+Saiba qual bônus o Anel dos Nibelungos te deu.
+
+- Efeitos acompanhados: o Anel dos Nibelungos mostra o bônus que veio (Dano físico racial +20%, Esquiva +50...), e cada um dos 11 bônus pode ser acompanhado sozinho, como contador, faixa fixa ou cartão, com ou sem som.
+- O rodapé não avisa mais que um buff acabou quando ele volta no mesmo instante, como a cada novo Anel.
+
 ## 2.1.0
 
 Melhorias de XP em grupo e da Linha do tempo, e linhas de desempenho na produção.
@@ -337,6 +344,13 @@ Primeira versão pública.
 
 ## English
 
+### 2.1.1
+
+See which bonus Harmonic Lick (Ring of Nibelungen) gave you.
+
+- Tracked effects: Harmonic Lick shows the bonus you got (Physical damage vs. all races +20%, FLEE +50...), and each of the 11 bonuses can be tracked on its own, as a timer, pinned bar or card, with or without sound.
+- The footer no longer says a buff ended when it comes back at the same moment, as with every new Harmonic Lick.
+
 ### 2.1.0
 
 Party XP and Timeline improvements, and performance rows in production.
@@ -671,6 +685,13 @@ First public version.
 ---
 
 ## Español
+
+### 2.1.1
+
+Mira qué bonificación te dio Fraseo armónico (Anillo de Nibelungen).
+
+- Efectos seguidos: Fraseo armónico muestra la bonificación que te tocó (Daño físico contra todas las razas +20%, EVA +50...), y cada una de las 11 se puede seguir sola, como contador, barra fija o tarjeta, con o sin sonido.
+- El pie ya no avisa que un buff terminó cuando vuelve en el mismo instante, como con cada nuevo Fraseo armónico.
 
 ### 2.1.0
 

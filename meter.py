@@ -48,6 +48,19 @@ MIRACLE_SAME_PROC_MS = 5000           # dois "ligou" em menos de 5 s são o mesm
 TRANSFORM_EFST = 665
 PIANO_MOB = 3073
 TRANSFORM_MS = {PIANO_MOB: 5000}      # duração medida por monstro, para o contador e o fim sem o aviso
+# Anel dos Nibelungos (dueto de Bardo e Odalisca): cada membro do grupo ganha um bônus sorteado, e o ícone do jogo só
+# diz "bônus aleatório". O servidor manda o sorteio no val2 do status (1 a 11), na ordem da lista das descrições da
+# skill em inglês e espanhol do próprio jogo. Conferido no replay da torre de 2026-12-01 com os atributos de quem
+# grava: 1 mexeu na velocidade de ataque, 4 no HP máx., 5 no SP máx., 6 em todos os atributos (+15), 8 na esquiva
+# (+50), 9 baixou o SP gasto por skill (49 em vez de 68) e 3 recalculou o ATQM. Cada novo Anel sorteia de novo
+RING_EFST = 81
+RING_PHYSICAL = 2                     # o de dano físico racial +20%
+RING_MS = 60000                       # quanto o Anel dura (o jogo manda 60 s em cada um)
+BUFF_BACK_MS = 500                    # buff que acabou e voltou em até isso não acabou (o aviso "acabou" não sai)
+RING_EFFECTS = {1: "Velocidade de ataque +20%", 2: "Dano físico racial +20%", 3: "Dano mágico +20%",
+                4: "HP máx. +30%", 5: "SP máx. +30%", 6: "Todos os atributos +15", 7: "Precisão +50",
+                8: "Esquiva +50", 9: "Custo de SP das habilidades -30%", 10: "Regen. natural de HP +100%",
+                11: "Regen. natural de SP +100%"}
 # O jogo avisa o fim de um buff quando ele acaba, também antes da hora (em 80 gravações, 13.482 avisos assim);
 # 31 de ~32.600 passaram do tempo sem o aviso (Magnificat, Proteção Lunar...): passado STATUS_GRACE_MS do fim
 # pelo tempo que o jogo mandou, ele acaba ali (antes ficava "ativo" até o fim da gravação)
@@ -425,6 +438,19 @@ def transform_tag(mob):
     return _("transformado em %s") % name if name else _("transformado")
 
 
+def ring_effect(n):
+    """O bônus sorteado do Anel dos Nibelungos pelo número que o servidor mandou ("Dano físico racial +20%"), ou
+    None se o número não veio (o Anel já estava ativo quando a gravação começou)."""
+    text = RING_EFFECTS.get(n)
+    return _(text) if text else None
+
+
+def ring_name(n):
+    """"Anel dos Nibelungos: Dano físico racial +20%": o nome do status com o bônus sorteado."""
+    effect = ring_effect(n)
+    return "%s: %s" % (status_name(RING_EFST), effect) if effect else status_name(RING_EFST)
+
+
 def transform_desc(mob):
     """O que a transformação faz (a do Grand Pere, pelo texto da carta e pelo tempo medido; as outras, pelo item)."""
     if mob == PIANO_MOB:
@@ -662,6 +688,7 @@ class Combat:
         self.phase_marks = []         # (t, fase de verdade) quando aparece uma unidade de PHASE_MARKERS
         self._marker_job = {}         # AID da unidade marcadora -> tipo com que apareceu por último
         self.status_val = {}          # (aid, efst, início) -> val1 (nível/força do efeito)
+        self.ring_val = {}            # (aid, início) -> o bônus sorteado do Anel dos Nibelungos (RING_EFFECTS)
         self.status_first = {}        # (aid, efst) -> (t, ligou) do primeiro aviso visto na gravação
         self.status_total = {}        # efst -> maior duração (ms) que o servidor mandou
         self.me = session.aid
@@ -795,6 +822,7 @@ class Combat:
         self._mask = {}               # aid -> (nº de entidades, nome sem identificar) para HIDE_NAMES
         self.fight_ends = {}          # nº do aviso -> (chave do chefe, t da morte), para o resumo da luta no widget
         self._alerted = {}
+        self._end_pending = {}        # efst -> quando acabou: buff importante que vira aviso se não voltar logo
         self.bag = {}                 # slot da bolsa -> Item
         self.prod = production.Tracker(session.aid)       # criação de itens (aba Produtividade)
         self.worn = {}                # bit do slot -> Item
@@ -1040,10 +1068,14 @@ class Combat:
             self.handle(t, pid, d)
         if last_time is not None and last_time > self.now:
             self.now = last_time
+        if self._end_pending:
+            self._flush_ends(self.now)
 
     def handle(self, t, pid, d):
         if t > self.now:
             self.now = t
+        if self._end_pending:
+            self._flush_ends(t)
         if pid in rrf.PROD_PACKETS:
             self.prod.feed(t, pid, d)
         if pid in rrf.DAMAGE_PACKETS:
@@ -1787,7 +1819,7 @@ class Combat:
         return (any(k[1] == BLEND_EFST for k in self.status_on)
                 or any(0 <= t - off <= BLEND_POP_MS for off in self._blend_off.values()))
 
-    def on_status(self, t, aid, efst, on, total=0, left=0, val1=0):
+    def on_status(self, t, aid, efst, on, total=0, left=0, val1=0, val2=0):
         if efst == BLEND_EFST and not on:
             self._blend_off[aid] = t
         if on and efst in IMMUNE_EFST and self.boss_like(aid) and not self.status_on.get((aid, efst)):
@@ -1830,9 +1862,20 @@ class Combat:
             cur = None
             if not on:
                 return
+        ring = val2 if efst == RING_EFST and val2 in RING_EFFECTS else None
+        if on and ring and cur is not None and self.ring_val.get((aid, cur[0]), ring) != ring:
+            # outro sorteio sem o "acabou" do anterior: o bônus de antes acaba aqui e começa o novo
+            del self.status_on[key]
+            self.status_due.pop(key, None)
+            self.status_log.append((aid, efst, cur[0], t))
+            cur = None
         if on:
             self._died_with.pop(key, None)
             self.status_seen[key] = t
+            if aid == self.me and efst in self._end_pending and t - self._end_pending[efst] <= BUFF_BACK_MS:
+                del self._end_pending[efst]          # voltou na hora: não acabou (o aviso não sai)
+            if ring:
+                self.ring_val.setdefault((aid, cur[0] if cur is not None else t), ring)
             dur = left or total
             if dur and dur not in NO_TIMER_MS:
                 self.status_due[key] = t + dur
@@ -1870,10 +1913,19 @@ class Combat:
         self.status_due.pop(key, None)
         self.status_log.append((aid, efst, cur[0], t))
         if aid == self.me and self.active() and status_alert(efst, cur[1]) and t - cur[0] >= 2000:
-            # um buff importante acabou no meio da luta
-            if t - self._alerted.get(efst, -10 ** 9) > 10000:
-                self._alerted[efst] = t
-                self.alert(t, "buff", _("%s acabou") % status_name(efst))
+            # um buff importante acabou no meio da luta: o aviso sai se ele não voltar logo (o Anel dos Nibelungos
+            # sorteado de novo manda o "acabou" e o "começou" no mesmo instante, e o rodapé dizia "acabou" a cada Anel)
+            self._end_pending[efst] = t
+
+    def _flush_ends(self, now):
+        """Os buffs importantes que acabaram e não voltaram em BUFF_BACK_MS viram o aviso "acabou" (no instante em
+        que acabaram)."""
+        for efst, t in list(self._end_pending.items()):
+            if now - t > BUFF_BACK_MS:
+                del self._end_pending[efst]
+                if t - self._alerted.get(efst, -10 ** 9) > 10000:
+                    self._alerted[efst] = t
+                    self.alert(t, "buff", _("%s acabou") % status_name(efst))
 
     def _unseen_start(self, aid, efst, t):
         """Começo de um status que só apareceu ao acabar, em t. Sem saber a duração: o começo da gravação (ele já estava

@@ -56,8 +56,12 @@ SUGGESTED = [730, 1142, 1183, 22, 1402]       # Garra Sombria, Cometa, Pólen, L
 # como um efeito entra na lista quando a pessoa não escolheu: a Transformação Grand Pere da Carta Jitterbug dura 5 s
 # e vale ser vista na hora (cartão com o desenho do monstro e som ao começar: é quando soltar a skill forte)
 FIRST_CHOICE = {("status", meter.TRANSFORM_EFST): dict(show="card", sound="start")}
-# palavras a mais na busca (não aparecem): os jogadores chamam a Transformação Grand Pere de "piano"
-SEARCH_EXTRA = {meter.TRANSFORM_EFST: "piano carta jitterbug pere"}
+# palavras a mais na busca (não aparecem): os jogadores chamam a Transformação Grand Pere de "piano"; o Anel dos
+# Nibelungos se chama Harmonic Lick / Fraseo armónico no jogo em inglês e espanhol
+RING_WORDS = "anel ring anillo nibelungos nibelungen"
+SEARCH_EXTRA = {meter.TRANSFORM_EFST: "piano carta jitterbug pere", meter.RING_EFST: RING_WORDS}
+# os bônus do Anel dos Nibelungos ("ring", 1 a 11): o de dano físico é o "bônus contra raças" (o usuário)
+RING_EXTRA = {meter.RING_PHYSICAL: "contra racas raca ataque fisico"}
 NO_TIMER = (9999,)            # "falta 9999 ms": o jogo não diz quanto falta
 OVERDUE_MS = 1500             # contador vencido há mais que isso sem o fim ter chegado (alvo fora da tela): some
 FLASH_S = 3.0                 # o "acabou" fica esse tempo
@@ -159,7 +163,13 @@ def catalog():
             row["ids"].append(efst)
             if efst in SUGGESTED:
                 row["id"] = efst
-    rows = sorted(merged.values(), key=lambda r: (GROUPS.index(r["group"]), r["norm"]))
+    # cada bônus do Anel dos Nibelungos é um efeito à parte (o usuário: "a pessoa escolhe como vai aparecer"), para
+    # dar para acompanhar só o que importa (o dano físico racial +20%); o Anel em si continua na lista e mostra qual
+    # bônus veio
+    rings = [dict(kind="ring", id=n, ids=[n], name=meter.ring_name(n), group="Buff de grupo",
+                  norm=itemping.norm(" ".join((meter.ring_name(n), RING_WORDS, RING_EXTRA.get(n, "")))))
+             for n in sorted(meter.RING_EFFECTS)]
+    rows = sorted(list(merged.values()) + rings, key=lambda r: (GROUPS.index(r["group"]), r["norm"]))
     for skill in sorted(set(meter.AREA_SKILLS.values())):
         name = meter.skill_name(skill)
         rows.append(dict(kind="area", id=skill, ids=[skill], name=name, group="Efeito de chão",
@@ -202,8 +212,14 @@ def search(query, group=None, limit=200):
 
 
 def default_where(kind, ident):
-    """Onde olhar um efeito por padrão: os debuffs, no alvo; o resto, em quem grava."""
+    """Onde olhar um efeito por padrão: os debuffs, no alvo; o resto (os bônus do Anel também), em quem grava."""
     return "target" if kind == "status" and ident in meter.MOB_DEBUFFS else ("any" if kind == "area" else "me")
+
+
+def where_choices(kind):
+    """Onde dá para olhar um efeito: área no chão, de qualquer um ou só as suas; bônus do Anel, em você ou em qualquer
+    um do grupo; o resto, em você ou no alvo."""
+    return {"area": ("any", "me"), "ring": ("me", "any")}.get(kind, ("me", "target"))
 
 
 def _int(v, lo, hi, default):
@@ -226,10 +242,14 @@ def tracked(cfg):
             kind, ident = t["kind"], int(t["id"])
         except (KeyError, TypeError, ValueError):
             continue
-        if kind not in ("status", "area") or (kind, ident) in seen:
+        if kind not in ("status", "area", "ring") or (kind, ident) in seen:
+            continue
+        if kind == "ring" and ident not in meter.RING_EFFECTS:
             continue
         seen.add((kind, ident))
         where = t.get("where") if t.get("where") in ("me", "target", "any") else default_where(kind, ident)
+        if kind == "ring" and where not in where_choices(kind):
+            where = default_where(kind, ident)
         out.append(dict(kind=kind, id=ident, where=where, show="card" if t.get("show") == "card" else "counter",
                         sound=t.get("sound") if t.get("sound") in SOUNDS else None,
                         before=_int(t.get("before"), 1, MAX_BEFORE_S, DEFAULT_BEFORE),
@@ -338,49 +358,30 @@ def live(c, trackers):
         return []
     want = {}
     areas = {}
+    rings = {}                    # bônus do Anel dos Nibelungos acompanhados um a um (1 a 11)
     for t in trackers:
         e = entry(t["kind"], t["id"])
         ids = e["ids"] if e else [t["id"]]
         for i in ids:
-            (areas if t["kind"] == "area" else want)[i] = t
+            {"area": areas, "ring": rings}.get(t["kind"], want)[i] = t
     best = {}
-    if want:
+    if want or rings:
         seen_at = getattr(c, "status_seen", {})
+        ring_val = getattr(c, "ring_val", {})
         for (aid, efst), (start, total, left) in c.status_on.items():
-            t = want.get(efst)
-            if t is None:
-                continue
-            mine = aid == c.me
-            if t["where"] == "me" and not mine:
-                continue
-            if t["where"] == "target" and (mine or c.is_friendly(aid)):
-                continue
-            rem = None
-            if t.get("secs"):                      # o temporizador escolhido vale no lugar da duração do jogo
-                total = left = t["secs"] * 1000
-                rem = max(0, left - (c.now - start))
-            elif left and left not in NO_TIMER:
-                rem = left - (c.now - seen_at.get((aid, efst), start))
-                if rem < -OVERDUE_MS:
-                    continue                       # o fim não chegou (o alvo saiu da tela): não fica vencido na tela
-                rem = max(0, rem)
-            boss = (not mine) and c.is_mvp(aid)
-            e = None if mine else c.entities.get(aid)
-            mob = None                                 # o monstro em que o efeito está (o desenho do cartão)
-            if e is not None and e.kind == "mob":
-                log = c.sprite_log.get(aid)
-                mob = log[-1][1] if log else e.job
-            name = name_of(t)
-            if efst == meter.TRANSFORM_EFST:
-                # transformado: o nome é o do monstro ("Transformação Grand Pere") e o cartão desenha o monstro
-                val = c.status_val.get((aid, efst, start))
-                name, mob = meter.transform_name(val), val or mob
-            row = dict(key="status:%d" % t["id"], name=name, where=t["where"],
-                       target=None if mine else c.name_of(aid), left=rem, total=(total or left) if rem is not None else None,
-                       since=c.now - start, boss=boss, mob=mob)
-            old = best.get(row["key"])
-            if old is None or (boss, rem if rem is not None else 0) > (old["boss"], old["left"] if old["left"] is not None else 0):
-                best[row["key"]] = row
+            picks = [want.get(efst)]
+            ring = None
+            if efst == meter.RING_EFST:
+                ring = ring_val.get((aid, start))
+                picks.append(rings.get(ring))
+            for t in picks:
+                row = _status_row(c, t, aid, efst, start, total, left, seen_at, ring) if t is not None else None
+                if row is None:
+                    continue
+                old = best.get(row["key"])
+                if old is None or (row["boss"], row["left"] if row["left"] is not None else 0) > (
+                        old["boss"], old["left"] if old["left"] is not None else 0):
+                    best[row["key"]] = row
     if areas:
         for a in reversed(getattr(c, "areas", ())):
             t = areas.get(a["skill"])
@@ -397,6 +398,42 @@ def live(c, trackers):
                                  total=secs * 1000 if secs else None,
                                  since=c.now - a["t"], boss=False, mob=None)
     return sorted(best.values(), key=lambda r: (r["left"] is None, r["left"] if r["left"] is not None else -r["since"]))
+
+
+def _status_row(c, t, aid, efst, start, total, left, seen_at, ring=None):
+    """A linha de um efeito acompanhado `t` por um status ativo (aid, efst desde `start`), ou None quando não é onde
+    a pessoa escolheu olhar ou o fim já passou sem o aviso. `ring`: o bônus sorteado, quando o status é o Anel dos
+    Nibelungos; a linha leva o bônus no nome ("Dano físico racial +20%") e o Anel em `via`."""
+    mine = aid == c.me
+    if t["where"] == "me" and not mine:
+        return None
+    if t["where"] == "target" and (mine or c.is_friendly(aid)):
+        return None
+    rem = None
+    if t.get("secs"):                      # o temporizador escolhido vale no lugar da duração do jogo
+        total = left = t["secs"] * 1000
+        rem = max(0, left - (c.now - start))
+    elif left and left not in NO_TIMER:
+        rem = left - (c.now - seen_at.get((aid, efst), start))
+        if rem < -OVERDUE_MS:
+            return None                    # o fim não chegou (o alvo saiu da tela): não fica vencido na tela
+        rem = max(0, rem)
+    boss = (not mine) and c.is_mvp(aid)
+    e = None if mine else c.entities.get(aid)
+    mob = None                                 # o monstro em que o efeito está (o desenho do cartão)
+    if e is not None and e.kind == "mob":
+        log = c.sprite_log.get(aid)
+        mob = log[-1][1] if log else e.job
+    name, via = name_of(t), None
+    if efst == meter.TRANSFORM_EFST:
+        # transformado: o nome é o do monstro ("Transformação Grand Pere") e o cartão desenha o monstro
+        val = c.status_val.get((aid, efst, start))
+        name, mob = meter.transform_name(val), val or mob
+    elif efst == meter.RING_EFST and meter.ring_effect(ring):
+        name, via = meter.ring_effect(ring), meter.status_name(meter.RING_EFST)
+    return dict(key="%s:%d" % (t["kind"], t["id"]), name=name, via=via, where=t["where"],
+                target=None if mine else c.name_of(aid), left=rem, total=(total or left) if rem is not None else None,
+                since=c.now - start, boss=boss, mob=mob)
 
 
 class Watch:

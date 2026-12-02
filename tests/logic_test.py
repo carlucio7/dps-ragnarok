@@ -7705,6 +7705,84 @@ check(_t72.get(57200) == 1002 and _c72.job_name(1002) == "Bicho0" and _fr72 is n
       "AID reaproveitado: o alvo que virou NPC continua o Poring (%s, %s); o farm guarda os 8 monstros (%s)" % (
           _t72.get(57200), _c72.job_name(1002), _fr72 and len(_fr72["mobs"])))
 
+# Anel dos Nibelungos: o bônus sorteado vem no val2 do status 81 (1 a 11), um para cada membro do grupo; cada novo
+# Anel sorteia de novo (o jogo manda o "acabou" e o "começou" juntos). Os efeitos acompanhados têm um por bônus
+# ("ring") e o Anel em si mostra o bônus da vez
+RING = meter.RING_EFST
+_ev_ring = [
+    (0, fr.spawn(OTHER, "pc", 4303, "Outro")),
+    (1000, fr.status(ME, RING, True, 60000, 60000, 5, 8)),             # Esquiva +50 para quem grava
+    (1000, fr.status(OTHER, RING, True, 60000, 60000, 5, 2)),          # dano físico para o outro
+    (3000, fr.status2(OTHER, RING, True, 9999, 5, 2)),                  # reenvio quando volta à vista: o mesmo
+    (30000, fr.status(ME, RING, False)),
+    (30000, fr.status(ME, RING, True, 60000, 60000, 5, 2)),            # novo Anel: agora o dano físico
+    (30000, fr.status(OTHER, RING, False)),
+    (30000, fr.status(OTHER, RING, True, 60000, 60000, 5, 11)),
+    (45000, fr.status(ME, RING, True, 60000, 60000, 5, 6)),            # sorteio novo sem o "acabou" antes
+]
+import i18n as i18n_mod  # noqa: E402
+c_ring = combat_of(fr.build(ME, _ev_ring)[0])
+c_ring_a = combat_of(fr.build(ME, [e for e in _ev_ring if e[0] <= 30000])[0])     # o estado aos 40 s
+spans_ring = [(s, e, c_ring.ring_val.get((a, s))) for a, ef, s, e in c_ring.statuses(ME) if ef == RING]
+on_ring = c_ring.status_on.get((ME, RING))
+check(spans_ring == [(1000, 30000, 8), (30000, 45000, 2), (45000, c_ring.now, 6)] and on_ring and on_ring[0] == 45000
+      and c_ring.ring_val.get((OTHER, 1000)) == 2
+      and c_ring.ring_val.get((OTHER, 30000)) == 11,
+      "Anel dos Nibelungos: o bônus de cada Anel vem do val2 (um para cada membro), o reenvio não muda nada e um "
+      "sorteio novo sem o \"acabou\" fecha o anterior -> %s" % spans_ring)
+cat_ring = [r for r in cardmod.catalog() if r["kind"] == "ring"]
+cfg_ring = {}
+cardmod.track(cfg_ring, "ring", meter.RING_PHYSICAL)
+cardmod.track(cfg_ring, "status", RING)
+cardmod.track(cfg_ring, "ring", 11, where="any")
+t_ring = cardmod.tracked(cfg_ring)
+c_ring.now = 50000
+live_ring = {r["key"]: r for r in cardmod.live(c_ring, t_ring)}
+check(len(cat_ring) == 11 and cat_ring[1]["name"] == "Anel dos Nibelungos: Dano físico racial +20%"
+      and all(r["group"] == "Buff de grupo" for r in cat_ring)
+      and any(r["kind"] == "ring" and r["id"] == 2 for r in cardmod.search("anel contra raças"))
+      and len(cardmod.search("nibelungen")) == 12 and len(cardmod.search("ring physical")) == 0
+      and [t["where"] for t in t_ring] == ["me", "me", "any"]
+      and cardmod.where_choices("ring") == ("me", "any") and cardmod.default_where("ring", 2) == "me"
+      and set(live_ring) == {"status:81", "ring:11"}
+      and live_ring["status:81"]["name"] == "Todos os atributos +15"
+      and live_ring["status:81"]["via"] == "Anel dos Nibelungos" and live_ring["status:81"]["left"] == 55000
+      and live_ring["ring:11"]["target"] == "Outro" and live_ring["ring:11"]["name"] == "Regen. natural de SP +100%",
+      "Anel dos Nibelungos nos efeitos acompanhados: 11 bônus na lista (a busca acha o de dano físico por \"contra "
+      "raças\"), o Anel mostra o bônus da vez e cada bônus só aparece quando é ele -> %s" % live_ring)
+c_ring_a.now = 40000
+live_ring2 = {r["key"]: r for r in cardmod.live(c_ring_a, t_ring)}
+check(set(live_ring2) == {"status:81", "ring:2", "ring:11"} and live_ring2["ring:2"]["name"] == "Dano físico racial +20%"
+      and live_ring2["status:81"]["name"] == "Dano físico racial +20%"
+      and live_ring2["ring:2"]["target"] is None and live_ring2["ring:2"]["left"] == 50000
+      and cardmod.tracked({"trackers": [dict(kind="ring", id=12), dict(kind="ring", id=3, where="target")]})
+      == [dict(kind="ring", id=3, where="me", show="counter", sound=None, before=cardmod.DEFAULT_BEFORE, snd="sino",
+               tone=cardmod.DEFAULT_TONE, secs=0)]
+      and all(v in i18n_mod.CATALOG for v in meter.RING_EFFECTS.values()),
+      "Anel dos Nibelungos: o de dano físico aparece em quem grava enquanto dura (sem precisar bater em nada); "
+      "número fora da lista e \"no alvo\" não valem para o Anel -> %s" % live_ring2)
+
+# o aviso "acabou" no rodapé: o Anel sorteado de novo (acabou e começou no mesmo instante) não acabou; o que não volta
+# avisa, no instante em que acabou
+_ev_end = [
+    (0, fr.spawn(MOB, "mob", 1002, "Poring")),
+    (500, fr.status(ME, RING, True, 60000, 60000, 5, 8)),
+    (1000, fr.skill_damage(ME, MOB, 100)),
+    (4000, fr.skill_damage(ME, MOB, 100)),
+    (5000, fr.status(ME, RING, False)),
+    (5000, fr.status(ME, RING, True, 60000, 60000, 5, 2)),
+    (5300, fr.skill_damage(ME, MOB, 100)),
+    (8000, fr.skill_damage(ME, MOB, 100)),
+    (9000, fr.status(ME, RING, False)),
+    (9200, fr.skill_damage(ME, MOB, 100)),
+    (9900, fr.skill_damage(ME, MOB, 100)),
+]
+c_end = combat_of(fr.build(ME, _ev_end)[0])
+ends = [(a[1], a[3]) for a in c_end.alerts if a[2] == "buff"]
+check(ends == [(9000, "Anel dos Nibelungos acabou")],
+      "aviso de buff que acabou: o Anel sorteado de novo não avisa; o que acabou de verdade avisa no instante -> %s"
+      % ends)
+
 # --- todo texto da interface tem tradução -------------------------------------
 import ast  # noqa: E402
 import i18n  # noqa: E402

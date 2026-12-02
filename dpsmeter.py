@@ -368,7 +368,8 @@ DEFAULTS = {
     # a aba Produtividade (production.settings): preços, números da Bancada, linhas e limites do widget. Faltava aqui
     # até o teste39, e o load_config jogava tudo fora a cada vez que o programa abria (o usuário: os preços se perdiam)
     "prod": {},
-    "trackers": [],         # efeitos acompanhados no widget: [{"kind": "status" | "area", "id", "where"}]
+    "trackers": [],         # efeitos acompanhados no widget: [{"kind": "status" | "area" | "ring", "id", "where"}]
+    #                         ("ring" = um bônus do Anel dos Nibelungos, id 1 a 11 = meter.RING_EFFECTS)
     "tracker_rows": cards.DEFAULT_ROWS,   # quantos contadores aparecem ao mesmo tempo
     "tracker_flash": True,  # o contador pisca "acabou" por alguns segundos
     "tracker_sound": False,  # ...com um som curto
@@ -1402,7 +1403,9 @@ class DpsApp(class_scenes.ClassScenes):
             cy = (y0 + y1) / 2
             tid = c.create_text(x1 - 7 * s, cy, anchor="e", text=cards.time_text(r), font=self.fonts["num"],
                                 fill=self.readable(col) if (ended or (left is not None and left < 3000)) else t["fg"])
-            label = cards.short_name(r["name"]) + ((" · " + r["target"]) if r.get("target") else "")
+            # o bônus do Anel dos Nibelungos vem primeiro, e o Anel depois (é o que some quando não cabe)
+            label = cards.short_name(r["name"]) + ((" · " + r["via"]) if r.get("via") else "") + (
+                (" · " + r["target"]) if r.get("target") else "")
             nid = c.create_text(x0 + 7 * s, cy, anchor="w", text=label, font=self.fonts["text"], fill=t["fg"])
             self.clip_text(nid, label, c.bbox(tid)[0] - 6 * s)
             self.hits.append((("tracker", r["key"]), (x0, y0, x1, y1)))
@@ -1429,6 +1432,8 @@ class DpsApp(class_scenes.ClassScenes):
             sev = "atencao" if left is not None and left < 3000 else ("info" if first["where"] == "target" else "bom")
             title = name
         lines = []
+        if first.get("via"):                       # o bônus do Anel no título e o Anel embaixo
+            lines.append((first["via"], CARD_DIM))
         if first.get("target"):
             lines.append(((_("em %s") if first["where"] == "target" else _("de %s")) % first["target"], CARD_DIM))
         if not ended:
@@ -1486,6 +1491,9 @@ class DpsApp(class_scenes.ClassScenes):
         seen = self.tracker_rows + self.fx_cards + list(self.pinned_fx.values())
         row = next((r for r in seen if r["key"] == key), None)
         if row is not None:
+            t = self.fx_tracker(kind, int(ident))
+            # o nome do que está na lista (o Anel dos Nibelungos acompanhado mostra o bônus da vez na linha)
+            name = cards.name_of(t) if t is not None else row["name"]
             sm = self.new_menu(m)
             var = self.keep(tk.StringVar(self.root, self.fx_show(kind, int(ident))))
             for mode, label in (("counter", _("Contador no pé das linhas")),
@@ -1493,12 +1501,11 @@ class DpsApp(class_scenes.ClassScenes):
                                 ("card", _("Cartão enquanto durar"))):
                 sm.add_radiobutton(label=label, variable=var, value=mode,
                                    command=lambda mode=mode: self.set_fx_show(kind, int(ident), mode))
-            m.add_cascade(label=_("Mostrar %s como") % cards.short_name(row["name"]), menu=sm)
-            t = self.fx_tracker(kind, int(ident))
+            m.add_cascade(label=_("Mostrar %s como") % cards.short_name(name), menu=sm)
             if t is not None:
                 m.add_cascade(label=_("Som: %s") % cards.sound_text(self.cfg, t), menu=self.fx_sound_menu(m, t))
                 m.add_cascade(label=_("Temporizador: %s") % cards.timer_text(t), menu=self.fx_timer_menu(m, t))
-            m.add_command(label=_("Parar de acompanhar %s") % row["name"],
+            m.add_command(label=_("Parar de acompanhar %s") % name,
                           command=lambda: self.untrack(kind, int(ident)))
         m.add_command(label=_("Cartões e efeitos acompanhados…"), command=lambda: self.open_analysis("cartoes"))
         return m
@@ -5162,6 +5169,8 @@ class DpsApp(class_scenes.ClassScenes):
                 except ValueError:
                     continue
                 r = self.pinned_fx.get(key[3:])
+                if r is not None and r.get("via"):
+                    name = cards.short_name(r["name"])      # o Anel ativo: o bônus que veio
                 if r is None:
                     out.append((key, name, "—", "", None))
                 else:
