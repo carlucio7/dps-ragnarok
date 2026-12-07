@@ -310,6 +310,173 @@ recarga, custo de AP, elemento das skills e dos monstros, tabela elemental) por
 `tools/build_rathena.py`; os nomes de buffs/debuffs da lista do
 [simulador da LATAM Tools](https://simulador.latam-tools.com.br/) foram ligados a esses ids pela skill.
 
+## Captura de rede (teste)
+
+Além de ler o `.rrf` que o jogo grava, o programa pode ler os mesmos pacotes direto da
+rede, sem replay ligado. É um teste: fica no menu ⋯ › Captura de rede (teste).
+
+**Como funciona.** O widget abre um segundo processo (`ReplayMaster.exe --rede ...`,
+`netrun.py`) que só lê a placa de rede: nada é enviado, alterado ou injetado, e o
+processo do jogo não é aberto nem tocado. O caminho de cada pacote:
+
+    quadro da placa -> IP -> TCP na ordem (netcap.Stream) -> pacotes do jogo (netcap.Framer)
+    -> sessão de um personagem (netsession.py) -> um .rrf que cresce (rrfwrite.py)
+
+O widget segue esse `.rrf` como segue uma gravação do jogo, então tudo o que existe
+(widget, análise, cartões, histórico) funciona igual. As sessões ficam em
+`%APPDATA%\RODpsMeter\rede\`, cada uma com um diário ao lado (`.rede.jsonl`).
+
+**Fonte.** O `Npcap` (o driver do Wireshark), e só ele: não pede administrador. Sem o
+Npcap o widget mostra uma janela que leva ao npcap.com e nota a instalação
+(`ui_net.npcap_help`). Até 2026-12-07 havia também um soquete cru do Windows
+(`SIO_RCVALL`) para quem não tinha o Npcap; saiu porque, no primeiro teste com o jogo, o
+firewall do Windows só deixou chegar o que o jogo envia, e o Windows não pergunta nada
+nesse caso. Só as conexões dos processos do jogo são seguidas (a lista
+de conexões por processo é do próprio Windows), e delas só a do servidor de mapa.
+
+**Tamanho dos pacotes.** Cada pacote é `id u16` + dados; o tamanho vem de
+`data/packet_len.json` (`tools/build_packet_len.py`): a tabela do Hercules 2022 mais o
+que as gravações do ROLatam mostram (430 gravações, 22 milhões de registros, 211 tipos,
+todos iguais aos do Hercules). Do jogo para o servidor cada pacote leva 1 byte a mais
+no fim, que a captura só pula. Um id fora da tabela não derruba a leitura: o corte se
+acha pelo fim de cada rajada (PSH do TCP), anota o que viu e aprende o tamanho.
+Conferido com cinco capturas do Wireshark feitas junto com replays: 479 mil pacotes do
+servidor, nenhum sem corte, e o `.rrf` criado tem os mesmos pacotes do replay do jogo,
+na mesma ordem.
+
+**Quem é o personagem.** Entrando no jogo com a captura ligada, o servidor manda a
+conta e, em 1 a 4 s, tudo do personagem (atributos, bolsa, equipamento, efeitos, grupo):
+a sessão espera essa rajada e escreve o cabeçalho completo. No meio do jogo a conta não
+vem à toa: o programa a descobre pelo item usado (o jogo envia a conta junto), pela XP
+ganha, casando a skill pedida com a anunciada, ou no próximo mapa carregado. Nome,
+classe e nível chegam pela ficha do grupo a cada mapa carregado; sem grupo, o nível sai
+da XP do nível inteiro, e o nome só aparece quando o personagem fala ou entra de novo.
+
+**O que a rede traz e o replay não.**
+
+| Pacote | O que é | Uso |
+|---|---|---|
+| `0x0acc` | XP ganha (base e classe) a cada abate ou entrega | XP exata: total, ritmo, por monstro, missões |
+| `0x0acb` | barra de XP: total no nível a cada ganho; XP do nível a cada mapa | nível e % exatos, sem leituras |
+| `0x097b` | taxas do servidor ao entrar: EXP, drop, perda ao morrer | o evento do servidor, marcado sozinho |
+| `0x0984` | efeitos de quem joga, com o valor (na entrada e a cada mapa) | o % do VIP, do Cetro e do manual |
+| `0x0ab2` | membro do grupo morreu ou voltou, mesmo fora da tela | guardado |
+| `0x0abd` | classe e nível de um membro do grupo | guardado |
+| `0x0adf` | nome e título de monstro/NPC (na Torre, o andar) | guardado |
+| `0x0a41` | área de skill de monstro avisada no chão (skill, nível, x, y, ms) | guardado |
+| `0x08b3` | texto sobre a cabeça de uma unidade | não lido |
+| o que o jogo envia | andar, atacar, usar skill/item, falar com NPC | no diário da sessão |
+
+Numa sessão da rede a tela da XP deixa de estimar: usa o que o servidor avisou
+(`xp.net_exact`). O arquivo não tem o contador de quadros do jogo, então FPS e travadas
+ficam sem dado.
+
+**A XP pela rede.** O aviso de XP não diz de onde ela veio (o campo de origem vem
+sempre 0, até nas missões). Quem separa é o programa (`xp._net_estimate`, `origin`):
+o ganho que chega até 60 ms depois de uma morte vista é daquele monstro (e os golpes
+dizem se quem joga bateu nele ou só o grupo); o que chega junto de uma entrega é a
+recompensa da missão (as grandes vêm em parcelas: o Jantar do Diabo paga em 20); o
+resto é XP sem abate à vista (o grupo matando fora da tela). Para quem só recebe XP,
+o começo do farm, o ritmo e o tempo até o nível saem desses ganhos.
+
+O que só vale na sessão que começou com o personagem entrando no jogo
+(`xp.net_trusted`: o diário diz, `inicio_no_meio`), porque só nela o programa conhece
+o equipamento vestido e os efeitos desde o primeiro instante:
+
+- a conferência da lista de bônus com o servidor (`xp.net_vs_list`), abate a abate;
+- a calibração dos mapas (`xp.calibrate`, trechos `rede0`, `rede1`...): real ÷ lista só
+  dos abates, sem missões nem XP de longe. Fora de 0,6 a 1,6 a medida fica só no
+  registro; se os terços do trecho discordam mais de 15%, ela entra como frágil;
+- a recompensa exata das missões (`xp.net_learn_quests`), incluindo as que o Milagre
+  não dobra (nas capturas de 2026-11-11 ele dobrou o Jantar do Diabo e não o Mímico,
+  entregue 44 ms depois): ficam marcadas (`mir: false` em `xp_quests`);
+- a XP dos monstros que a tabela não tem (`xp.net_learn_mobs`): XP do abate sozinho ÷
+  fator da lista ÷ penalidade de nível, com o nível que vem no pacote de aparecer do
+  monstro (conferido em 14 mil aparições: igual ao da tabela). Com 5 abates a 1% uns
+  dos outros entra na tabela aprendida deste PC (`xp_mobs`) e no relatório.
+
+O evento do servidor vem das taxas que ele informa na entrada (`xp.net_server`): no
+automático passa a valer para a faixa de nível do personagem, no lugar da dedução pela
+XP exata. Na sessão pega no meio do jogo nada disso acontece: ela só mostra a XP exata
+(a lista sem o equipamento e sem os efeitos de antes erraria de 12% a 270% nas capturas
+de teste).
+
+**O arquivo criado.** `rrfwrite.py` escreve a mesma estrutura dos replays do jogo
+(os 20 containers na mesma ordem, com os mesmos chunks); o que a rede não conta
+(atalhos, missões, amigos) fica vazio. "Salvar cópia como o jogo grava" tira os pacotes
+que só a rede traz. Abrir no jogo é uma tentativa, ainda não confirmada.
+
+**Privacidade.** Só a conexão de mapa é lida. Do que o jogo envia, o diário guarda o
+conteúdo só de uma lista de pacotes (andar, atacar, usar skill ou item, NPC); do resto,
+tipo e tamanho. Senha, fichas de sessão e texto digitado não são guardados. A pergunta
+do antitrapaça ao cliente fica fora do arquivo.
+
+**Opcional e desligada.** A captura de rede faz parte do programa desde a 2.2.0 e vem
+desligada: quem não liga continua só com os replays. Ler a rede pede o Npcap (npcap.com;
+a licença gratuita dele não deixa distribuir o instalador junto). De 2026-12-02 a 2026-12-07 ela viveu numa edição
+de teste à parte, e por isso os trechos abaixo falam em rede2, rede3...
+
+**Relatório de teste automático.** `nettest.py` grava um JSON por sessão em
+`rede\testes\`: a XP real ao lado da lista de bônus e do que a versão de replay mostraria
+da mesma sessão (as contas com `Combat.net` desligado), por estado dos bônus, por monstro,
+por tipo de divisão e por missão, mais as perdas ao morrer e as taxas do servidor. Sem
+nomes: personagem e sessão viram marcas do sorteio deste PC. Quem gera é o processo de
+captura, num processo à parte e em baixa prioridade (`--rede-teste SESSAO.rrf`): ao fim
+da sessão, a cada 30 min enquanto dura e para as que ficaram sem. A comparação com a
+versão de replay só vale nas sessões do login (`replay.comparable`).
+`tools/ler_testes_rede.py` junta tudo num resumo.
+
+**Sessões antigas.** `netclean.py`, chamado pelo processo de captura de hora em hora:
+a sessão encerrada há mais de 2 dias vira `.zip` (4 a 5 vezes menor), o `.zip` com mais
+de 30 dias sai, e os mais antigos saem antes se a pasta passar de 2 GB. Só sai o que já
+tem relatório de teste (ou depois de 60 dias). A regra fica em `net_clean`.
+
+**Vários jogos abertos.** Cada jogo com personagem é uma sessão. O widget mostra a
+lista num cartão (não numa janela, para não tirar o foco do jogo) quando há mais de uma
+e nenhuma escolha; o clique no rodapé abre a mesma lista, e o nome do personagem fica
+guardado (`net_follow`). A escolha é o **jogo** (o processo: `client` em cada sessão do
+estado da captura, `ui_net.follow`), e não a sessão: outro personagem no mesmo jogo é
+seguido; com o jogo na tela de personagens o widget fica na sessão que acabou
+(`Watcher.net_choice` vale mesmo encerrada); só quando o processo some de `clients` a
+escolha acaba. "O mais ativo" é uma escolha à parte (`auto`), que só troca quando outro
+recebe 5 vezes mais pacotes. Antes do rede3 a escolha valia por sessão e, quando ela
+acabava, o widget caía no mais ativo, que podia ser o personagem de outro jogo.
+
+**Resumo da sessão da rede.** A sessão da rede começa e acaba sozinha a cada entrada e
+saída de personagem, então a regra é mais estreita que a da gravação: o resumo só sai
+quando a sessão acompanhada deixa de estar aberta no estado da captura
+(`dpsmeter.check_session`, pelo `net_live`, e não pelo arquivo parado) e
+`session.net_worth` aprova: um destaque de `SHORT_OK`, ou `NET_MIN_MS` (5 min) com jogo
+(`session.played`: XP ganha, golpe de quem joga ou criação). Trocar de uma sessão aberta
+para outra não é fim (`leave_live`: guarda os históricos, sem cartão).
+
+**Parar e ligar de novo.** A captura é um processo novo a cada vez. Para não redescobrir
+cada personagem (em 2026-12-02 isso levou 8 min num deles), o estado traz `resume`: de
+cada sessão aberta, a conexão (endereços e portas), o processo do jogo e quem é o
+personagem. O processo seguinte (`netrun.load_resume`, `Runner.restore`) reconhece a
+mesma conexão do mesmo processo e a sessão começa no primeiro pacote
+(`Sessions._restore`), ainda parcial. Se a conta que o jogo mostra depois (XP ganha,
+item usado) é outra, a sessão acaba e recomeça certa (`_wrong`). A lembrança vale 12 h;
+o mapa, 5 min. No widget (`ui_net`): depois de mandar parar ele espera o processo dizer
+que parou; ligar nesse meio fica marcado (`again`) e abre a captura nova quando a
+anterior acaba; o segundo clique de um clique duplo não vale (`TOGGLE_S`); a captura que
+cai sozinha é religada até 3 vezes quando isso não faz o Windows perguntar nada. Só um
+processo de captura por pasta de configuração (`netrun.only_one`, um mutex).
+
+**Tela de personagens.** A conexão com o servidor de personagens do ROLatam traz ids que
+a tabela não conhece, e era recusada inteira (personagem sem grupo entrava sem nome,
+classe, nível e mapa). Agora a conexão vista desde o começo também passa pelo formato
+(`Capture._by_shape`): os 4 bytes soltos da conta, e pacotes que dizem o próprio tamanho
+e fecham cada rajada. A lista é qualquer pacote que termina em fichas de 175 bytes com
+cara de personagem (`parse_char_list`); a entrada no mapa é o personagem (u32) seguido
+do nome do mapa com `.gat` (`parse_enter`). Feito pelos tamanhos que o registro mostrou
+(4, 36, 4, 529, 529, 529): nenhuma captura gravada tem essa conexão, então falta a
+confirmação ao vivo; o `rede.log` anota tipo e tamanho de cada pacote dela.
+
+**Testes.** `tests/logic_test.py` (seção "rede"); o processo de captura aceita
+`--fonte arquivo:CAMINHO.pcapng*VELOCIDADE` para tocar uma captura do Wireshark como se
+fosse ao vivo; `netrun.convert` converte uma captura em sessões.
+
 ## Desenvolvimento
 
 ```

@@ -2,6 +2,22 @@
 
 Português · [English](#english) · [Español](#español)
 
+## 2.2.0
+
+Novo modo Mascote, taxa de drop por mapa, comparação de grupos no Histórico e melhorias de XP.
+
+- Mascote: novo modo do widget com a fome, a lealdade e os cronômetros do seu mascote, aviso de pouca comida e os mascotes de todos os jogos abertos.
+- Drops: a taxa de drop de cada item no mapa, com o histórico das suas sessões e o monstro que mais dropou. Aparece depois de mil abates no mapa e conta também as gravações antigas.
+- Dano: clique num jogador para ver o personagem, o nível, o clã, a arma, o escudo e os visuais. A aba agora rola com a roda do mouse.
+- Histórico: renomeie as sessões, junte em grupos e compare os grupos lado a lado. "Abrir gravação" abre o replay da sessão.
+- XP: as missões seguem a taxa de EXP da conta, o nível do monstro vem do jogo e a XP da Ilusão do Ursinho, da Tartaruga e de Luanda foi corrigida. Numa instalação nova, a primeira leitura da barra de XP é pedida mais cedo.
+- XP: o % do nível é cortado, não arredondado, como na barra do jogo, e a tabela por monstro usa a correção do mapa.
+- Produção: o Zerar funciona no modo produção, o resumo da sessão ganha itens criados, lucro, falhas e o tempo criando, comprando e parado, e a pergunta de produção não cobre mais o resumo.
+- O Zerar pode ser desfeito por 10 s.
+- Linha do tempo: mostra a conjuração interrompida, com o golpe que a parou, ou cancelada.
+- Avisos: os cartões de MVP e a comemoração do Milagre não somem mais numa gravação nova, e o seu som .mp3 obedece ao volume.
+- Captura de rede, opcional e desligada por padrão: o programa pode ler o jogo pela rede, sem gravar replay. Precisa do Npcap, um driver gratuito.
+
 ## 2.1.1
 
 Saiba qual bônus o Anel dos Nibelungos te deu.
@@ -344,6 +360,22 @@ Primeira versão pública.
 
 ## English
 
+### 2.2.0
+
+New Pet mode, drop rate per map, group comparison in the History and XP improvements.
+
+- Pet: a new widget mode with your pet's hunger, loyalty and timers, a low-food warning and the pets of every open game.
+- Drops: each item's drop rate on the map, with the history of your sessions and the monster that dropped it most. It shows after a thousand kills on the map and also counts older recordings.
+- Damage: click a player to see the character, level, guild, weapon, shield and costumes. The tab now scrolls with the mouse wheel.
+- History: rename sessions, put them in groups and compare the groups side by side. "Open recording" opens the session's replay.
+- XP: quests follow the account's EXP rate, the monster's level comes from the game and the XP of the Teddy Bear, Turtle Island and Luanda Illusions was fixed. On a fresh install, the first reading of the XP bar is asked for earlier.
+- XP: the level % is cut, not rounded, like the game's bar, and the per-monster table uses the map correction.
+- Production: Reset works in production mode, the session summary gains items crafted, profit, failures and the time crafting, buying and idle, and the production question no longer covers the summary.
+- Reset can be undone for 10 s.
+- Timeline: shows an interrupted cast, with the hit that stopped it, or a cancelled one.
+- Alerts: MVP cards and the Miracle celebration no longer go missing in a new recording, and your own .mp3 sound follows the volume.
+- Network capture, optional and off by default: the program can read the game from the network, with no replay recording. It needs Npcap, a free driver.
+
 ### 2.1.1
 
 See which bonus Harmonic Lick (Ring of Nibelungen) gave you.
@@ -685,6 +717,22 @@ First public version.
 ---
 
 ## Español
+
+### 2.2.0
+
+Nuevo modo Mascota, tasa de drop por mapa, comparación de grupos en el Historial y mejoras de XP.
+
+- Mascota: nuevo modo del widget con el hambre, la lealtad y los cronómetros de tu mascota, aviso de poca comida y las mascotas de todos los juegos abiertos.
+- Drops: la tasa de drop de cada objeto en el mapa, con el historial de tus sesiones y el monstruo que más lo soltó. Aparece después de mil bajas en el mapa y cuenta también las grabaciones antiguas.
+- Daño: haz clic en un jugador para ver el personaje, el nivel, el clan, el arma, el escudo y los visuales. La pestaña ahora se desplaza con la rueda del ratón.
+- Historial: renombra las sesiones, júntalas en grupos y compara los grupos lado a lado. "Abrir grabación" abre el replay de la sesión.
+- XP: las misiones siguen la tasa de EXP de la cuenta, el nivel del monstruo viene del juego y se corrigió la XP de la Ilusión del Osito, de la Isla Tortuga y de Luanda. En una instalación nueva, la primera lectura de la barra de XP se pide antes.
+- XP: el % del nivel se corta, no se redondea, como en la barra del juego, y la tabla por monstruo usa la corrección del mapa.
+- Producción: Reiniciar funciona en el modo de producción, el resumen de la sesión gana objetos creados, ganancia, fallas y el tiempo creando, comprando y parado, y la pregunta de producción ya no tapa el resumen.
+- Reiniciar se puede deshacer durante 10 s.
+- Línea de tiempo: muestra la conjuración interrumpida, con el golpe que la detuvo, o cancelada.
+- Avisos: las tarjetas de MVP y la celebración del Milagro ya no se pierden en una grabación nueva, y tu sonido .mp3 obedece al volumen.
+- Captura de red, opcional y apagada por defecto: el programa puede leer el juego por la red, sin grabar replay. Necesita Npcap, un driver gratuito.
 
 ### 2.1.1
 

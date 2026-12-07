@@ -11,7 +11,7 @@ import meter
 import ui_parts
 import ui_production
 from analysis_ui import ScrollFrame, Table
-from fmt import dec, dur, full, num
+from fmt import dec, dur, full, num, pct_cut
 from i18n import _
 
 _when = ui_production._when
@@ -39,7 +39,7 @@ class HistoryTab:
         self.farm = Page(win, sub, _("Farm"), "farm_history", FARM_COLS, farm_row, draw_farm,
                          _("Cada gravação de farm (10 abates ou mais com XP) é salva aqui sozinha quando acaba, e também "
                            "quando você abre um replay de farm. Clique numa para ver o resumo; com Ctrl ou Shift, "
-                           "escolha várias para ver a soma."),
+                           "escolha várias para ver a soma; clique duplo abre a gravação."),
                          _("Nenhuma sessão de farm salva ainda."), sum_fn=draw_farm_sum)
         self.hunt = Page(win, sub, _("Caça de MVPs"), "hunt_history", HUNT_COLS, hunt_row, draw_hunt,
                          _("Cada caça (do ligar ao desligar o modo Caça de MVPs no widget) é salva aqui. Clique numa "
@@ -60,12 +60,14 @@ class HistoryTab:
         (self.farm, self.hunt, self.prod)[page].refresh(force=force)
 
 
-class Page:
-    """Uma lista de resumos e o resumo escolhido (o mesmo modelo do Histórico da produção)."""
+class Page(ui_production.HistoryTools):
+    """Uma lista de resumos e o resumo escolhido (o mesmo modelo do Histórico da produção), com o nome e o grupo
+    que o usuário dá a cada sessão (ui_production.HistoryTools)."""
 
     def __init__(self, win, nb, title, attr, cols, row_fn, draw_fn, hint_text, empty_text, sum_fn=None):
         self.win, self.attr, self.row_fn, self.draw_fn, self.empty = win, attr, row_fn, draw_fn, empty_text
         self.sum_fn = sum_fn          # as sessões escolhidas juntas (Ctrl ou Shift), somadas (teste71)
+        self.cmp_kind = "farm" if attr == "farm_history" else "hunt"
         self.multi = []
         c = win.c
         tab = tk.Frame(nb, bg=c["panel"])
@@ -74,12 +76,17 @@ class Page:
         bar.pack(fill="x", padx=10, pady=(10, 4))
         ttk.Button(bar, text=_("Excluir"), style="An.TButton", command=self.delete).pack(side="left")
         ttk.Button(bar, text=_("Limpar todos"), style="An.TButton", command=self.clear).pack(side="left", padx=6)
-        hint = win.label(bar, hint_text, "small", "muted", "panel", anchor="w", justify="left")
-        hint.pack(side="left", padx=12, fill="x", expand=True)
-        ui_parts.follow_wrap(bar, hint, int(260 * win.dpi), 200)
-        self.table = Table(tab, win, [(k, _(t), w, a, kind) for k, t, w, a, kind in cols], height=6,
+        self.tools(bar)
+        # a dica numa linha só dela (2026-12-07: com Comparar grupos e Abrir gravação na barra ela não cabia ao lado)
+        hint = win.label(tab, hint_text, "small", "muted", "panel", anchor="w", justify="left")
+        hint.pack(fill="x", padx=10, pady=(0, 6))
+        ui_parts.follow_wrap(tab, hint, int(24 * win.dpi), 200)
+        self.table = Table(tab, win, self.with_tags([(k, _(t), w, a, kind) for k, t, w, a, kind in cols]), height=6,
                            on_select=self.picked, multi=True)
         self.table.pack(fill="x", padx=10)
+        self.table.tree.bind("<Button-3>", self.row_popup)
+        if self.cmp_kind != "hunt":
+            self.table.tree.bind("<Double-Button-1>", self.open_recording)
         body = tk.Frame(tab, bg=c["panel"])
         body.pack(fill="both", expand=True)
         self.scroll = ScrollFrame(body, win)
@@ -99,10 +106,12 @@ class Page:
         if st.version == self.seen and not force:
             return
         self.seen = st.version
-        self.table.set_rows([self.row_fn(r) for r in st.records], key_fn=lambda row: row["id"])
-        if self.rid is None or st.get(self.rid) is None:
-            self.rid = st.records[0]["id"] if st.records else None
-        self.multi = [i for i in self.multi if st.get(i) is not None]
+        recs = self.shown(st)
+        self.table.set_rows([self.tagged(self.row_fn(r), r) for r in recs], key_fn=lambda row: row["id"])
+        ids = {r["id"] for r in recs}
+        if self.rid not in ids:
+            self.rid = recs[0]["id"] if recs else None
+        self.multi = [i for i in self.multi if i in ids]
         if len(self.multi) > 1:                # a soma escolhida continua escolhida
             self.table.tree.selection_set(self.multi)
         elif self.rid is not None:
@@ -149,6 +158,8 @@ class Page:
         cv.delete("all")
         win, col = self.win, self.win.c
         z = win.dpi * getattr(win, "zoom", 1.0)
+        if self.compare_draw(cv, z):          # dois grupos lado a lado (Comparar grupos)
+            return
         st = self.store()
         recs = [st.get(i) for i in self.multi if st.get(i) is not None] if st is not None else []
         if len(recs) > 1 and self.sum_fn is not None:
@@ -183,8 +194,9 @@ def tiles(page, cv, y, z, items):
     return y + ((len(items) + n - 1) // n) * (th + gap)
 
 
-def lines(page, cv, y, z, title, rows):
-    """Uma lista simples com título: [(texto da esquerda, texto da direita)]."""
+def lines(page, cv, y, z, title, rows, right=520):
+    """Uma lista simples com título: [(texto da esquerda, texto da direita)]. `right`: onde o texto da direita
+    encosta."""
     win, col = page.win, page.win.c
     W = max(300, cv.winfo_width())
     if not rows:
@@ -192,12 +204,19 @@ def lines(page, cv, y, z, title, rows):
     cv.create_text(0, y, anchor="nw", text=title, font=win.f["head"], fill=col["fg"])
     y += 24 * z
     for row in rows:
-        left, right = row[0], row[1]
         color = (row[2] if len(row) > 2 else None) or col["fg"]
-        cv.create_text(0, y, anchor="nw", text=left, font=win.f["text"], fill=color)
-        cv.create_text(min(W, 520 * z), y, anchor="ne", text=right, font=win.f["text"], fill=col["muted"])
+        cv.create_text(0, y, anchor="nw", text=row[0], font=win.f["text"], fill=color)
+        cv.create_text(min(W, right * z), y, anchor="ne", text=row[1], font=win.f["text"], fill=col["muted"])
         y += 20 * z
     return y + 8 * z
+
+
+def group_lines(page, cv, y, z, recs, text_fn):
+    """As sessões de grupos diferentes escolhidas juntas: uma linha por grupo com o que ele rendeu (o usuário,
+    2026-12-05: os grupos servem para "comparar diferentes estratégias"). Nada com um grupo só."""
+    import production
+    rows = [(g or _("Sem grupo"), text_fn(rs)) for g, rs in production.history_groups(recs)]
+    return lines(page, cv, y, z, _("Por grupo"), rows, right=680)
 
 
 # ------------------------------------------------------------------ farm
@@ -250,15 +269,15 @@ def farm_row(r):
 def draw_farm(page, cv, rec, z):
     win, col = page.win, page.win.c
     y = 4 * z
-    head = " · ".join(x for x in (_when(rec), _who(rec), rec.get("map") or "", dur(rec.get("dur") or 0)) if x)
-    cv.create_text(0, y, anchor="nw", text=_("Sessão de farm") + " · " + head, font=win.f["head"], fill=col["fg"])
+    cv.create_text(0, y, anchor="nw", text=ui_production.head_text(rec, _("Sessão de farm")), font=win.f["head"],
+                   fill=col["fg"])
     y += 28 * z
     src = _(SRC_TEXT.get(rec.get("src") or "", "estimada"))
     lv = rec.get("level")
     lv_end = rec.get("level_end")
     level = ("%d → %d" % (lv, lv_end)) if lv and lv_end and lv_end != lv else ("%d" % lv if lv else "—")
     if rec.get("level_pct") is not None:
-        level += " · " + dec("%.1f%%" % min(99.9, rec["level_pct"]))
+        level += " · " + dec("%.1f%%" % min(99.9, pct_cut(rec["level_pct"])))
     y = tiles(page, cv, y, z, [
         (_("XP ganha") + " (" + src + ")", _pct_or_num(rec.get("pct"), rec.get("xp")), col["accent"]),
         (_("XP por hora"), _pct_or_num(rec.get("per_hour_pct"), rec.get("per_hour")), None),
@@ -322,6 +341,15 @@ def draw_farm_sum(page, cv, recs, z):
         (_("MVPs"), full(sum(r.get("mvps") or 0 for r in recs)), None),
         (_("Itens pegos"), full(sum(r.get("picked") or 0 for r in recs)), None)])
     y += 8 * z
+
+    def group_text(rs):
+        gms = sum(r.get("dur") or 0 for r in rs)
+        gx = sum(r.get("xp") or 0 for r in rs)
+        gk = sum(r.get("kills") or 0 for r in rs)
+        return " · ".join([ui_production.sessions_text(len(rs)),
+                           _("XP por hora %s") % (num(gx / (gms / 3600000.0)) if gx and gms else "—"),
+                           _("%s abates por minuto") % (dec("%.1f" % (gk / (gms / 60000.0))) if gms else "—")])
+    y = group_lines(page, cv, y, z, recs, group_text)
     per_map, sess = {}, {}
     for r in recs:
         for m, k in r.get("maps") or ([[r["map"], r.get("kills") or 0]] if r.get("map") else []):
@@ -381,8 +409,8 @@ def hunt_row(r):
 def draw_hunt(page, cv, rec, z):
     win, col = page.win, page.win.c
     y = 4 * z
-    head = " · ".join(x for x in (_when(rec), _who(rec), rec.get("map") or "", dur(rec.get("dur") or 0)) if x)
-    cv.create_text(0, y, anchor="nw", text=_("Caça de MVPs") + " · " + head, font=win.f["head"], fill=col["fg"])
+    cv.create_text(0, y, anchor="nw", text=ui_production.head_text(rec, _("Caça de MVPs")), font=win.f["head"],
+                   fill=col["fg"])
     y += 28 * z
     found = rec.get("found")
     y = tiles(page, cv, y, z, [
@@ -430,6 +458,15 @@ def draw_hunt_sum(page, cv, recs, z):
         (_("Espelhos Convexos"), full(sum(r.get("mirror") or 0 for r in recs)), None),
         (_("Vezes na tela"), full(sum(r.get("sightings") or 0 for r in recs)), None),
         (_("MVP morto"), full(sum(1 for r in recs if r.get("dead"))), None)])
+
+    def group_text(rs):
+        got = [r["found_after"] for r in rs if r.get("found") and r.get("found_after") is not None]
+        parts = [_("1 caça") if len(rs) == 1 else _("%d caças") % len(rs),
+                 _("achou %d") % sum(1 for r in rs if r.get("found"))]
+        if got:
+            parts.append(_("até achar %s") % dur(sum(got) / len(got)))
+        return " · ".join(parts)
+    y = group_lines(page, cv, y + 8 * z, z, recs, group_text) - 8 * z
     per = {}
     for r in recs:
         for name in r.get("mvp") or ["?"]:

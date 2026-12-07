@@ -322,6 +322,12 @@ def _add(data, pc, row, rep=0):
                 u["recs"][k] = max(u["recs"].get(k, 0), count(n))
         u["last"] = max(u["last"], clean(row.get("last"), 10))
         u["pcs"].add(pc)
+        net = row.get("net")
+        if isinstance(net, dict) and number(net.get("base")) is not None:
+            # a captura de rede mediu a XP do monstro (xp.net_learn_mobs): nível, XP sem bônus, abates, variação
+            u.setdefault("net", {})[pc] = dict(lv=count(net.get("lv")), base=number(net.get("base")),
+                                              n=count(net.get("n")), spread=number(net.get("spread")) or 0.0,
+                                              ratio=number(net.get("ratio")), date=clean(net.get("date"), 10))
     elif t == "c":
         k = (clean(row.get("date"), 10), clean(row.get("map"), 40), number(row.get("old")), number(row.get("new")))
         data.changes.setdefault(k, set()).add(pc)
@@ -346,7 +352,7 @@ def _add(data, pc, row, rep=0):
         _keep(data, data.quests, "q", (pc, clean(row.get("id"), 16)),
               dict(pc=pc, quest=quest, base=base, level=count(row.get("level")), mult=number(row.get("mult")),
                    date=clean(row.get("date"), 10), known=number(row.get("known")), partners=partners,
-                   mid=clean(row.get("mid"), 16)), rep)
+                   mid=clean(row.get("mid"), 16), rule=count(row.get("rule"))), rep)
 
 
 def load(paths):
@@ -572,19 +578,19 @@ def whole_level(level, pay, mult):
 
 def quest_mults(on):
     """(regra do programa, regra alternativa) do multiplicador de missão pelos bônus ativos na entrega, ou None sem eles
-    anotados: (1 + manual + Kafra) × (1 + Njord) × (1 + Milagre), e (1 + evento + VIP + Cetro) + manual + Kafra."""
+    anotados: 1 + evento + VIP + Cetro + Kafra + manual (a do programa desde 2026-12-07), e a de antes,
+    (1 + manual + Kafra) × (1 + Njord) × (1 + Milagre)."""
     if on is None:
         return None
+    old = {"manual": "p", "kafra": "p", "njord": "k", "miracle": "first"}       # a regra de antes de 2026-12-07
     pct = {"p": 0.0, "k": 0.0, "first": 0.0}
     for k, v in on.items():
-        role = xp.QUEST_ROLES.get(k)
+        role = old.get(k)
         if role:
             pct[role] += v
-    roles = {b["key"]: b.get("role", "p") for b in xp.BONUSES}
-    g = sum(v for k, v in on.items() if roles.get(k) == "g")
-    p = sum(v for k, v in on.items() if roles.get(k) == "p")
-    return ((1 + pct["p"] / 100.0) * (1 + pct["k"] / 100.0) * (1 + pct["first"] / 100.0),
-            1 + (g + p) / 100.0)
+    now = sum(v for k, v in on.items() if k in xp.QUEST_ROLES)
+    return (1 + now / 100.0,
+            (1 + pct["p"] / 100.0) * (1 + pct["k"] / 100.0) * (1 + pct["first"] / 100.0))
 
 
 def _quest_id(q):
@@ -602,11 +608,16 @@ def quest_obs(rows, data):
     trecho. A entrega no instante de uma subida de nível fica de fora (a sobra dela não aparece)."""
     out, taken = [], set()
     for (pc, _id), q in data.quests.items():
-        taken.add((pc, q["mid"]))
+        # a recompensa sem bônus vale se foi medida com a regra de agora (xp.QUEST_RULE). O programa de antes de
+        # 2026-12-07 (linha sem a marca) dividiu o que o jogo pagou por outro multiplicador: dela fica só o que o
+        # jogo pagou, e o trecho ainda pode ser medido pelos bônus anotados na entrega (abaixo)
+        old = q.get("rule") != xp.QUEST_RULE
+        if not old:
+            taken.add((pc, q["mid"]))
         pay = q["base"] * q["mult"] if q["mult"] else None
-        out.append(dict(quest=q["quest"], base=q["base"], pay=pay,
+        out.append(dict(quest=q["quest"], base=None if old else q["base"], pay=pay,
                         mult=q["mult"], rules=None, level=q["level"], job=None, pc=pc, date=q["date"],
-                        src="programa", partners=q["partners"], share=None, on=None,
+                        src="programa", partners=q["partners"], share=None, on=None, old=old,
                         whole=whole_level(q["level"], pay, q["mult"])))
     for r in rows:
         qs = [q for q in (_quest_id(x) for x in r["quests"]) if q and not xp.quest_wait(q)]
@@ -669,7 +680,7 @@ def section_quests(rows, data):
         return []
     out = ["== Missões: recompensa medida (sem bônus) ==",
            "Cada linha é um trecho com a XP exata: o que o jogo pagou pela missão (XP real − XP dos abates) e a "
-           "recompensa sem bônus pela regra do programa ((1 + manual + Kafra) × Njord × Milagre). \"programa\": "
+           "recompensa sem bônus pela regra do programa (1 + evento + VIP + Cetro + Kafra + manual). \"programa\": "
            "medida pelo próprio programa ao fechar um nível ou entre duas gravações seguidas; \"medida\": a sobra "
            "numa medida com essa missão só (abates × o normal do personagem; erro de uns 3% do trecho). A entrega "
            "no instante de uma subida de nível fica de fora."]
@@ -697,7 +708,8 @@ def section_quests(rows, data):
                     ", %d entregas" % o["times"] if o.get("times", 1) > 1 else ""))
                 parts.append("bônus na entrega: %s" % _bonus_names(o["on"]))
             elif o["pay"]:
-                parts.append("pagou %s (×%s na entrega)" % (full(round(o["pay"])), dec("%.2f" % o["mult"])))
+                parts.append("pagou %s (×%s na entrega%s)" % (full(round(o["pay"])), dec("%.2f" % o["mult"]),
+                                                             ", pela regra de antes" if o.get("old") else ""))
             if o["base"]:
                 parts.append("sem bônus ≈ %s" % full(round(o["base"])))
             if o["partners"]:
@@ -734,14 +746,16 @@ def section_quest_rule(obs, table):
             txt += " · regra do programa %s (%+d%%) · regra alternativa %s (%+d%%) · bônus na entrega: %s" % (
                 x2(a), round(100 * (paid / a - 1)), x2(b), round(100 * (paid / b - 1)), _bonus_names(o["on"]))
         elif o["mult"]:
-            err["programa"].append(abs(paid / o["mult"] - 1))
-            txt += " · regra do programa %s (%+d%%)" % (x2(o["mult"]), round(100 * (paid / o["mult"] - 1)))
+            key, label = ("alternativa", "regra alternativa") if o.get("old") else ("programa", "regra do programa")
+            err[key].append(abs(paid / o["mult"] - 1))
+            txt += " · %s %s (%+d%%)" % (label, x2(o["mult"]), round(100 * (paid / o["mult"] - 1)))
         lines.append(txt)
     if not lines:
         return []
     out = ["== Regra do bônus de missão (o que o jogo pagou ÷ a recompensa da tabela) ==",
-           "Regra do programa: (1 + manual + Kafra) × Njord × Milagre. Regra alternativa: (1 + evento + VIP + Cetro) "
-           "+ manual + Kafra. A que erra menos é a do jogo (com o mesmo personagem e bônus, o erro dos abates fica em "
+           "Regra do programa: 1 + evento + VIP + Cetro + Kafra + manual, somados. Regra alternativa (a do programa "
+           "até 2026-12-07): (1 + manual + Kafra) × Njord × Milagre. A que erra menos é a do jogo (com o mesmo "
+           "personagem e bônus, o erro dos abates fica em "
            "uns 3% do trecho). Eventos que aumentam a XP de certas missões (episódios, quadro do Éden) aparecem como "
            "\"pagou mais\" nas missões deles."]
     out += ["   " + ln for ln in lines]
@@ -766,6 +780,11 @@ def section_unknown(data):
             name, mid, plural(sum(u["recs"].values()), "abate", "abates"),
             plural(len(u["recs"]), "gravação", "gravações"), plural(len(u["pcs"]), "PC", "PCs"),
             ", ".join(sorted(u["maps"])) or "?", u["last"] or "?"))
+        for obs in sorted((u.get("net") or {}).values(), key=lambda o: -o["n"]):
+            # medido pela captura de rede (XP exata dos abates sozinho ÷ fator da lista ÷ penalidade de nível)
+            out.append("   rede: nível %s, XP %s sem bônus · %s, variação %s · lista ÷ real nos conhecidos: %s · %s" % (
+                obs["lv"] or "?", full(obs["base"]), plural(obs["n"], "abate", "abates"), pct(obs["spread"]),
+                x3(obs["ratio"]) if obs["ratio"] else "sem monstros conhecidos na sessão", obs["date"] or "?"))
     out.append("")
     return out
 

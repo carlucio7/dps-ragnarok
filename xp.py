@@ -44,6 +44,15 @@ except (OSError, ValueError):
 PENALTY_UP = ((16, 40), (15, 115), (14, 120), (13, 125), (12, 130), (11, 135), (10, 140), (9, 135), (8, 130),
               (7, 125), (6, 120), (5, 115), (4, 110), (3, 105))
 PENALTY_DOWN = ((-31, 10), (-26, 35), (-21, 60), (-16, 85), (-11, 90), (-6, 95))
+# Mapas em que o servidor não aplica a tabela de diferença de nível (nem o bônus do monstro acima, nem a penalidade
+# do monstro abaixo): a Ilusão da Tartaruga. Medido no LATAM em 2026-12-07 dos dois lados: nível 249 em monstros de
+# 157 a 162 pagou a XP cheia (2º andar, 5 espécies, 50 abates com a XP exata da rede; a tabela daria 10%), e nível 150
+# a 152 nos mesmos monstros (5 a 12 acima; a tabela daria 115 a 140%) fechou a 1% sem a tabela e a 25% com ela, com
+# abates nos dois andares. O rAthena marca TODAS as cavernas ilusionais assim (npc/re/mapflag/norenewalpenalty.txt),
+# mas no LATAM as outras medidas aplicam a tabela: Gêmeas e Luanda dos dois lados (os mesmos 249: 10% exatos), Ursinho
+# e Submarina (1º andar) no bônus do monstro acima. Sem medida, e por isso com a tabela: Lua, Gelo, Vampiro,
+# Labirinto e o 2º andar da Submarina
+NO_LEVEL_MOD = frozenset(("tur_d03_i", "tur_d04_i"))
 # a próxima gravação começou até 3 min depois do fim desta. Parar e começar outra no jogo leva de 1,5 a 3 min (nome do
 # arquivo, o resumo na tela...): com 1 min, nenhum reinício de calibração do usuário em 2026-11-18 media. Nos
 # intervalos medidos, os abates fora da gravação somaram no máximo ~25 s de farm (até ~4% num trecho de 10 min).
@@ -141,6 +150,30 @@ def penalty(diff):
         if diff <= d:
             return rate
     return 100
+
+
+def level_mod(diff, mapname=None):
+    """% da XP do monstro pela diferença de nível num abate no mapa `mapname`: a tabela (penalty), ou 100 nos mapas
+    que não a aplicam (NO_LEVEL_MOD)."""
+    if mapname and map_key(mapname) in NO_LEVEL_MOD:
+        return 100
+    return penalty(diff)
+
+
+def _level_mods(c):
+    """(instante, diferença de nível) -> % da XP do monstro no mapa em que quem grava estava naquele instante (o
+    mapa como em _map_at)."""
+    spans = sorted(c.map_spans()) if hasattr(c, "map_spans") else []
+    flat = [map_key(m) in NO_LEVEL_MOD for _s, _e, m in spans]
+    base = map_key(getattr(c, "map", None) or getattr(getattr(c, "session", None), "map", None)) in NO_LEVEL_MOD
+    if not base and True not in flat:
+        return lambda t, diff: penalty(diff)
+    starts = [s for s, _e, _m in spans]
+
+    def mod(t, diff):
+        i = bisect.bisect_right(starts, t) - 1
+        return 100 if (flat[i] if i >= 0 else base) else penalty(diff)
+    return mod
 
 
 _CACHE = {}
@@ -315,6 +348,8 @@ def _all_kills(c, life=None):
     off = getattr(c, "off_life", None) or {}
     rows, unknown = [], 0
     share_at = getattr(c, "share_at", None)
+    seen_lv = getattr(c, "mob_levels", None) or {}
+    mod = _level_mods(c)
     for j, (t, aid) in enumerate(c.death_log):
         e = c.entities.get(aid)
         kind, job = who.get((t, aid)) or ((e.kind, e.job) if e is not None else (None, None))
@@ -340,15 +375,21 @@ def _all_kills(c, life=None):
             from i18n import _
             name = (c.job_name(job) if hasattr(c, "job_name") else meter_name(job)) or _("Monstro %d") % job
         data = MOB_EXP.get(job)
+        learned = False
+        if not data and job in LEARNED_MOBS:      # o que este PC aprendeu com a XP exata da rede (net_learn_mobs)
+            data, learned = LEARNED_MOBS[job], True
         if not data:                     # sem dado; XP 0 = o monstro não dá XP (instância, desafio...)
             unknown += 1
             rows.append(dict(t=t, aid=aid, mob=job, name=name, lv=None, share=share, pen=None, xp=None,
                              attackers=attackers, even=even, part=own / float(everyone), members=n_map, killer=killer))
             continue
-        pen = penalty(data[0] - level_at(c, t))
-        rows.append(dict(t=t, aid=aid, mob=job, name=name, lv=data[0], share=share, pen=pen,
+        # o nível que o jogo mandou quando o monstro apareceu vale mais que o da tabela: o servidor conta a penalidade
+        # por ele, e há monstro que o LATAM tem com outro nível (os Ursinhos da Ilusão: 160 no jogo, 155 no rAthena)
+        lv = seen_lv.get(job) or data[0]
+        pen = mod(t, lv - level_at(c, t))             # a tabela, ou 100 no mapa que não a aplica (NO_LEVEL_MOD)
+        rows.append(dict(t=t, aid=aid, mob=job, name=name, lv=lv, share=share, pen=pen,
                          xp=(data[1] * pen // 100) * share, attackers=attackers, even=even, part=own / float(everyone),
-                         members=n_map, killer=killer))
+                         members=n_map, killer=killer, learned=learned))
     return rows, unknown
 
 
@@ -436,6 +477,10 @@ def need(c, cfg, level):
     gravação dessa classe (cfg["xp_levels"]) ou a da tabela conhecida, nessa ordem: o que veio do jogo vale mais
     que a tabela (a do rAthena já errou no ROLatam). None se não se sabe."""
     ses = c.session
+    if getattr(c, "xp_needs", None):
+        sent = net_needs(c).get(level)    # a rede: o servidor manda a XP do nível a cada mapa carregado
+        if sent:
+            return sent
     if level == ses.base_level and ses.next_exp:
         return ses.next_exp
     seen = ((cfg or {}).get("xp_levels") or {}).get(str(ses.job), {}).get(str(level))
@@ -444,11 +489,610 @@ def need(c, cfg, level):
     return table_need(ses.job, level)
 
 
+# --- XP exata da captura de rede -----------------------------------------------------------------------------
+# O replay do jogo não guarda a XP (só a do começo da gravação). Na rede o servidor avisa cada ganho (0x0acc: quanto
+# entrou, no mesmo instante da morte do monstro) e a barra (0x0acb: a XP no nível a cada ganho, e a XP do nível
+# inteiro a cada mapa carregado). Numa sessão da captura de rede (meter.Combat.net) a tela da XP deixa de estimar:
+# o total, o ritmo e a posição no nível são os do servidor, missões e abates do grupo incluídos. As contas da
+# calibração (calib_list, com xp_locked) seguem pela lista: é a diferença entre a lista e o real que elas medem, e
+# na rede o real é exato em qualquer trecho, sem precisar subir de nível nem digitar leituras.
+QUEST_GAIN_MS = 1500          # ganho sem abate ao lado, até isto de uma entrega de missão: é a recompensa dela
+# A XP exata da rede calibra a lista de bônus (as medidas guardadas por mapa) e ensina missões e monstros só na sessão
+# que começou com o personagem entrando no jogo (net_trusted): aí o programa conhece o equipamento e os efeitos desde
+# o primeiro instante, como num replay. Na sessão pega no meio do jogo ele não sabe o que está vestido nem o Milagre
+# que já estava ligado (o servidor reenvia quase todos os efeitos a cada mapa carregado, mas nunca o Milagre), e a
+# lista sem eles daria uma medida de 2x ou 3x que estragaria a previsão das gravações comuns: ali a rede só mostra a
+# XP exata.
+NET_CALIBRATE = True
+NET_RATIO_OK = (0.6, 1.6)     # real ÷ lista do trecho fora disto: falta algo grande na lista; fica só no registro
+NET_STEADY = 1.15             # os terços do trecho discordam mais que isto entre si: a medida entra como frágil
+NET_PASSIVE = 0.02            # XP sem abate de quem joga acima disto dos abates: o trecho conta como de grupo
+NET_QUEST_WAIT_MS = 3000      # a recompensa grande vem em parcelas: a missão só é aprendida depois disto da entrega
+NET_QUEST_CLEAR_MS = 60000    # XP do grupo chegando a menos disto da entrega: a recompensa não dá para separar
+NET_QUEST_FIT = 0.01          # a recompensa exata confere com a conhecida até isto
+NET_MOB_MIN = 5               # abates sozinho de um monstro sem XP na tabela para o programa aprender a XP dele
+NET_MOB_SPREAD = 0.01         # ...todos a 1% uns dos outros
+NET_MOB_RATIO = 0.05          # ...e com a lista fechando a 5% nos monstros conhecidos da sessão (ou sem nenhum)
+# {monstro: [nível, XP]} que este PC aprendeu com a XP exata da rede (cfg["xp_mobs"], net_learn_mobs): só os que a
+# tabela do programa não tem. As linhas desses abates levam learned=True (não entram na conferência da lista)
+LEARNED_MOBS = {}
+
+
+def use_learned(cfg):
+    """Carrega a tabela aprendida da configuração (o widget chama ao abrir; net_learn_mobs, quando ela muda)."""
+    new = {}
+    for k, v in ((cfg or {}).get("xp_mobs") or {}).items():
+        try:
+            mob, lv, base = int(k), int(v[0]), int(v[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not MOB_EXP.get(mob) and lv > 0 and base >= 0:
+            new[mob] = [lv, base]
+    if new != LEARNED_MOBS:
+        LEARNED_MOBS.clear()
+        LEARNED_MOBS.update(new)
+        _CACHE.pop("k", None)             # as linhas dos abates são refeitas com a tabela nova
+        _CACHE.pop("m", None)
+
+
+def net_trusted(c):
+    """A lista de bônus vale desde o primeiro instante desta sessão da rede (equipamento e efeitos conhecidos)? Só na
+    que começou com o personagem entrando no jogo; a pega no meio do jogo só mostra a XP exata."""
+    return bool(getattr(c, "net", False) and getattr(c, "net_fresh", False) and getattr(c, "xp_gains", None))
+
+
+def net_exact(c, cfg=None):
+    """A gravação veio da captura de rede e trouxe a XP exata, e esta conta pode usá-la? (As da calibração não.)"""
+    if not getattr(c, "net", False) or not getattr(c, "xp_gains", None):
+        return False
+    cfg = cfg or {}
+    return "xp_locked" not in cfg and cfg.get("xp_net", True) is not False
+
+
+def _net_state(c):
+    """As somas da XP exata, refeitas só com o que chegou de novo: dict(times [t de cada ganho de base], acc [soma
+    até ele], by_kill {(t da morte, aid): XP}, kills [(t da morte, aid, XP)] na ordem em que chegaram, ktimes [t de
+    cada uma], other [(t, XP) sem abate ao lado])."""
+    st = getattr(c, "_net_xp", None)
+    n = len(c.xp_gains)
+    if st is None or st["n"] > n:
+        st = c._net_xp = dict(n=0, times=[], acc=[], by_kill={}, kills=[], ktimes=[], other=[])
+    if st["n"] < n:
+        total = st["acc"][-1] if st["acc"] else 0
+        times, acc, by, other = st["times"], st["acc"], st["by_kill"], st["other"]
+        klist, ktimes = st["kills"], st["ktimes"]
+        for row in c.xp_gains[st["n"]:n]:
+            t, amount, var = row[0], row[1], row[2]
+            kill = row[4] if len(row) > 4 else None
+            if var != 1:                          # 2 = XP de classe
+                continue
+            total += amount
+            times.append(t)
+            acc.append(total)
+            if kill is not None:
+                by[kill] = by.get(kill, 0) + amount
+                klist.append((kill[0], kill[1], amount))
+                ktimes.append(kill[0])
+            else:
+                other.append((t, amount))
+        st["n"] = n
+    return st
+
+
+def net_gain(c, t0=None, t1=None):
+    """XP de base que o servidor avisou no trecho [t0, t1] (a gravação inteira sem os limites)."""
+    st = _net_state(c)
+    times, acc = st["times"], st["acc"]
+    if not times:
+        return 0
+    hi = bisect.bisect_right(times, t1) if t1 is not None else len(times)
+    lo = bisect.bisect_left(times, t0) if t0 is not None else 0
+    return (acc[hi - 1] if hi else 0) - (acc[lo - 1] if lo else 0)
+
+
+def _deliveries(c):
+    """[(t, missão)] das entregas de quem joga que pagam XP, em ordem: as missões concluídas (as de espera, que só
+    acabam, não) e as entregas sem missão (handins)."""
+    out = [(t, q) for t, q in getattr(c, "quests_done", ()) if not quest_wait(q)]
+    out += [(t, q) for t, q, _i in handins(c)]
+    out.sort()
+    return out
+
+
+def net_other(c, rng=None):
+    """Os ganhos sem abate ao lado no recorte: ([(t, XP)] de missões entregues, [(t, XP)] do resto: abates do grupo
+    fora da tela, prêmios). O servidor não diz de onde a XP veio (o campo de origem do aviso vem sempre 0, até nas
+    missões): quem separa é o programa, pela morte vista ao lado do ganho e pela entrega ao lado dele."""
+    other = _net_state(c)["other"]
+    if rng is not None:
+        other = [g for g in other if rng[0] <= g[0] <= rng[1]]
+    if not other:
+        return [], []
+    done = [t for t, _q in _deliveries(c)]
+    quest, rest = [], []
+    for t, x in other:
+        i = bisect.bisect_left(done, t - QUEST_GAIN_MS)
+        (quest if i < len(done) and done[i] <= t + QUEST_GAIN_MS else rest).append((t, x))
+    return quest, rest
+
+
+def _quest_pay(c, gains):
+    """{instante da entrega: XP} das recompensas de missão `gains` ([(t, XP)], de net_other). Cada uma vai para a
+    última entrega até ela: a recompensa chega junto da saída da missão da lista, e as grandes vêm em parcelas nos
+    milissegundos seguintes (o Jantar do Diabo paga em 20 de uma vez). Sem entrega antes, para a primeira depois."""
+    times = sorted({t for t, _q in _deliveries(c)})
+    pay = {}
+    for t, x in gains:
+        i = bisect.bisect_right(times, t) - 1
+        if i >= 0 and t - times[i] <= QUEST_GAIN_MS:
+            td = times[i]
+        elif i + 1 < len(times) and times[i + 1] - t <= QUEST_GAIN_MS:
+            td = times[i + 1]
+        else:
+            continue
+        pay[td] = pay.get(td, 0.0) + x
+    return pay
+
+
+def _net_farm(c, rng=None):
+    """[(t, XP)] dos ganhos de farm da rede no recorte, em ordem: os abates e o que veio sem abate ao lado (o grupo
+    matando longe de quem só recebe); as recompensas de missão não."""
+    st = _net_state(c)
+    kt, kl = st["ktimes"], st["kills"]
+    lo = bisect.bisect_left(kt, rng[0]) if rng is not None else 0
+    hi = bisect.bisect_right(kt, rng[1]) if rng is not None else len(kt)
+    out = [(t, x) for t, _a, x in kl[lo:hi]] + net_other(c, rng)[1]
+    out.sort()
+    return out
+
+
+def net_needs(c):
+    """{nível: XP do nível inteiro} que o servidor mandou nesta sessão (0x0acb, a cada mapa carregado e a cada
+    subida: o aviso vem junto com a subida, então vale o nível de logo depois dele)."""
+    needs = getattr(c, "xp_needs", None)
+    if not needs or not c.session.base_level:
+        return {}
+    hit = getattr(c, "_net_needs", None)
+    key = (len(needs), len(getattr(c, "level_ups", ())), c.session.base_level)
+    if hit is None or hit[0] != key:
+        hit = c._net_needs = (key, {level_at(c, t + 250): nd for t, nd in needs if 0 < nd < 999999999999})
+    return hit[1]
+
+
+def level_of_need(nd, job=None):
+    """O nível cuja XP inteira é `nd`, pelas tabelas conhecidas (da classe, ou de qualquer uma quando todas as que
+    têm esse valor concordam). None se não dá para dizer. Numa sessão da rede pega no meio do jogo é assim que o
+    nível aparece para quem está sem grupo (o servidor manda a XP do nível, não o nível)."""
+    found = set()
+    jobs = [job] if job else list(_base_exp()) + [4252]
+    for j in jobs:
+        top = max_level(j) or 0
+        for lv in range(1, top):
+            if table_need(j, lv) == nd:
+                found.add(lv)
+                break
+    return found.pop() if len(found) == 1 else None
+
+
+def _net_anchors(c):
+    """Os pontos de XP exata de uma sessão da rede, poucos: o começo (o cabeçalho, ou o primeiro aviso), o primeiro
+    aviso depois de cada subida de nível e o último aviso. A barra do servidor já tem as mortes e as missões."""
+    marks = c.xp_marks
+    ses = c.session
+    if not marks or not ses.base_level:
+        return None
+    key = (len(marks), len(getattr(c, "level_ups", ())), ses.base_level, ses.base_exp)
+    hit = getattr(c, "_net_an", None)
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    times = [t for t, _x in marks]
+    if ses.base_exp is not None:
+        out = [(0, ses.base_level, ses.base_exp)]
+    else:
+        # o cabeçalho veio sem a XP (sessão pega no meio do jogo): o começo é o primeiro aviso menos o ganho que o
+        # gerou (o total chega logo depois do ganho; sem ganho ao lado, é a barra reenviada num mapa carregado)
+        t1, x1 = marks[0]
+        first = next((g[1] for g in c.xp_gains if g[2] == 1 and t1 - 100 <= g[0] <= t1), 0)
+        before = [g for g in c.xp_gains if g[2] == 1 and g[0] < t1 - 100]
+        out = [(0, level_at(c, 0), max(0, x1 - first))] if not before else [(t1 + 1, level_at(c, t1), x1)]
+    for t_up, lv in getattr(c, "level_ups", ()):
+        i = bisect.bisect_left(times, t_up - 200)
+        # o primeiro aviso do nível novo: a XP caiu em relação ao aviso anterior (a sobra do abate que subiu)
+        while i < len(marks) and i > 0 and marks[i][1] >= marks[i - 1][1] and marks[i][0] <= t_up + 2000:
+            i += 1
+        if i < len(marks) and marks[i][0] <= t_up + 2000:
+            out.append((max(marks[i][0] + 1, t_up), lv, marks[i][1]))
+        else:
+            out.append((t_up, lv, 0))
+    last_t, last_x = marks[-1]
+    if last_t + 1 > out[-1][0]:
+        out.append((last_t + 1, level_at(c, last_t + 250), last_x))
+    out.sort(key=lambda a: a[0])
+    c._net_an = (key, out)
+    return out
+
+
+def _net_segments(c, cfg):
+    """Os trechos de farm de uma sessão da rede, um por mapa: [(início, fim, XP real dos abates, rótulo)], do
+    primeiro ao último abate que rendeu XP no trecho. É o que a calibração compara com a lista (como fazia com a
+    subida de nível), agora sem as missões nem a XP que o grupo ganhou longe: só o que os abates vistos renderam."""
+    st = _net_state(c)
+    kt, kl = st["ktimes"], st["kills"]
+    if len(kt) < 2:
+        return []
+    cut = getattr(c, "reset_t", None)
+    edges = [0] + [t for t in _farm_cuts(c)] + [c.now + 1]
+    out = []
+    for k, (a, b) in enumerate(zip(edges, edges[1:])):
+        if cut is not None and a < cut:
+            a = cut
+        i0, i1 = bisect.bisect_left(kt, a), bisect.bisect_left(kt, b)
+        if i1 - i0 >= 2:
+            gain = sum(x for _t, _a, x in kl[i0:i1])
+            if gain > 0:
+                out.append((kt[i0], kt[i1 - 1], gain, "rede%d" % k))
+    return out
+
+
+def _net_measure(c, cfg, rng=None):
+    """A lista de bônus ao lado do servidor nos abates do recorte que têm XP na tabela do programa: dict(real [XP
+    que o servidor deu por eles], lista [a que a lista daria aos mesmos], n, ratio, factor [o da lista], missed [XP
+    que a lista contou em abates que não renderam nada], far [XP sem abate ao lado], loose [XP de mortes vistas sem
+    golpe do grupo], pairs [(t, real, lista, monstro)]); None sem abates que sirvam. Regrava os totais das linhas com os da
+    lista: quem mostra a conta da tela depois chama estimate de novo."""
+    st = _net_state(c)
+    by = st["by_kill"]
+    lst = estimate(c, calib_list(cfg), rng)
+    real = est = base = missed = 0.0
+    pairs, seen = [], set()
+    for r in lst["rows"]:
+        seen.add((r["t"], r["aid"]))
+        if not r["xp"] or not r.get("total") or r.get("learned"):
+            continue
+        g = by.get((r["t"], r["aid"]))
+        if g:
+            real += g
+            est += r["total"]
+            base += r["xp"]
+            pairs.append((r["t"], g, r["total"], r["mob"]))
+        else:
+            missed += r["total"]
+    if not pairs:
+        return None
+    kt, kl = st["ktimes"], st["kills"]
+    lo = bisect.bisect_left(kt, rng[0]) if rng is not None else 0
+    hi = bisect.bisect_right(kt, rng[1]) if rng is not None else len(kt)
+    loose = float(sum(x for t, aid, x in kl[lo:hi] if (t, aid) not in seen))
+    far = float(sum(x for _t, x in net_other(c, rng)[1]))
+    return dict(real=real, lista=est, n=len(pairs), ratio=real / est, factor=est / base if base else None,
+                real_factor=real / base if base else None, missed=missed, far=far, loose=loose, pairs=pairs)
+
+
+def net_vs_list(c, cfg, rng=None):
+    """A conferência da lista de bônus numa sessão da rede (_net_measure, sem os pares), ou None fora dela ou sem
+    abates que sirvam. ratio 1,00 = a lista acerta; outra coisa = falta um bônus nela, o grupo dividiu diferente ou a
+    XP do monstro na tabela está errada."""
+    if not net_exact(c, cfg):
+        return None
+    m = _net_measure(c, cfg, rng)
+    estimate(c, cfg, rng)                     # as linhas voltam a ter os totais da conta da tela
+    if m is None:
+        return None
+    m = dict(m)
+    m.pop("pairs")
+    return m
+
+
+NET_MOB_RATIO_MIN = 20        # abates de um monstro no trecho para a razão dele ir para o registro
+
+
+def _mob_ratios(m):
+    """[[monstro, real ÷ lista, abates]] dos monstros com NET_MOB_RATIO_MIN abates ou mais no trecho medido (até 8,
+    dos mais abatidos): no mesmo trecho os bônus são os mesmos para todos, então o monstro que foge dos outros tem a
+    XP da tabela diferente da do servidor."""
+    by = {}
+    for _t, g, est, mob in m["pairs"]:
+        a = by.setdefault(mob, [0.0, 0.0, 0])
+        a[0] += g
+        a[1] += est
+        a[2] += 1
+    rows = [[mob, round(a[0] / a[1], 4), a[2]] for mob, a in by.items() if a[2] >= NET_MOB_RATIO_MIN and a[1]]
+    return sorted(rows, key=lambda r: -r[2])[:8]
+
+
+def _net_unsteady(m):
+    """Os terços do trecho (na ordem dos abates) discordam entre si mais que NET_STEADY em real ÷ lista? Algo mudou
+    no meio que a lista não viu (um efeito de antes da sessão que acabou, um bônus que o programa não conhece)."""
+    pairs = m["pairs"]
+    if len(pairs) < 30:
+        return False
+    k = len(pairs) // 3
+    rs = []
+    for part in (pairs[:k], pairs[k:2 * k], pairs[2 * k:]):
+        est = sum(p[2] for p in part)
+        if est:
+            rs.append(sum(p[1] for p in part) / est)
+    return len(rs) == 3 and max(rs) > NET_STEADY * min(rs)
+
+
+def _net_estimate(c, cfg, rng, res):
+    """A estimativa `res` com os números do servidor no lugar: cada abate com a XP que rendeu de verdade (0 se o
+    servidor não deu nada por ele), o total exato do recorte, as missões entregues com o que pagaram."""
+    st = _net_state(c)
+    by = st["by_kill"]
+    rows = res["rows"]
+    kill_xp = known = base = own = 0.0
+    unknown = 0
+    seen = set()
+    for r in rows:
+        key = (r["t"], r["aid"])
+        seen.add(key)
+        g = by.get(key)
+        if g is None:
+            r["total"] = 0.0
+            continue
+        r["total"] = float(g)
+        kill_xp += g
+        if r.get("part"):                         # quem joga bateu nele (senão foi só o grupo)
+            own += g
+        if r["xp"]:
+            base += r["xp"]
+            known += g
+        else:
+            unknown += 1
+    # mortes à vista que renderam XP sem golpe do grupo visto (não são linhas dos abates)
+    kt, kl = st["ktimes"], st["kills"]
+    lo = bisect.bisect_left(kt, rng[0]) if rng is not None else 0
+    hi = bisect.bisect_right(kt, rng[1]) if rng is not None else len(kt)
+    loose = [(t, float(x)) for t, aid, x in kl[lo:hi] if (t, aid) not in seen]
+    total = float(net_gain(c, rng[0], rng[1]) if rng is not None else net_gain(c))
+    quest_gains, rest = net_other(c, rng)
+    quest_xp = float(sum(x for _t, x in quest_gains))
+    pay = _quest_pay(c, quest_gains)              # cada recompensa (com as parcelas dela) na entrega que a pagou
+    same = {}
+    for q in res["quests"]:
+        same[q["t"]] = same.get(q["t"], 0) + 1
+    quests = [dict(q, xp=pay.get(q["t"], 0.0) / same[q["t"]]) for q in res["quests"]]
+    span = res["span"]
+    long_enough = span and span > 60000
+    farm = total - quest_xp                       # o ritmo é o do farm: abates vistos e os do grupo, sem as missões
+    per_min = farm * 60000.0 / span if long_enough else None
+    nxt = (need(c, cfg, level_at(c, c.now)) if c.session.base_level else None) or c.session.next_exp
+    pct_min = (100.0 * per_min / nxt) if per_min is not None and nxt else None
+    seen_xp = float(sum(x for _t, x in loose))
+    far = float(sum(x for _t, x in rest))
+    out = dict(res)
+    # origin: de onde a XP veio, pelo que o programa viu: abates em que quem joga bateu, abates à vista só do grupo,
+    # ganhos sem morte ao lado (o grupo matando fora da tela, prêmios) e missões
+    out.update(xp=total, kill_xp=kill_xp, quest_xp=quest_xp, quests=quests, mvp_xp=0.0, quests_unknown=0, base=base,
+               unknown=0, factor=(known / base) if base else 1.0, source=("rede", None), correction=1.0,
+               per_min=per_min, per_hour=per_min * 60 if per_min is not None else None, per_min_pct=pct_min,
+               per_hour_pct=pct_min * 60 if pct_min is not None else None,
+               pct=(100.0 * total / nxt) if nxt else None, net=True, extra=sorted(rest + loose), no_table=unknown,
+               origin=dict(own=own, party=kill_xp - own + seen_xp, far=far, quest=quest_xp))
+    return out
+
+
+def net_rates(c):
+    """As taxas que o servidor informou nesta sessão (0x097b, quando o personagem entra no jogo; só a captura de rede
+    traz): dict(t, exp, death, drop [% totais], event [o que os eventos somam à XP, em pontos de %], drop_event,
+    parts {origem: (XP, morte, drop)}); None se a sessão não trouxe (a pega no meio do jogo não traz)."""
+    rates = getattr(c, "server_rates", None)
+    if not rates:
+        return None
+    t, exp, death, drop, parts = rates[-1][:5]
+    # a parte "premium" seria a conta VIP, que no LATAM chega como efeito (o status 984, com o % dele): fica de fora
+    ev = [v for k, v in parts.items() if k != "premium"]
+    return dict(t=t, exp=exp, death=death, drop=drop, parts=dict(parts),
+                event=sum(v[0] for v in ev) if parts else exp - 100.0,
+                drop_event=sum(v[2] for v in ev) if parts else drop - 100.0)
+
+
+def net_server(c, cfg):
+    """O evento do servidor dito pelo próprio servidor (net_rates): no modo automático, o % dele passa a valer para a
+    faixa de nível do personagem, no lugar da dedução pela XP exata (detect_server), e as medidas de antes na faixa,
+    feitas com o evento errado, saem. Uma vez por sessão: se a pessoa trocar o evento à mão depois, vale o que ela
+    marcou. Devolve o % novo (0 = sem evento) se mudou o que valia, senão None."""
+    r = net_rates(c)
+    if r is None or getattr(c, "_net_server_done", False):
+        return None
+    if (cfg.get("xp_mode") if cfg.get("xp_mode") in MODES else "auto") != "auto" or not _fresh(c):
+        return None
+    if not c.session.base_level or not c.session.recorded_at:
+        return None                               # o nível ainda não chegou: tenta de novo na próxima
+    c._net_server_done = True
+    pct = int(round(r["event"]))
+    if not 0 <= pct <= 1000:
+        return None
+    cur = settings(cfg, c)["server"]
+    now = int(round(cur["pct"])) if cur["on"] else 0
+    band = band_of(c.session.base_level)
+    when = "%04d-%02d-%02d %02d:%02d" % tuple(c.session.recorded_at[:5])
+    server_confirm(cfg, (band,), when)            # o próprio servidor informou o evento: a faixa está conferida
+    if now == pct:
+        return None
+    cfg.setdefault("xp_server_band", {})[band] = dict(on=pct > 0, pct=pct or 100, auto=True, since=when, src="rede")
+    t_rec = _when(when)
+    for g, e in (cfg.get("xp_corr") or {}).items():
+        if isinstance(e, dict) and _same_band(cfg, g, band):
+            e["samples"] = [x for x in e.get("samples", []) if t_rec is None or _when(x[2]) is None
+                            or _when(x[2]) >= t_rec]
+    lrn = _learn(cfg)
+    lrn["server"] = (lrn["server"] + [dict(date=when[:10], old=now, new=pct, band=band, src="rede")])[-50:]
+    touch_learn(lrn)
+    _CACHE.pop("sc", None)
+    return pct
+
+
+def server_said(c, cfg):
+    """O evento do servidor que vale na conta desta sessão é o que o próprio servidor informou nela? (Para a tela
+    dizer de onde ele veio.)"""
+    r = net_rates(c)
+    if r is None:
+        return False
+    cur = settings(cfg or {}, c)["server"]
+    return (int(round(cur["pct"])) if cur["on"] else 0) == int(round(r["event"]))
+
+
+def net_learn_quests(c, cfg):
+    """A recompensa exata das missões entregues numa sessão da rede completa (net_trusted): o servidor avisa quanto
+    cada uma pagou. A recompensa sem bônus é a paga ÷ o multiplicador da regra (quest_mult: 1 + evento + VIP + Cetro +
+    Kafra + manual; os ramos do Milagre ficaram da regra de antes e não acontecem mais): se
+    difere da conhecida, vale a medida (cfg["xp_quests"]). Com Milagre e a recompensa conhecida, dá para ver se ele
+    dobrou essa missão: há as que ele não dobra (nas capturas de 2026-11-11 o Jantar do Diabo dobrou e o Mímico,
+    entregue 44 ms depois, não), e essas ficam marcadas (mir=False, _quest_first). Tudo vai para o registro de
+    aprendizado. Ficam de fora as entregas no mesmo instante de outra, as sem missão (o lanche: a recompensa depende
+    do item) e as que têm XP do grupo chegando por perto. True se a configuração mudou."""
+    if not QUEST_XP_ON or not net_trusted(c) or not gear_ready():
+        return False
+    gains, rest = net_other(c)
+    if not gains:
+        return False
+    seen = getattr(c, "_net_q_seen", None)
+    if seen is None:
+        seen = c._net_q_seen = set()
+    pay = _quest_pay(c, gains)
+    if all(td in seen for td in pay):
+        return False
+    lc = calib_list(cfg)
+    wins, sets = windows(c, lc), settings(lc, c)
+    rows = {}
+    for q in quest_rows(c, lc, None, wins, sets):
+        rows.setdefault(q["t"], []).append(q)
+    name = os.path.basename(getattr(c, "path", None) or "")
+    when = "%04d-%02d-%02d" % tuple(c.session.recorded_at[:3]) if c.session.recorded_at else ""
+    far = sorted(t for t, _x in rest)
+    learned = False
+    for td, total in sorted(pay.items()):
+        if td in seen or c.now - td < NET_QUEST_WAIT_MS:
+            continue
+        seen.add(td)
+        qs = rows.get(td) or []
+        i = bisect.bisect_left(far, td - NET_QUEST_CLEAR_MS)
+        if len(qs) != 1 or qs[0].get("handin") or (i < len(far) and far[i] <= td + NET_QUEST_CLEAR_MS):
+            continue
+        qid = qs[0]["quest"]
+        with_m, no_m = quest_mult(td, wins, sets), quest_mult(td, wins, sets, False)
+        known = quest_base(qid, cfg)
+        lv = level_at(c, td)
+        src = "%s#rede@%d" % (name, td)
+        old = (cfg.get("xp_quests") or {}).get(str(qid))
+        old_mir = old.get("mir") if isinstance(old, dict) else None
+        if with_m == no_m:                        # sem Milagre na entrega: a conta só fecha de um jeito
+            entry = dict(base=int(round(total / no_m)), level=lv, mult=round(no_m, 3), src="rede", rule=QUEST_RULE)
+            _quest_log(cfg, src, qid, dict(entry, paid=int(total), net=1), when, known)
+            if known and abs(entry["base"] / known - 1.0) <= NET_QUEST_FIT:
+                continue                          # confere com o que o programa já sabia
+            cfg.setdefault("xp_quests", {})[str(qid)] = entry
+            learned = True
+        elif known:                               # com Milagre: dobrou esta missão ou não?
+            paid = total / known
+            mir = True if abs(paid / with_m - 1.0) <= NET_QUEST_FIT else (
+                False if abs(paid / no_m - 1.0) <= NET_QUEST_FIT else None)
+            entry = dict(base=int(round(known)), level=lv, mult=round(no_m if mir is False else with_m, 3), src="rede",
+                         rule=QUEST_RULE)
+            if mir is None:                       # não fecha de nenhum dos dois jeitos: só o registro, para estudo
+                _quest_log(cfg, src, qid, dict(entry, base=int(round(total / with_m)), paid=int(total), net=1,
+                                               doubt=1), when, known)
+                continue
+            _quest_log(cfg, src, qid, dict(entry, paid=int(total), net=1, mir=1 if mir else 0), when, known)
+            if mir is False and old_mir is not False:
+                cfg.setdefault("xp_quests", {})[str(qid)] = dict(entry, mir=False)
+                learned = True
+            elif mir and old_mir is False:
+                old.pop("mir", None)
+                learned = True
+        else:                                     # com Milagre e sem recompensa conhecida: não dá para separar
+            _quest_log(cfg, src, qid, dict(base=int(round(total / with_m)), level=lv, mult=round(with_m, 3),
+                                           paid=int(total), net=1, doubt=1), when, None)
+    return learned
+
+
+def net_learn_mobs(c, cfg):
+    """A XP dos monstros que a tabela do programa não tem, pelos abates sozinho de uma sessão da rede completa
+    (net_trusted): XP do abate ÷ o fator da lista naquele instante ÷ a penalidade de nível (o nível do monstro vem
+    no pacote de aparecer dele). Vai para o registro de aprendizado (o relatório mostra) e, com NET_MOB_MIN abates a
+    1% uns dos outros e a lista fechando nos monstros conhecidos da sessão, para a tabela aprendida deste PC
+    (cfg["xp_mobs"], LEARNED_MOBS): as gravações comuns nesse mapa passam a ter estimativa. True se ela mudou."""
+    if not net_trusted(c) or not gear_ready():
+        return False
+    rows = [r for r in kills(c)[0] if r["xp"] is None or r.get("learned")]
+    # refeito quando há bem mais abates que da última vez (5 a mais, ou 20%): numa sessão longa num mapa de monstros
+    # novos a conta não se repete a cada chamada; com a sessão encerrada, uma última vez
+    last = getattr(c, "_net_mobs_n", 0)
+    done = bool(getattr(c, "finished", False))
+    if not rows or (len(rows) < max(last + 5, int(last * 1.2)) and not (done and len(rows) > last)):
+        return False
+    c._net_mobs_n = len(rows)
+    by = _net_state(c)["by_kill"]
+    lc = calib_list(cfg)
+    wins, sets, marks, spots = windows(c, lc), settings(lc, c), marks_of(c, lc), event_spots(c)
+    parts = _parts(c, lc, wins, sets)
+    levels = getattr(c, "mob_levels", None) or {}
+    mod = _level_mods(c)
+    obs, names = {}, {}
+    for r in rows:
+        g, lv = by.get((r["t"], r["aid"])), levels.get(r["mob"])
+        # só o abate inteiro de quem joga: sozinho e sem divisão (a parte do grupo é outra conta)
+        if not g or not lv or r.get("even") or r.get("attackers", 1) > 1 or abs(r["share"] - 1.0) > 1e-9:
+            continue
+        pen = mod(r["t"], lv - level_at(c, r["t"]))
+        k = factor_at(r["t"], wins, sets, r["mob"], marks, parts.at(r["t"]), spots)
+        if pen and k:
+            obs.setdefault(r["mob"], []).append(g / k * 100.0 / pen)
+            names[r["mob"]] = r["name"]
+    if not obs:
+        return False
+    m = _net_measure(c, cfg)
+    estimate(c, cfg)                              # as linhas voltam a ter os totais da conta da tela
+    ratio = m["ratio"] if m and m["n"] >= 20 else None
+    lrn = _learn(cfg)
+    when = "%04d-%02d-%02d" % tuple(c.session.recorded_at[:3]) if c.session.recorded_at else ""
+    changed = touched = False
+    for mob, vals in obs.items():
+        vals.sort()
+        mid = vals[len(vals) // 2]
+        cut = len(vals) // 10 if len(vals) >= 10 else 0      # com muitos abates, as pontas (um bônus trocando) saem
+        spread = (vals[len(vals) - 1 - cut] - vals[cut]) / mid if mid else 1.0
+        e = lrn["unknown"].setdefault(str(mob), dict(name=names[mob], recs={}, maps={}))
+        info = dict(lv=levels[mob], base=int(round(mid)), n=len(vals), spread=round(spread, 4), date=when,
+                    me=level_at(c, c.now), ratio=round(ratio, 3) if ratio else None)
+        if e.get("net") != info:
+            e["net"] = info
+            touched = True
+        if (len(vals) >= NET_MOB_MIN and spread <= NET_MOB_SPREAD
+                and (ratio is None or abs(ratio - 1.0) <= NET_MOB_RATIO)):
+            new = [levels[mob], int(round(mid))]
+            store = cfg.setdefault("xp_mobs", {})
+            if store.get(str(mob)) != new:
+                store[str(mob)] = new
+                changed = True
+    if touched:
+        touch_learn(lrn)
+    if changed:
+        use_learned(cfg)
+    return changed
+
+
+def net_learn(c, cfg):
+    """O que uma sessão da rede completa ensina com a XP exata: a recompensa das missões entregues e a XP dos
+    monstros que a tabela não tem. True se algo mudou na configuração."""
+    if not net_trusted(c) or not gear_ready():
+        return False
+    a = net_learn_quests(c, cfg)
+    b = net_learn_mobs(c, cfg)
+    return bool(a or b)
+
+
 def anchors(c):
     """Pontos em que a XP de quem grava é exata: [(t, nível, XP no nível)] — o começo da gravação e cada subida
     de nível (XP 0 no nível novo; a sobra do abate ou da entrega que subiu fica de fora: costuma ser pouca, e onde
     não é, level_segments e learn_quests deixam o trecho de fora)."""
     ses = c.session
+    if getattr(c, "net", False) and getattr(c, "xp_marks", None):
+        net = _net_anchors(c)             # a sessão da captura de rede: a barra de XP que o servidor mandou
+        if net is not None:
+            return list(net)
     if ses.base_exp is None or not ses.base_level:
         return []
     return [(0, ses.base_level, ses.base_exp)] + [(t, lv, 0) for t, lv in getattr(c, "level_ups", ())]
@@ -564,6 +1208,8 @@ def reading_clock(c, t):
 READ_DOUBT = (0.4, 2.5)
 READ_DOUBT_OWN = (0.6, 1.7)
 READ_DOUBT_SLACK = 0.1        # % do nível a mais nas pontas: a barra arredonda (meia casa), a leitura anterior também
+READ_DOUBT_TOP = 1.1          # evento do servidor ainda sem conferência (server_open): a faixa esperada vai até o
+                              # maior evento da lista (SERVER_CHOICES) com esta folga
 
 
 def reading_expect(c, cfg):
@@ -590,6 +1236,8 @@ def reading_expect(c, cfg):
     else:
         sc = session_correction(c, cfg)
         lo_f, hi_f = READ_DOUBT_OWN if sc and sc[2] in ("nivel", "leitura") else READ_DOUBT
+        if server_open(c, cfg):           # o evento pode ser qualquer um da lista: o maior tem de caber
+            hi_f = max(hi_f, READ_DOUBT_TOP * (1.0 + max(SERVER_CHOICES) / 100.0))
     lo = (x0 - h + lo_f * gain - lost) * 100.0 / nd - READ_DOUBT_SLACK
     hi = 99.99 if hi_f is None else (x0 + h + hi_f * gain) * 100.0 / nd + READ_DOUBT_SLACK
     return dict(level=pr["level"], pct=pr["pct"], lo=max(0.0, lo), hi=min(99.99, hi))
@@ -618,32 +1266,50 @@ def points(c, cfg):
     return sorted(pts, key=lambda p: (p[0], p[3]))
 
 
-def _farm_cuts(c):
+# As leituras e o mapa de passagem (o replay "up malaka", 2026-12-07: 3 abates num mapa e 21 no seguinte, em 1 min, a
+# caminho do mapa de farm): cada um contava como mapa de farm novo, o aviso pedia uma leitura de partida aos 1:12 e
+# outra aos 1:40, e o ponto exato do começo da gravação deixava de valer (a medida passava a precisar de duas
+# leituras, com a meia casa pesando o dobro). Para as leituras, o mapa só é de farm quando os abates nele somam
+# READ_PASS_MS; os de passagem ficam no trecho em volta (0,5% da XP naquela gravação; _kill_map dá o mapa do trecho
+# pelos 95% da XP crua).
+READ_PASS_MS = 3 * 60000
+
+
+def _farm_cuts(c, stay=0):
     """Os instantes em que quem grava passa a farmar em outro mapa: a chegada a um mapa com abates (pelo menos
     CALIBRATE_MIN_KILLS com XP) diferente do anterior com abates. Ida à cidade e volta ao mesmo mapa não corta. Um
     trecho medido pelas leituras não atravessa um corte: cada mapa de farm tem a sua medida, e no mapa novo o aviso
-    pede leituras de novo."""
+    pede leituras de novo. `stay` (as leituras passam READ_PASS_MS): o mapa só conta quando os abates nele, do
+    primeiro ao último de cada passagem, somam esse tempo; antes disso é mapa de passagem e não corta."""
     rows = [r for r in kills(c)[0] if r["xp"]]
     spans = sorted(c.map_spans())
-    key = (id(c), len(rows), len(spans))
-    hit = _CACHE.get("cuts")
+    key = (id(c), len(rows), len(spans), stay)
+    slot = "cuts_stay" if stay else "cuts"
+    hit = _CACHE.get(slot)
     if hit and hit[0] == key:
         return hit[1]
     starts = [s for s, _e, _m in spans]
     count = [0] * len(spans)
+    first = [None] * len(spans)
+    last = [None] * len(spans)
     for r in rows:
         i = bisect.bisect_right(starts, r["t"]) - 1
         if i >= 0:
             count[i] += 1
-    cuts, prev = [], None
-    for (s, _e, m), n in zip(spans, count):
+            first[i] = r["t"] if first[i] is None else min(first[i], r["t"])
+            last[i] = r["t"] if last[i] is None else max(last[i], r["t"])
+    cuts, prev, spent = [], None, {}
+    for i, ((s, _e, m), n) in enumerate(zip(spans, count)):
         if n < CALIBRATE_MIN_KILLS:
             continue
         k = map_key(m)
+        spent[k] = spent.get(k, 0) + last[i] - first[i]
+        if stay and spent[k] < stay:
+            continue                              # ainda de passagem
         if prev is not None and k != prev:
             cuts.append(s)
         prev = k
-    _CACHE["cuts"] = (key, cuts)
+    _CACHE[slot] = (key, cuts)
     return cuts
 
 
@@ -656,7 +1322,7 @@ def reading_chains(c, cfg):
     pts = points(c, cfg)
     cut = getattr(c, "reset_t", None)
     covered = [(t0, t1) for t0, t1, _g in level_segments(c, cfg)]
-    farm = _farm_cuts(c)
+    farm = _farm_cuts(c, READ_PASS_MS)
     out = []
     i = 0
     while i < len(pts):
@@ -685,7 +1351,7 @@ def reading_chains(c, cfg):
 def reading_state(c, cfg):
     """Para a tela, no mapa de farm de agora (desde o último _farm_cuts): dict(n leituras, u incerteza da medida pelas
     leituras ou None, last instante da última, chain o trecho (início, fim) que ela mede)."""
-    farm = _farm_cuts(c)
+    farm = _farm_cuts(c, READ_PASS_MS)
     since = farm[-1] if farm else 0
     rs = [r for r in readings(c, cfg) if r[0] >= since]
     ch = [x for x in reading_chains(c, cfg) if x[1] >= since]
@@ -1168,8 +1834,8 @@ def party_est(c, cfg, est, rng=None):
     abaixo do real). Fora do grupo, ou num recorte (uma luta), a estimativa como veio. As leituras seguem valendo com
     a divisão desligada (uma saída de membro) e depois que o grupo acaba: o ritmo do grupo só até ali, e o ritmo por
     minuto passa a ser a média da gravação quando o grupo deixa de matar longe (unseen_lately)."""
-    if rng is not None:
-        return est
+    if rng is not None or est.get("net"):
+        return est                        # a XP exata da rede já tem os abates do grupo, vistos ou não
     pv = party_view(c, cfg)
     if pv is None:
         if not unseen_now(c, cfg):
@@ -1226,8 +1892,11 @@ def _ask_due(c, cfg, st, rows):
     READ_ASK_PCT desde o último ponto exato (pela estimativa) ou depois de READ_ASK_MAX_MS de farm; a 2ª, só se a 1ª
     ficou larga, quando a barra andou o dobro do que tinha andado na 1ª (a meia casa pesa a metade) ou
     READ_ASK_MAX_MS depois dela. O fator é XP por abate: o começo lento não atrapalha, e uma leitura tardia mede mais
-    (o usuário: "temos que pensar em um cenário no qual o usuário demora muito para informar a xp")."""
-    cuts = _farm_cuts(c)
+    (o usuário: "temos que pensar em um cenário no qual o usuário demora muito para informar a xp").
+    Com o evento do servidor ainda sem conferência (server_open), a 1ª é pedida pela estimativa com o maior evento da
+    lista, desde que o trecho já sirva para medir o evento (o tamanho de _big: CALIBRATE_MIN_MS ou CALIBRATE_MIN_FRAC
+    do nível pela lista)."""
+    cuts = _farm_cuts(c, READ_PASS_MS)
     cut = cuts[-1] if cuts else 0
     an = [p for p in anchors(c) if cut <= p[0] <= c.now]
     rs = [r for r in readings(c, cfg) if cut <= r[0] <= c.now]
@@ -1244,6 +1913,10 @@ def _ask_due(c, cfg, st, rows):
     gain = 100.0 * estimate(c, cfg, (t0, c.now))["xp"] / nd
     after = [r for r in rs if r[0] > t0]
     if not after:
+        top = 1.0 + max(SERVER_CHOICES) / 100.0   # o maior evento multiplica a lista por isto, no máximo
+        if (gain < READ_ASK_PCT <= gain * top
+                and (c.now - t0 >= CALIBRATE_MIN_MS or gain >= 100.0 * CALIBRATE_MIN_FRAC) and server_open(c, cfg)):
+            gain = 100.0 * estimate(c, _server_top(cfg), (t0, c.now))["xp"] / nd
         return gain >= READ_ASK_PCT or c.now - farm0 >= READ_ASK_MAX_MS
     last = after[-1][0]
     first = 100.0 * estimate(c, cfg, (t0, last))["xp"] / nd
@@ -1254,6 +1927,8 @@ def reading_wanted(c, cfg):
     """A tela da XP pede uma leitura da barra? Gravando (não num replay que já acabou), num mapa ainda sem medida (ou com
     a medida velha: stale_hint), menos de READ_MAX leituras e a medida pelas leituras ainda larga (acima de
     READ_GOOD_U), quando _ask_due diz que é a hora. Com membros matando longe (cenário "longe"), _party_wanted."""
+    if getattr(c, "net", False) and getattr(c, "xp_gains", None):
+        return False                      # a rede traz a XP exata: nada a digitar
     if (c.session.base_exp is not None and not getattr(c, "by_hand", False) and not getattr(c, "finished", False)
             and unseen_lately(c, cfg)):
         return _party_wanted(c, cfg)
@@ -1281,6 +1956,8 @@ def calibrating(c, cfg, wanted=None):
     if wanted is None:
         wanted = reading_wanted(c, cfg)
     if wanted or c.session.base_exp is None or getattr(c, "by_hand", False) or getattr(c, "finished", False):
+        return False
+    if getattr(c, "net", False) and getattr(c, "xp_gains", None):
         return False
     if unseen_lately(c, cfg):
         if not _hunt_map(c):
@@ -1407,8 +2084,9 @@ def quest_in(c, t0, t1):
     o trecho não serve para medir a XP dos abates (uma entrega de diária no Porão rendeu 3% do nível de uma vez).
     O fim de uma espera ("[Espera] ...") não conta: não dá XP. A missão que subiu o nível vem no mesmo instante da
     subida (LEVELUP_TICK_MS): conta para os dois trechos em volta dela. A entrega do lanche (handins) conta também."""
-    return (any(t0 <= t <= t1 + LEVELUP_TICK_MS and not quest_wait(q) for t, q in getattr(c, "quests_done", ()))
-            or bool(handins(c, (t0, t1 + LEVELUP_TICK_MS))))
+    lo = _quest_lo(c, t0)
+    return (any(lo <= t <= t1 + LEVELUP_TICK_MS and not quest_wait(q) for t, q in getattr(c, "quests_done", ()))
+            or bool(handins(c, (lo, t1 + LEVELUP_TICK_MS))))
 
 
 # A entrega que sobe o nível chega no mesmo instante da subida (mesmo milissegundo, antes do pacote do nível): a XP
@@ -1417,8 +2095,19 @@ LEVELUP_TICK_MS = 50
 
 
 def _at_levelup(ta, t, up=True):
-    """True se a entrega em t foi a que subiu o nível no ponto exato ta (up: ta é uma subida, não o começo)."""
-    return up and ta <= t <= ta + LEVELUP_TICK_MS
+    """True se a entrega em t foi a que subiu o nível no ponto exato ta (up: ta é uma subida, não o começo). O pacote
+    da missão chega até uns 25 ms antes ou depois do pacote do nível (replays de leveling de 2026-12-06: de 23 ms
+    depois a 18 ms antes)."""
+    return up and abs(t - ta) <= LEVELUP_TICK_MS
+
+
+def _quest_lo(c, t0):
+    """De onde olhar as entregas de um trecho que começa em t0: se t0 é uma subida de nível, a entrega que a causou
+    pode ter chegado milissegundos antes dela, e a sobra dessa recompensa está no nível novo sem aparecer (um trecho
+    assim media 2,8 vezes a lista: o programa o tomava por limpo e calibrava o mapa com ele)."""
+    if t0 > 0 and any(t == t0 for t, _lv in getattr(c, "level_ups", ())):
+        return t0 - LEVELUP_TICK_MS
+    return t0
 
 
 def _list_xp(c, cfg, rng):
@@ -1489,8 +2178,9 @@ def session_correction(c, cfg):
 
 def _all_samples(cfg):
     """{personagem: [medidas que ainda valem]} de todos os personagens. Medida: [razão, XP coberta, quando, origem,
-    mapa, abates, frágil (1/0)]. Valem as de até 30 dias antes da mais nova de qualquer personagem e, na faixa de
-    nível em que o automático trocou o evento do servidor, só as de depois da troca (server_since)."""
+    mapa, abates, frágil (1/0), revisão da lista do mapa (só quando não é 0)]. Valem as de até 30 dias antes da mais
+    nova de qualquer personagem e, na faixa de nível em que o automático trocou o evento do servidor, só as de depois
+    da troca (server_since); as feitas com a lista de antes de um mapa que mudou (LIST_REV) não valem."""
     raw = {g: list((e or {}).get("samples") or []) for g, e in ((cfg or {}).get("xp_corr") or {}).items()}
     newest = max((_when(x[2]) for xs in raw.values() for x in xs if _when(x[2]) is not None), default=None)
     since = {}
@@ -1500,11 +2190,62 @@ def _all_samples(cfg):
         if band not in since:
             since[band] = _when(server_since(cfg, band)) if band else None
         cut = since[band]
-        keep = [x for x in xs if _when(x[2]) is None
-                or ((newest is None or newest - _when(x[2]) <= CALIBRATE_FRESH_S) and (cut is None or _when(x[2]) >= cut))]
+        keep = [x for x in xs if _rev_ok(x) and (
+            _when(x[2]) is None
+            or ((newest is None or newest - _when(x[2]) <= CALIBRATE_FRESH_S) and (cut is None or _when(x[2]) >= cut)))]
         if keep:
             out[g] = keep
     return out
+
+
+# O evento do servidor ainda sem conferência (o replay "up malaka", 2026-12-07: instalação nova, servidor com +100%,
+# nível 245): a 1ª leitura esperava a estimativa do próprio programa chegar a READ_ASK_PCT, e a estimativa, sem o
+# evento, andava a metade do real (2,11% em 33 min, com a barra em 3,86%): o pedido não apareceu na gravação inteira.
+# Enquanto o evento da faixa de nível é uma incógnita, a 1ª leitura é pedida pela estimativa com o maior evento da
+# lista (SERVER_CHOICES). No pior caso (não há evento nenhum, só o VIP) a barra andou ~0,9% e a meia casa pesa ±5%:
+# abaixo de READ_MAX_U (calibra o mapa) e o bastante para separar os eventos, que diferem 29% ou mais; a 2ª leitura,
+# pela regra de sempre, afina. Conferido o evento, volta a regra de sempre (uma leitura só costuma bastar).
+def server_open(c, cfg):
+    """O evento do servidor da faixa de nível de quem grava ainda é uma incógnita? No automático, sem evento deduzido
+    para a faixa (cfg["xp_server_band"]), sem evento marcado na lista, sem conferência guardada (server_confirm) e sem
+    medida nenhuma que corrija a lista (a desta gravação, a do mapa, a do personagem, a do registro: com ela a
+    estimativa já segue a XP real)."""
+    cfg = cfg or {}
+    if (cfg.get("xp_mode") if cfg.get("xp_mode") in MODES else "auto") != "auto":
+        return False                              # fora do automático a conta é a que a pessoa escolheu
+    band = band_of(c.session.base_level)
+    bands = cfg.get("xp_server_band") or {}
+    own = _char_band(cfg, c.session.gid)
+    if isinstance(bands.get(band), dict) or (own and isinstance(bands.get(own), dict)):
+        return False
+    if ((cfg.get("xp_bonuses") or {}).get("server") or {}).get("on"):
+        return False                              # marcado, pela pessoa ou por uma versão de antes das faixas
+    ok = cfg.get("xp_server_ok")
+    if isinstance(ok, dict) and band in ok:
+        return False
+    return not correction(c, cfg)[0]
+
+
+def server_confirm(cfg, bands=None, when=None):
+    """Anota em cfg["xp_server_ok"] que o evento do servidor das faixas `bands` (todas, sem dizer) foi conferido em
+    `when` ("AAAA-MM-DD HH:MM"): a XP exata fechou com o que estava marcado (detect_server) ou a pessoa mexeu no evento
+    à mão (a aba XP). O evento que o automático troca já fica em cfg["xp_server_band"]. True se a anotação mudou."""
+    ok = cfg.get("xp_server_ok")
+    if not isinstance(ok, dict):
+        ok = cfg["xp_server_ok"] = {}
+    changed = False
+    for b in (bands or (band_of(0), band_of(BAND_LEVEL))):
+        if ok.get(b) != (when or ""):
+            ok[b] = when or ""
+            changed = True
+    return changed
+
+
+def _server_top(cfg):
+    """A configuração com o maior evento do servidor da lista (SERVER_CHOICES) marcado, em todas as faixas."""
+    bon = dict((cfg or {}).get("xp_bonuses") or {})
+    bon["server"] = dict(on=True, pct=float(max(SERVER_CHOICES)))
+    return dict(cfg or {}, xp_bonuses=bon, xp_server_band={})
 
 
 def server_since(cfg, band):
@@ -1542,6 +2283,19 @@ def _weighted(samples):
         samples = firm
     w = sum(x[1] for x in samples)
     return (sum(x[0] * x[1] for x in samples) / w, len(samples)) if w else None
+
+
+# A lista de um mapa mudou numa versão do programa (monstros com outra XP, mapa sem a tabela de nível): a medida feita
+# nele com a lista de antes corrigia o erro que a lista tinha, e com a lista nova corrigiria em dobro (a Ilusão da
+# Tartaruga media 0,75 no nível 150 e 10,8 no 249; com a lista de agora mede 1,0). Cada medida guarda a revisão da
+# lista do mapa com que foi feita (oitavo campo da guardada, "lrev" no registro; sem marca: 0) e só vale a da revisão
+# de agora. 1 (2026-12-07): Ursinho (XP e nível do LATAM), Tartaruga (sem a tabela de nível), Luanda (XP × 1,5)
+LIST_REV = {"ein_d02_i": 1, "tur_d03_i": 1, "tur_d04_i": 1, "com_d02_i": 1}
+
+
+def _rev_ok(x):
+    """A medida guardada foi feita com a lista de agora do mapa dela (LIST_REV)?"""
+    return (x[7] if len(x) >= 8 and x[7] else 0) == LIST_REV.get(_sample_map(x), 0)
 
 
 def _fragile(x):
@@ -1637,8 +2391,11 @@ def _log_samples(cfg):
     hit = _CACHE.get("log")
     if hit and hit[0] == key:
         return hit[1]
+    # sem as feitas com a lista de antes de um mapa que mudou (LIST_REV) e sem as da rede fora da faixa (odd: falta
+    # algo grande na lista; ficam no registro só para o relatório)
     raw = [x for x in lrn["measures"] if isinstance(x, dict) and x.get("ratio") and x.get("map") and x.get("char")
-           and not x.get("quests") and not x.get("party") and (x.get("gain") or 0) > 0]
+           and not x.get("quests") and not x.get("party") and (x.get("gain") or 0) > 0 and not x.get("odd")
+           and int(x.get("lrev") or 0) == LIST_REV.get(map_key(x["map"]), 0)]
     newest = max((_when(x.get("date")) for x in raw if _when(x.get("date")) is not None), default=None)
     out = {}
     for x in raw:
@@ -1760,6 +2517,8 @@ def calibration_hint(c, cfg):
     farm nele e nenhuma subida de nível na gravação: a tela da XP sugere parar e gravar de novo (duas gravações
     seguidas dão a XP exata, e a previsão passa a valer para o mapa). Só quando gravar de novo mede mesmo este mapa
     (_remeasure_ok). Devolve o mapa ou None. Não aparece em replay que já acabou de gravar."""
+    if net_exact(c, cfg):
+        return None                              # a rede já mostra a XP exata: não há o que pedir
     here = _hint_map(c, cfg)
     if not here or reading_busy(c, cfg) or party_now(c):
         return None
@@ -1775,6 +2534,8 @@ def stale_hint(c, cfg):
     (detect_server): quando ele acaba, sem medida nova a previsão continua com o evento por dias (a XP ~40% acima do
     real com VIP, Cetro e evento de +100%). Mesmas condições do calibration_hint (gravando, 10 min de farm, gravar de
     novo mede mesmo). Devolve há quantos dias foi a última medida, ou None."""
+    if net_exact(c, cfg):
+        return None
     here = _hint_map(c, cfg)
     if not here or not c.session.recorded_at or reading_busy(c, cfg) or party_now(c):
         return None
@@ -1922,7 +2683,7 @@ def _learn_recording(c, cfg, name, when, logs):
     starts = [s for s, _e, _m in spans]
     unknown = {}
     for r in kills(c)[0]:
-        if r["xp"] is None:
+        if r["xp"] is None or r.get("learned"):
             i = bisect.bisect_right(starts, r["t"]) - 1
             m = map_key(spans[i][2]) if i >= 0 else map_key(c.session.map)
             u = unknown.setdefault(r["mob"], dict(name=r["name"], maps={}))
@@ -1942,6 +2703,9 @@ def _learn_recording(c, cfg, name, when, logs):
     drops = drop_log(c)
     if drops:
         lrn["drops"][name] = dict(date=when[:10], mobs=drops)
+        rates = net_rates(c)
+        if rates is not None:                 # a taxa de drop que o servidor informou na sessão (só a rede traz)
+            lrn["drops"][name]["rate"] = rates["drop"]
         if len(lrn["drops"]) > LEARN_DROP_RECS:
             lrn["drops"] = dict(sorted(lrn["drops"].items(), key=lambda kv: kv[1].get("date", ""))[-LEARN_DROP_RECS:])
     touch_learn(lrn)                          # o widget salva quando muda (gravação sem XP exata também)
@@ -2086,10 +2850,21 @@ def calibrate(c, cfg, xp_after, live=True):
         return None
     new, logs = [], []
     reading_u = {(t0, t1): u for t0, t1, _g, u in reading_chains(c, cfg)}
+    net = bool(getattr(c, "net", False) and getattr(c, "xp_gains", None))
     for t0, t1, gain, tag in segs:
         if not _big(c, cfg, t0, t1, gain):
             continue
-        est = _list_xp(c, cfg, (t0, t1))
+        nm = None
+        if net:
+            # a rede: a XP que o servidor deu pelos abates do trecho ao lado da que a lista dá por eles. O abate que a
+            # lista conta e não rendeu nada entra na lista: num replay comum ela o contaria do mesmo jeito. Missões e
+            # XP que o grupo ganhou longe ficam de fora das duas (o servidor avisa cada ganho em separado)
+            nm = _net_measure(c, cfg, (t0, t1))
+            if nm is None:
+                continue
+            gain, est = nm["real"], nm["lista"] + nm["missed"]
+        else:
+            est = _list_xp(c, cfg, (t0, t1))
         if not est:
             continue
         m = _kill_map(c, t0, t1) or ""
@@ -2099,15 +2874,36 @@ def calibrate(c, cfg, xp_after, live=True):
         if tag.startswith("leitura") and reading_u.get((t0, t1), 0) > READ_FIRM_U:
             fragile = 1                                # a leitura digitada ainda larga: só vale sem medida firme
         party = _party_in(c, t0, t1)
-        unseen = party and _unseen_in(c, cfg, t0, t1)
-        logs.append(dict(_measure_log(c, cfg, t0, t1, gain, ratio, m, src, when), fragile=fragile,
-                         party=1 if party else 0))
+        unseen = party and not net and _unseen_in(c, cfg, t0, t1)
+        log = dict(_measure_log(c, cfg, t0, t1, gain, ratio, m, src, when), fragile=fragile, party=1 if party else 0)
+        lrev = LIST_REV.get(m, 0)                      # a revisão da lista do mapa com que esta medida é feita
+        if lrev:
+            log["lrev"] = lrev
+        odd = False
+        if net:
+            if nm["far"] + nm["loose"] > NET_PASSIVE * gain:
+                party = True                           # XP de abates dos outros chegando: o trecho conta como de grupo
+            if _net_unsteady(nm):
+                fragile = 1                            # algo mudou no meio que a lista não viu
+            # fora da faixa: falta algo grande na lista (um efeito de antes da sessão?); não vira medida do mapa
+            odd = not NET_RATIO_OK[0] <= ratio <= NET_RATIO_OK[1]
+            log.update(fragile=fragile, party=1 if party else 0, net=1, odd=1 if odd else 0,
+                       mob_ratio=_mob_ratios(nm))
+        logs.append(log)
+        if odd:
+            continue
         # trecho com missão entregue, ou com XP que não se vê (membros matando longe), vai só para o registro; no
         # grupo com os abates à vista (leech, slaves, grupo junto) a medida vale para o mapa, mas frágil: a divisão do
-        # grupo ainda não foi conferida com XP exata, e ela só vale enquanto o mapa não tiver uma firme (teste65)
-        if not unsure(c, t0, t1) and not unseen:
-            new.append([ratio, gain, when, src, m, len(kills(c, (t0, t1))[0]), 1 if party else fragile])
-    learn_quests(c, cfg, segs)
+        # grupo ainda não foi conferida com XP exata, e ela só vale enquanto o mapa não tiver uma firme (teste65). Na
+        # rede a missão e a XP de longe já estão fora da medida
+        if net or (not unsure(c, t0, t1) and not unseen):
+            new.append([ratio, gain, when, src, m, len(kills(c, (t0, t1))[0]), 1 if party else fragile]
+                       + ([lrev] if lrev else []))
+    if net:
+        net_learn(c, cfg)
+        estimate(c, cfg)                               # as linhas dos abates voltam a ter os totais da conta da tela
+    else:
+        learn_quests(c, cfg, segs)
     _learn_recording(c, cfg, name, when, logs)
     if not new:
         return None
@@ -2125,6 +2921,10 @@ def exact_segments(c, cfg, xp_after=None):
     """Trechos da gravação com a XP real exata: [(início, fim, XP real, rótulo)]. Cada subida de nível fecha um; com
     `xp_after`, o último vai até o começo da gravação seguinte do personagem, se ela começou logo depois."""
     s = c.session
+    if getattr(c, "net", False) and getattr(c, "xp_gains", None):
+        # a rede: a XP real dos abates de cada mapa de farm, sem precisar de subida de nível; só na sessão que
+        # começou com o personagem entrando no jogo (net_trusted)
+        return _net_segments(c, cfg) if NET_CALIBRATE and net_trusted(c) else []
     segs = [(t0, t1, gain, "%d" % i) for i, (t0, t1, gain) in enumerate(level_segments(c, cfg))]
     an = anchors(c)
     cut = getattr(c, "reset_t", None)   # Zerar depois do último ponto exato: os abates do trecho não estão todos
@@ -2214,6 +3014,8 @@ def detect_server(c, cfg, segs=None, xp_after=None):
     faixa. Devolve o % novo (0 = sem evento) ou None se nada mudou."""
     if (cfg.get("xp_mode") if cfg.get("xp_mode") in MODES else "auto") != "auto" or not _fresh(c) or not gear_ready():
         return None
+    if net_rates(c) is not None:
+        return None                               # o próprio servidor informou o evento nesta sessão (net_server)
     band = band_of(c.session.base_level)
     segs = exact_segments(c, cfg, xp_after) if segs is None else segs
     known = (cfg.get("xp_manual_last") or {}).get(str(c.session.gid))
@@ -2237,6 +3039,9 @@ def detect_server(c, cfg, segs=None, xp_after=None):
     fits = {p: real / sum(lists[p][i] for i in keep) for p in pcts}
     use = [use[i] for i in keep]
     best = min(SERVER_CHOICES, key=lambda p: abs(fits[p] - 1.0))
+    if best == now and abs(fits[now] - 1.0) <= SERVER_FIT:
+        # a XP exata fechou com o evento marcado: a faixa está conferida (a 1ª leitura volta à regra de sempre)
+        server_confirm(cfg, (band,), "%04d-%02d-%02d %02d:%02d" % tuple(c.session.recorded_at[:5]))
     if best == now or abs(fits[best] - 1.0) > SERVER_FIT or abs(fits[now] - 1.0) < SERVER_MISS:
         return None
     t_rec = _when("%04d-%02d-%02d %02d:%02d" % tuple(c.session.recorded_at[:5]))
@@ -2277,6 +3082,10 @@ def learn_levels(c, cfg):
     da Sociedade de Monstros, renovadas com Água Mineral) já entra certa no nível seguinte da mesma gravação. Cada
     nível é visto uma vez; os rótulos são os mesmos da calibração (exact_segments), então a anotação no registro de
     aprendizado é trocada, não repetida, quando a gravação seguinte começa. True se aprendeu alguma."""
+    if getattr(c, "net", False) and getattr(c, "xp_gains", None):
+        # a rede traz a recompensa exata de cada entrega (net_learn, só na sessão desde o login); a conta pela lista
+        # não entra: na sessão pega no meio do jogo a lista erra muito, e o erro iria todo para a missão
+        return net_learn(c, cfg)
     if not QUEST_XP_ON or not gear_ready() or not getattr(c, "quests_done", None):
         return False
     upto = getattr(c, "quests_learned_upto", None)
@@ -2308,7 +3117,7 @@ def learn_quests(c, cfg, segs):
     name = os.path.basename(getattr(c, "path", None) or "")
     when = "%04d-%02d-%02d" % tuple(c.session.recorded_at[:3]) if c.session.recorded_at else ""
     for t0, t1, gain, tag in segs:
-        qs = quest_rows(c, cfg, (t0, t1 + LEVELUP_TICK_MS))
+        qs = quest_rows(c, cfg, (_quest_lo(c, t0), t1 + LEVELUP_TICK_MS))
         if not qs or any(_at_levelup(t0, q["t"], t0 > 0) for q in qs) or _party_in(c, t0, t1):
             continue
         if tag != "fim" and any(abs(q["t"] - t1) <= LEVELUP_TICK_MS for q in qs):
@@ -2327,7 +3136,7 @@ def learn_quests(c, cfg, segs):
             entries = []
             for q in pending:                     # a mesma missão entregue mais de uma vez conta em cada entrega
                 entry = dict(base=int(round(rest / len(pending) / q["mult"])), level=level_at(c, q["t"]),
-                             mult=round(q["mult"], 3))
+                             mult=round(q["mult"], 3), rule=QUEST_RULE)
                 if len(ids) > 1:
                     entry["with"] = [i for i in ids if i != q["quest"]]
                 entries.append((q, entry))
@@ -2345,7 +3154,7 @@ def learn_quests(c, cfg, segs):
             if rest < share_min * gain or loose > QUEST_BAND * rest:
                 continue
             entry = dict(base=int(round(rest / sum(x["mult"] for x in known))), level=level_at(c, q["t"]),
-                         mult=round(q["mult"], 3))
+                         mult=round(q["mult"], 3), rule=QUEST_RULE)
             if whole_level(entry["level"], entry["base"] * entry["mult"], entry["mult"]):
                 continue                              # os abates do trecho não entraram: não é a recompensa
             _quest_log(cfg, "%s#%s" % (name, tag), q["quest"], entry, when, q["base"])
@@ -2364,6 +3173,9 @@ def _quest_log(cfg, src, qid, entry, when, known):
     obs = dict(src=src, quest=qid, base=entry["base"], level=entry.get("level"), mult=entry.get("mult"), date=when)
     if entry.get("with"):
         obs["with"] = list(entry["with"])
+    for k in ("paid", "net", "mir", "doubt", "rule"):   # da rede: quanto o servidor pagou, se o Milagre dobrou, medida em dúvida
+        if entry.get(k) is not None:
+            obs[k] = entry[k]
     if known:
         obs["known"] = int(round(known))
     lrn["quests"] = ([x for x in lrn["quests"] if not (x.get("src") == src and x.get("quest") == qid)]
@@ -2374,7 +3186,9 @@ def _quest_log(cfg, src, qid, entry, when, known):
 def _quest_partners(cfg, qid):
     """As missões com que esta foi aprendida em grupo (o total do grupo dividido entre elas), ou um conjunto vazio."""
     learned = ((cfg or {}).get("xp_quests") or {}).get(str(qid))
-    return set(learned.get("with") or ()) if isinstance(learned, dict) else set()
+    if not isinstance(learned, dict) or learned.get("rule") != QUEST_RULE:
+        return set()
+    return set(learned.get("with") or ())
 
 
 # Bônus de XP. Os detectáveis valem só enquanto o status está ativo em quem grava; os consumíveis (manuais)
@@ -2651,10 +3465,19 @@ def _windows(c, event_on, off, spots=None):
             out[b["key"]] = _lasting_vals(c, b["status"], sts)
             continue
         if b.get("lasting"):          # bônus de conta/período não acabam com a morte
-            out[b["key"]] = [(s, e, 0) for s, e in c.lasting(b["status"], sts)]
+            # o % que o servidor manda no efeito, quando manda (milésimos de %: VIP 20000, Cetro 30000); 0 = o da lista
+            sent = sorted((s, _sent_pct(c.status_val.get((a, ef, s)))) for a, ef, s, _e in sts)
+            out[b["key"]] = [(s, e, next((v for st, v in reversed(sent) if v and s <= st <= e), 0))
+                             for s, e in c.lasting(b["status"], sts)]
             continue
         out[b["key"]] = sorted((s, e, c.status_val.get((a, ef, s)) or 0) for a, ef, s, e in sts)
     return out
+
+
+def _sent_pct(v):
+    """O % de um bônus de conta pelo valor que o servidor manda no efeito (milésimos de %: 20000 = +20%), ou 0 se o
+    valor não tem essa cara (aí vale o % da lista)."""
+    return v / 1000.0 if isinstance(v, (int, float)) and 1000 <= v <= 1000000 and v % 100 == 0 else 0
 
 
 def _lasting_vals(c, efst, sts=None):
@@ -2681,8 +3504,8 @@ def _pct_at(b, t, wins, sets):
             hit = v
     if hit is None:
         return None
-    if b.get("val") and hit > 0:               # Njord e manuais trazem o % no próprio status
-        return hit
+    if (b.get("val") or b.get("lasting")) and hit > 0:    # Njord e manuais trazem o % no próprio status; os
+        return hit                                         # bônus de conta, quando o servidor manda (_windows)
     return st.get("last") or st["pct"]         # sem o valor: o último manual visto no personagem, senão o digitado
 
 
@@ -2901,13 +3724,17 @@ def auto_gap(c, cfg, rng=None):
 # rAthena). Ela entra na posição no nível e no tempo até o próximo (progress), não no ritmo dos abates nem na
 # calibração (trecho com entrega não mede os abates: quest_in). Missão sem recompensa conhecida fica fora da conta e
 # a tela avisa; as de espera ("[Espera] ...", CoolTimeQuest) saem da lista sem dar XP.
-# Bônus da missão: (1 + manual + Kafra) × Njord × Milagre (o Milagre dobra tudo, missões também: o usuário, a
-# confirmar num teste); sem evento do servidor, VIP, Cetro, itens nem spotlight. Fecha com o Jantar do Diabo capturado
-# em 2026-11-11 (698.346.800 do iRO Wiki × 2,5 × 1,6 × 2 = 5.586.774.400, exato) e a 3% com três diárias de Hugel
-# (×2,0). Fica abaixo nas da Sociedade de Monstros (um Ferreiro 96→97 recebeu ×3,1 a ×3,5: talvez o +50% das
-# missões dos episódios 17.1, 17.2 e 18 do Black Friday) e o Mímico da mesma captura do Jantar pagou só ×4 (o Milagre
-# não contou nele?). A recompensa aprendida de cada missão corrige o que a regra erra; errar para menos não traz o
-# "já subiu" (a regra anterior, com evento, VIP e Cetro, dava em Hugel mais XP que o trecho inteiro rendeu).
+# Bônus da missão (2026-12-07): 1 + evento do servidor + VIP + Cetro + Kafra + manual, tudo somado: a taxa de EXP da
+# conta, a mesma que o jogo mostra em "Taxa de EXP". O Banquete de Njord, os itens, o Milagre e o spotlight são dos
+# abates e não contam. Medido com a XP exata da captura de rede (dezembro de 2026): 7705, 7742, 7595 e 7597 pagaram
+# a recompensa do jogo × 3,0 (evento 100, VIP 20, Cetro 30, Kafra 50), a 16662 pagou × 3,0, × 3,0 e × 2,7 (sem Cetro,
+# com manual de 50) sobre a mesma base, a 12561 × 3,0 duas vezes. Nos replays de leveling de 2026-12-06, "Investigar
+# as Gêmeas" (27 milhões no jogo) pagou 73,2 e 72,7 milhões a dois personagens com evento 100, VIP e Kafra (× 2,7),
+# um com o Njord e 85% de itens e o outro sem Njord e com 10%. Fecha também com o que já se tinha: o Mímico da captura
+# de 2026-11-11 (× 4,0 exato: evento 100, VIP, Cetro, Kafra e manual de 100), o Jantar do Diabo da mesma entrega
+# (× 4,0 sobre 1.396.693.600: o LATAM paga o dobro do iRO nele) e a Sociedade de Monstros (× 3,5). A regra de antes,
+# (1 + manual + Kafra) × Njord × Milagre, dava a metade em quem tem evento, VIP e Cetro e mudava com o Njord. As
+# recompensas aprendidas com ela (sem a marca QUEST_RULE) deixam de valer: a tabela e a próxima medida as trocam.
 QUEST_XP_ON = True
 QUEST_LEARN_MIN = 0.25               # só aprende a XP de uma missão que pese pelo menos isso do trecho exato
 QUEST_LEARN_BLIND = 0.67             # ...ou isto, quando os abates ainda não têm medida exata (a lista pode errar muito)
@@ -2969,6 +3796,7 @@ def quest_base(qid, cfg):
         return None
     learned = ((cfg or {}).get("xp_quests") or {}).get(str(qid))
     if (isinstance(learned, dict) and isinstance(learned.get("base"), (int, float)) and learned["base"] > 0
+            and learned.get("rule") == QUEST_RULE
             and not whole_level(learned.get("level"), learned["base"] * (learned.get("mult") or 1.0),
                                 learned.get("mult"))):
         return float(learned["base"])
@@ -2999,19 +3827,27 @@ def whole_level(level, pay, mult):
     return False
 
 
-QUEST_ROLES = {"manual": "p", "kafra": "p", "njord": "k", "miracle": "first"}   # os bônus que valem na missão
+QUEST_ROLES = {"server": "g", "vip": "g", "scepter": "g", "manual": "p", "kafra": "p"}   # os que valem na missão
+QUEST_RULE = 2            # a regra com que a recompensa aprendida foi guardada (1, sem marca: a de antes)
 
 
-def quest_mult(t, wins, sets):
-    """Multiplicador da XP de missão num instante: (1 + manual + Kafra) × (1 + Njord) × (1 + Milagre)."""
-    pct = {"p": 0.0, "k": 0.0, "first": 0.0}
+def _quest_first(cfg, qid):
+    """O Milagre dobra a recompensa desta missão? Sim, a não ser que a XP exata da rede tenha mostrado que não
+    (net_learn_quests)."""
+    e = ((cfg or {}).get("xp_quests") or {}).get(str(qid))
+    return not (isinstance(e, dict) and e.get("mir") is False)
+
+
+def quest_mult(t, wins, sets, first=True):
+    """Multiplicador da XP de missão num instante: 1 + evento do servidor + VIP + Cetro + Kafra + manual, somados
+    (QUEST_ROLES). `first` ficou da regra de antes (o Milagre não entra na missão)."""
+    pct = 0.0
     for b in BONUSES:
-        role = QUEST_ROLES.get(b["key"])
-        if role:
+        if b["key"] in QUEST_ROLES:
             v = _pct_at(b, t, wins, sets)
             if v is not None:
-                pct[role] += v
-    return (1.0 + pct["p"] / 100.0) * (1.0 + pct["k"] / 100.0) * (1.0 + pct["first"] / 100.0)
+                pct += v
+    return 1.0 + pct / 100.0
 
 
 def quest_rows(c, cfg, rng=None, wins=None, sets=None):
@@ -3031,7 +3867,7 @@ def quest_rows(c, cfg, rng=None, wins=None, sets=None):
         base = quest_base(q, cfg)
         if base and not _quest_partners(cfg, q) <= delivered:
             base = None                     # aprendida em grupo: só vale quando o grupo é entregue junto
-        mult = quest_mult(t, wins, sets)
+        mult = quest_mult(t, wins, sets, _quest_first(cfg, q))
         out.append(dict(t=t, quest=q, base=base, mult=mult, xp=base * mult if base else None))
     if hand:
         table = _quest_data()[2]
@@ -3057,7 +3893,7 @@ def quests_uncounted(c, cfg=None):
 
 # o que da configuração entra na conta da estimativa (a guardada vale enquanto isto e a gravação não mudarem)
 EST_KEYS = ("xp_mode", "xp_fixed", "xp_bonuses", "xp_corr", "xp_manual_last", "xp_spot", "xp_event_off", "xp_event_on",
-            "xp_quests",
+            "xp_quests", "xp_mobs", "xp_net",
             "xp_levels", "xp_locked", "xp_server_band", "xp_marks", "xp_readings", "xp_scen")
 
 
@@ -3079,6 +3915,8 @@ def estimate(c, cfg, rng=None):
             r["total"] = t
         return dict(res)
     res = _estimate(c, cfg, rng)
+    if net_exact(c, cfg):
+        res = _net_estimate(c, cfg, rng, res)
     if len(store) > 32:
         store.clear()
     store[key] = (res, [r.get("total") for r in res["rows"]])
@@ -3161,7 +3999,7 @@ def sim_real(c, cfg, rng=None):
                 merged[-1][1] = max(merged[-1][1], e)
             else:
                 merged.append([s, e])
-        pct = val if (b.get("val") and val > 0) else (st.get("last") or st["pct"])
+        pct = val if ((b.get("val") or b.get("lasting")) and val > 0) else (st.get("last") or st["pct"])
         active = min(span, sum(e - s for s, e in merged))
         out[key] = dict(counted=bool(st["on"]), cover=active / float(span), ms=active, pct=float(pct))
     return out
@@ -3226,6 +4064,8 @@ def timeline(c, cfg, rng=None, bucket_ms=60000):
     for q in est["quests"]:                      # a entrega de missão entra no minuto em que aconteceu
         if q["xp"]:
             buckets[min(n - 1, max(0, int((q["t"] - start) // bucket_ms)))] += q["xp"]
+    for t, x in est.get("extra") or ():          # a rede: o que o grupo matou fora da tela
+        buckets[min(n - 1, max(0, int((t - start) // bucket_ms)))] += x
     out, acc = [], 0.0
     for i, v in enumerate(buckets):
         acc += v
@@ -3606,7 +4446,7 @@ def progress(c, cfg, t=None):
     ta, lv, x0 = an[-1]
     nd = need(c, cfg, lv)
     xpv = x0
-    pr = party_rate(c, cfg) if t >= c.now else None
+    pr = party_rate(c, cfg) if t >= c.now and not net_exact(c, cfg) else None
     if t > ta and pr:
         # no grupo: o ritmo medido pelas leituras nos pedaços "longe" (os abates longe não aparecem) e os abates vistos
         # nos outros (a divisão desligada por uma saída de membro, o grupo que acabou)
@@ -3665,6 +4505,18 @@ def farm_start(c):
 
 def _farm_start(c):
     rows = [r for r in kills(c)[0] if r["t"] <= c.now and r["xp"]]
+    if not rows and getattr(c, "net", False) and getattr(c, "xp_gains", None):
+        # a rede, sem nenhum abate com XP na tabela (quem só recebe XP do grupo, mapa de monstros novos): pelos ganhos
+        # de verdade. Havendo abates com XP na tabela vale a conta de sempre, que não tem os bônus: o Milagre que liga
+        # no meio da sessão dobra os ganhos, e por eles o farm "recomeçaria" ali
+        gains = [(t, x) for t, x in _net_farm(c) if t <= c.now and x > 0]
+        if gains:
+            mins = {}
+            for t, x in gains:
+                mins[t // 60000] = mins.get(t // 60000, 0.0) + x
+            best = max(mins.values())
+            first = min(m for m, v in mins.items() if v >= FARM_FRAC * best)
+            return max(gains[0][0], first * 60000)
     if not rows:
         return None
     mins = {}
@@ -3678,6 +4530,8 @@ def _farm_start(c):
 def no_known_xp(c):
     """Há abates, mas nenhum que renda XP pela base do programa (monstros que ela ainda não tem, ou que não dão
     XP): a previsão não tem como sair do "calculando"."""
+    if getattr(c, "net", False) and getattr(c, "xp_gains", None):
+        return False                             # a rede traz a XP de cada abate, com ou sem o monstro na tabela
     rows, _unknown = kills(c)
     return bool(rows) and not any(r["xp"] for r in rows)
 
@@ -3695,7 +4549,11 @@ def warming_up(c, cfg):
     if farm + (k["farm_ms"] if k else 0) >= WARMUP_MS:
         return False
     nd = need(c, cfg, c.session.base_level) if c.session.base_level else None
-    got = (estimate(c, cfg, (0, c.now))["kill_xp"] if start is not None else 0.0) + (k["farm_xp"] if k else 0.0)
+    got = k["farm_xp"] if k else 0.0
+    if start is not None:
+        est = estimate(c, cfg, (0, c.now))
+        # na rede o farm é tudo que não é missão (quem só recebe XP do grupo não tem abates dele)
+        got += (est["xp"] - est["quest_xp"]) if est.get("net") else est["kill_xp"]
     return not (nd and got >= WARMUP_FRAC * nd)
 
 
@@ -3725,7 +4583,8 @@ def recent_range(c, cfg):
 def recent_pace(c, cfg):
     """XP por minuto de caça no trecho recente (recent_parts), ou None enquanto aquece. Cada abate conta com o
     Milagre de agora (now_rows), não com o que valeu nele."""
-    pr = party_rate(c, cfg)
+    net = net_exact(c, cfg)
+    pr = None if net else party_rate(c, cfg)
     if pr and unseen_lately(c, cfg):      # no grupo matando longe: o ritmo medido pelas leituras
         return pr["rate"] * 60000.0
     parts = recent_parts(c, cfg)
@@ -3734,6 +4593,14 @@ def recent_pace(c, cfg):
     rng, more, more_ms = parts
     got = sum(x for _t, x in now_rows(c, cfg, rng)) if rng else 0.0      # ritmo só dos abates
     ms = (active_ms(c, rng) if rng else 0.0) + more_ms
+    if net and rng:
+        # ...e, na rede, o que veio sem abate de quem joga (o grupo matando fora da tela): entra na XP e no tempo de
+        # caça, senão quem só recebe ficava com 10 min de XP sobre 1 min de caça
+        extra = estimate(c, cfg, rng).get("extra") or ()
+        if extra:
+            got += sum(x for _t, x in extra)
+            times = sorted([r["t"] for r in kills(c, rng)[0]] + [t for t, _x in extra])
+            ms = _active_of(times, rng[0], rng[1]) + more_ms
     rate = (got + more * carry_scale(c, cfg)) * 60000.0 / ms if ms > 0 else 0.0
     return rate if rate > 0 else None
 
@@ -4098,7 +4965,7 @@ def sim_map(c, cfg, rng, mapname, over=None):
             kf = kill_first(c, r, sets, pm)
         for m, w in known.items():
             data = MOB_EXP[m]
-            pen = penalty(data[0] - lv)
+            pen = level_mod(data[0] - lv, mapname)
             k = f if f is not None else factor_at(r["t"], wins, sets, m, marks, a, spots, kf) * corr_x
             v = (data[1] * pen // 100) * share * k
             per_mob[m] += v
@@ -4110,7 +4977,7 @@ def sim_map(c, cfg, rng, mapname, over=None):
     level = level_at(c, rng[1] if rng else c.now)
     from i18n import _
     mobs = [dict(mob=m, name=meter_name(m) or _("Monstro %d") % m, lv=MOB_EXP[m][0], share=w / wsum,
-                 pen=penalty(MOB_EXP[m][0] - level), per_kill=per_mob[m] / n)
+                 pen=level_mod(MOB_EXP[m][0] - level, mapname), per_kill=per_mob[m] / n)
             for m, w in sorted(known.items(), key=lambda kv: -kv[1])]
     # monstros que no LATAM têm outro nível (o /navi do jogo) que o da nossa tabela de XP: lá eles são de outra versão
     # (a Biosfera, algumas Ilusões), e a XP da tabela pode não bater com a do LATAM

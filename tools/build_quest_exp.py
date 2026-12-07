@@ -32,13 +32,17 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 import lub  # noqa: E402
 
-# medido com a XP exata (capturas de 2026-11-11, nível 247, manual 100, Kafra, Njord e Milagre): o Jantar do Diabo
-# fecha com o valor oficial do iRO Wiki × 8 (2,5 × 1,6 × Milagre); o Mímico pagou o oficial × 4 (sem o Milagre?)
-LATAM_MEASURED = {5964: 698346800, 5970: 1745867,
-                  # Refeição especial do Diabo (semanal, 5.000 abates): medida em 2026-11-18 (nível 249, só com o
-                  # Milagre, entre duas gravações seguidas): pagou ~10,9 bilhões, metade do total do iRO Wiki
-                  # (2.182.333.750 × 10); guardada sem o Milagre, que o programa conta à parte (× 2)
-                  5966: 5455834375}
+# medido com a XP exata, pela regra de 2026-12-07 (xp.quest_mult: 1 + evento + VIP + Cetro + Kafra + manual):
+# - capturas de 2026-11-11 (evento 100, VIP, Cetro, Kafra, manual 100: × 4,0): o Mímico pagou o valor do iRO Wiki × 4,0
+#   e o Jantar do Diabo 5.586.774.400 = 1.396.693.600 × 4,0: nas refeições o LATAM paga o dobro do iRO Wiki;
+# - 2026-11-29 (duas gravações seguidas; evento 100, VIP, Kafra: × 2,7): Café da Manhã + Refeição especial (semanal,
+#   5.000 abates) + Mímico pagaram 12.024.592.680 (± 35 milhões, o erro dos abates do trecho), 4.453.552.844 sem
+#   bônus; o dobro do iRO Wiki nas duas (76.818.148 e 4.364.667.500) mais o Mímico dá 4.443.231.515, 0,2% abaixo.
+#   O Almoço (5963) nunca foi medido: fica no dobro do iRO Wiki, como as outras refeições;
+# - captura de rede, dezembro de 2026 (XP exata de cada entrega): 7601 e 7603 pagam duas parcelas de 1.000.000; a
+#   16662 pagou 46.792.260 com × 3,0 (três vezes) e 42.113.034 com × 2,7; a 12561, dez parcelas de 1.605.000 × 3,0
+LATAM_MEASURED = {5962: 76818148, 5963: 272355252, 5964: 1396693600, 5966: 4364667500, 5970: 1745867,
+                  7601: 2000000, 7603: 2000000, 16662: 15597420, 12561: 16050000}
 # entregas que só abrem uma espera (nenhuma missão sai da lista): o Lanche do Diabo da Torre do Relógio entrega 100
 # do item do dia e nasce a espera 5967; paga pelo item (iRO Wiki, Clock Tower: Unknown Basement, Devil's Snack);
 # sem saber o item, o valor mais comum

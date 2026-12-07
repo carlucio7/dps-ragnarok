@@ -41,7 +41,14 @@ SEGURIDAD
   tablas de nombres del data.grf del juego (para mostrar el nombre de monstruos
   nuevos, como los de la Biosfera de Varmundt) y, en el registro de Windows,
   dónde se instaló el juego. No cambia nada de eso, no lee la memoria del juego,
-  no inyecta nada, no captura paquetes de red y no accede a internet.
+  no inyecta nada y no accede a internet.
+- Captura de red (opcional, viene apagada): si la activas con el botón ▶ del
+  pie, el programa también lee lo que el servidor envía al juego, directo de
+  la red, sin grabar replay. Solo lee: no envía ni altera nada. Necesita
+  Npcap, un driver gratuito (npcap.com; las opciones por defecto del
+  instalador sirven, y no hace falta Wireshark): si falta, el programa
+  muestra dónde descargarlo. El juego tiene antitrampas y las reglas del
+  servidor no hablan de programas así: el uso es por tu cuenta.
 - Para el recordatorio de grabación apagada solo mira si el juego está abierto
   (el nombre del programa en la lista de Windows). Se puede desactivar en el menú.
 - "Copiar imagen" copia solo las ventanas del propio Replay Master.

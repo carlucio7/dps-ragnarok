@@ -155,6 +155,64 @@ def player_profile(c, aid):
     return rows
 
 
+def player_look(c, aid):
+    """(visual, itens vestidos) de um jogador para o guarda-roupa (sprites.look_at), ou None sem o que desenhar: quem
+    grava pelo começo da gravação e pelo que veste agora; os outros pelo pacote com que apareceram na tela (classe,
+    sexo, cabelo, cores, chapéus, capa, arma e escudo)."""
+    if aid == c.me:
+        look = getattr(c.session, "look", None)
+        return (dict(look), dict(c.worn_at(c.now))) if look else None
+    e = c.entities.get(aid)
+    lk = (getattr(c, "looks", None) or {}).get(aid)
+    if e is None or e.kind != "pc" or not lk or lk.get("sex") not in (0, 1):
+        return None
+    return dict(job=e.job, option=getattr(e, "option", 0) or 0, sex=lk["sex"], hair=lk.get("hair") or 1,
+                hair_color=lk.get("hair_color") or 0, cloth_color=lk.get("cloth_color") or 0,
+                low=lk.get("head_bottom") or 0, top=lk.get("head_top") or 0, mid=lk.get("head_mid") or 0,
+                robe=lk.get("robe") or 0, weapon=lk.get("weapon") or 0, shield=lk.get("shield") or 0), {}
+
+
+def player_card(c, aid):
+    """O que a gravação diz de um jogador, para a faixa dele na aba Dano do widget (o usuário, 2026-12-05: "sprite,
+    nível, nome da guilda, arma e escudo e o nome dos visuais"): dict(job, level, guild (o nome do clã; "clã nº N"
+    quando o jogo só mandou o número; "" sem clã), weapon e shield (os nomes dos itens, ou ""), visuals (os nomes
+    do que aparece nele na cabeça, em cima, no meio e embaixo, e nas costas, sem repetir)). De quem grava vale o que
+    ele veste agora (o visual na frente do equipamento comum); dos outros, o pacote com que apareceram na tela: a
+    arma e o escudo de quem já estava na tela quando a gravação começou só chegam quando ele troca ou reaparece."""
+    named = (getattr(c, "name_info", None) or {}).get(aid)
+    look = (getattr(c, "looks", None) or {}).get(aid) or {}
+    visuals = []
+
+    def name(item):
+        return (meter.item_name(item) if item else "") or ""
+
+    def add(item):
+        text = name(item)
+        if text and text not in visuals:
+            visuals.append(text)
+    if aid == c.me:
+        worn = c.worn_at(c.now)
+
+        def pick(*bits):
+            it = next((worn[b] for b in bits if b in worn), None)
+            return it.item_id if it is not None else None
+        weapon, shield = name(pick(2)), name(pick(32))
+        for bits in ((1024, 256), (2048, 512), (4096, 1), (8192, 4)):
+            add(pick(*bits))
+    else:
+        weapon, shield = name(look.get("weapon")), name(look.get("shield"))
+        for key, _label, letter in LOOK_ROWS:
+            if letter is not None and look.get(key):
+                add(view_item(letter, look[key]))
+    if shield == weapon:
+        shield = ""                                # arma de duas mãos: o mesmo item nas duas
+    guild = (named[1] if named else "") or ""
+    if not guild and aid != c.me and look.get("guild"):
+        guild = _("clã nº %d") % look["guild"]
+    return dict(job=job_of(c, aid), level=player_level(c, aid), guild=guild, weapon=weapon, shield=shield,
+                visuals=visuals)
+
+
 def job_of(c, aid):
     if aid == c.me:
         return meter.job_name(c.session.job)

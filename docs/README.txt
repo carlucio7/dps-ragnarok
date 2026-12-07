@@ -40,7 +40,15 @@ SAFETY
   tables in the game's data.grf (to show the names of new monsters, like the
   ones in the Varmundt Biosphere) and, in the Windows registry, where the game
   was installed. It changes none of these, does not read game memory, inject
-  anything, capture network packets or access the internet.
+  anything or access the internet.
+- Network capture (optional, off by default): if you turn it on with the ▶
+  button in the footer, the program also reads what the server sends to the
+  game, straight from the network, with no replay recording. Read-only: it
+  sends and changes nothing. It needs Npcap, a free driver (npcap.com; the
+  installer's default options are fine, and Wireshark is not needed): if it
+  is missing, the program shows where to download it. The game has anti-cheat
+  and the server rules do not mention programs like this: use it at your own
+  risk.
 - For the recording-off reminder it only checks whether the game is open (the
   program name in the Windows list). You can turn it off in the menu.
 - "Copy image" copies only Replay Master's own windows.

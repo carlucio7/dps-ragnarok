@@ -21,6 +21,10 @@ Replay Master {VERSION} — créditos / credits / créditos
   element table: gerados a partir do rAthena (GPL-3.0) /
   generated from rAthena (GPL-3.0). https://github.com/rathena/rathena
 
+- Tamanho dos pacotes do jogo (captura de rede) / game packet sizes (network
+  capture) / tamaño de los paquetes del juego (captura de red):
+  Hercules, packets2022_len_main.h (GPL-3.0). https://github.com/HerculesWS/Hercules
+
 - Lista de buffs e debuffs do simulador / buff and debuff list from the
   simulator: LATAM Tools. https://simulador.latam-tools.com.br/
 

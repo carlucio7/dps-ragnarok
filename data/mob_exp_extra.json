@@ -998,5 +998,19 @@
   "23000": [96, 0, 0],
   "21533": [215, 7798710, 5430080],
   "21588": [210, 0, 0],
-  "21853": [230, 0, 0]
+  "21853": [230, 0, 0],
+  "_ursinhos": "Ilusao do Ursinho (ein_d02_i) no LATAM: o nivel que o jogo manda (160, 160, 162, 160, 157, 158; o rAthena tem 5 a menos e a XP de 2019) e a XP medida em 2026-12-06 em 7 trechos de XP exata de dois personagens: 1,5 x a do Divine Pride (56.972, 56.384, 58.646, 57.334, 55.300, 55.931), a 1 ou 2%. A XP de classe e a do Divine Pride x 1,5, sem medida. Os outros do mapa (20260, 20261, 20263) fecham com o rAthena.",
+  "20255": [160, 85458, 72755],
+  "20256": [160, 84576, 72248],
+  "20257": [162, 87969, 67676],
+  "20258": [160, 86001, 74393],
+  "20259": [157, 82950, 70853],
+  "20262": [158, 83897, 73451],
+  "_luanda": "Ilusao de Luanda (com_d02_i) no LATAM: os seis monstros comuns rendem 1,5 x a XP do rAthena e do Divine Pride (75.839, 79.214, 77.368, 75.621, 76.669, 79.225), com o mesmo nivel. Medido em 2026-12-06/07: a XP exata da rede de 40 abates no nivel 249 (20270, 20271, 20272, 20276: 10% da tabela x 1,5, ao decimo de 1%) e um trecho de XP exata de 145 abates no nivel 161 (20274, 20275, 20276: fecha a 0,3% com x 1,5 e a tabela de nivel). A XP de classe e a do rAthena x 1,5, sem medida. O chefe (20273) e o MVP (20277) ficam com a do rAthena, sem medida. Como nos Ursinhos, falta saber se e a tabela do LATAM ou um evento que valia nesses dias.",
+  "20270": [164, 113759, 85320],
+  "20271": [167, 118821, 89115],
+  "20272": [166, 116052, 87039],
+  "20274": [166, 113432, 85074],
+  "20275": [164, 115004, 86253],
+  "20276": [167, 118838, 89127]
 }

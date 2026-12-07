@@ -1,5 +1,7 @@
 """Formatacao de numeros e tempos. Português e espanhol: 1,5M e 1.234.567; inglês: 1.5M e 1,234,567."""
 
+import math
+
 import i18n
 
 
@@ -18,6 +20,13 @@ def num(v):
             s = ("%.2f" if abs(x) < 10 else "%.1f" if abs(x) < 100 else "%.0f") % x
             return dec(s) + suf
     return "%d" % round(v)
+
+
+def pct_cut(pct, digits=1):
+    """Um percentual cortado (não arredondado) em `digits` casas, como a barra de XP do jogo mostra a posição no
+    nível: 89,96% é "89,9", nunca "90,0" (o usuário, 2026-12-02: a barra mostrava 89,9 e o programa já dizia 90)."""
+    scale = 10 ** digits
+    return math.floor(pct * scale + 1e-7) / scale
 
 
 def full(v):

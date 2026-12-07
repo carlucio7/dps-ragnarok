@@ -39,8 +39,15 @@ SEGURANÇA
 - O programa só lê: os arquivos .rrf da pasta Replay do jogo, as tabelas de
   nomes do data.grf do jogo (para mostrar o nome de monstros novos, como os da
   Biosfera de Varmundt) e, no registro do Windows, onde o jogo foi instalado.
-  Não altera nada disso, não lê a memória do jogo, não injeta nada, não
-  captura pacotes de rede e não acessa a internet.
+  Não altera nada disso, não lê a memória do jogo, não injeta nada e não
+  acessa a internet.
+- Captura de rede (opcional, vem desligada): se você ligar no botão ▶ do
+  rodapé, o programa passa a ler também o que o servidor manda para o jogo,
+  direto da rede, sem precisar gravar replay. Só lê: não envia nem altera
+  nada. Precisa do Npcap, um driver gratuito (npcap.com; as opções padrão do
+  instalador servem, e o Wireshark não é necessário): se ele faltar, o
+  programa mostra onde baixar. O jogo tem antitrapaça e as regras do
+  servidor não falam de programas assim: o uso é por sua conta.
 - Para o lembrete de gravação desligada, ele olha apenas se o jogo está
   aberto (o nome do programa na lista do Windows). Dá para desligar no menu.
 - "Copiar imagem" copia só as janelas do próprio Replay Master.

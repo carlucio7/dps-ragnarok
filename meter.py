@@ -13,6 +13,7 @@ import time
 
 import clientdata
 import i18n
+import pet
 import production
 import rrf
 from i18n import _
@@ -825,6 +826,7 @@ class Combat:
         self._end_pending = {}        # efst -> quando acabou: buff importante que vira aviso se não voltar logo
         self.bag = {}                 # slot da bolsa -> Item
         self.prod = production.Tracker(session.aid)       # criação de itens (aba Produtividade)
+        self.pet = pet.Tracker()      # o mascote de quem grava: fome, lealdade, alimentações (modo Mascote)
         self.worn = {}                # bit do slot -> Item
         self.equip_log = [(0, {})]    # (t, {bit: Item}) a cada troca
         self.options = collections.defaultdict(list)   # aid -> [(t, opções)] (União = OPTION_FLYING)
@@ -848,6 +850,28 @@ class Combat:
         self.tick_t = array.array("i")
         self.tick_late = array.array("i")
         self._tick0 = None
+        # a captura de rede (o arquivo não veio do gravador do jogo): sem FPS, mas com o que o replay não guarda
+        self.net = False
+        # (t, XP, 1 base / 2 classe, origem, (t, AID) do abate que rendeu ou None): cada ganho de XP que o servidor
+        # avisou. O aviso chega no mesmo instante da morte do monstro (0 a 5 ms depois, medido em 1.233 abates): o
+        # ganho sem morte ao lado é entrega de missão, ou abate de um membro do grupo fora da tela
+        self.xp_gains = []
+        self._died = collections.deque(maxlen=24)     # as últimas mortes, ainda sem XP casada
+        self.xp_marks = []            # (t, XP de base no nível): a barra de XP exata, a cada ganho
+        self.xp_needs = []            # (t, XP do nível inteiro): o servidor manda a cada mapa carregado
+        self.job_marks_xp = []        # (t, XP de classe no nível)
+        self.party_dead = []          # (t, membro do grupo, morreu?): chega mesmo com ele fora da tela
+        self.mob_titles = {}          # unidade -> título que o servidor mandou (na Torre da Constelação, o andar)
+        self.skill_scales = []        # (t, quem, skill, nível, x, y, ms): área de skill de monstro avisada no chão
+        self.identity_at = None       # quando o nome ou a classe de quem joga chegou pelo grupo (sessão pega no meio)
+        # (t, EXP %, perda ao morrer %, drop %, {origem: (EXP, morte, drop)}): as taxas que o servidor manda ao
+        # entrar no jogo (o evento do servidor vem aqui: "servidor": +100 de EXP)
+        self.server_rates = []
+        self.mob_levels = {}          # monstro (id) -> nível que veio no pacote de aparecer
+        # a sessão da rede começou com o personagem entrando no jogo (o cabeçalho trouxe bolsa, vestidos e efeitos)?
+        # Numa sessão pega no meio, o equipamento não se sabe, e os efeitos só a partir do 1º mapa carregado
+        self.net_fresh = False
+        self.net_buffs_at = None      # desde quando os efeitos de quem joga são conhecidos (0 = desde o começo)
         if session.option:
             self.options[self.me].append((0, session.option))
 
@@ -1078,6 +1102,8 @@ class Combat:
             self._flush_ends(t)
         if pid in rrf.PROD_PACKETS:
             self.prod.feed(t, pid, d)
+        if pid in rrf.PET_PACKETS:
+            self.pet.feed(t, pid, d)
         if pid in rrf.DAMAGE_PACKETS:
             x = rrf.parse_damage(t, pid, d)
             if x is not None:
@@ -1126,6 +1152,10 @@ class Combat:
                 if e.kind == "mob":
                     self._last_xy[e.aid] = (pid, d)
                     self.job_marks[e.job] = e.boss
+                    if e.job not in self.mob_levels:
+                        lv = rrf.spawn_level(pid, d)
+                        if lv and 0 < lv < 1000:
+                            self.mob_levels[e.job] = lv
                     if e.boss:
                         self.see(e.aid, t, True)
                 self.add_entity(e)
@@ -1262,6 +1292,7 @@ class Combat:
                     self.dead.add(aid)
                     self.deaths[aid] = t
                     self.death_log.append((t, aid))
+                    self._died.append((t, aid))        # para casar com a XP que o servidor avisa em seguida (rede)
                     if e is not None:
                         self.death_who[(t, aid)] = (e.kind, e.job)
                         if e.kind == "mob" and e.job:
@@ -1467,6 +1498,16 @@ class Combat:
                 if last and r[1] > last:
                     self.level_ups.append((t, r[1]))
                     self.version += 1
+                elif not last and r[1] > 1 and any(g[2] == rrf.EXP_BASE for g in self.xp_gains):
+                    # sessão da rede pega no meio do jogo, ainda sem nível: o servidor só manda o nível quando ele
+                    # muda (nunca ao carregar um mapa: conferido nas capturas), e já havia XP ganha: é uma subida, e o
+                    # nível de antes era um a menos. Sem isto a sessão inteira ficava com o nível novo, e a barra que
+                    # volta ao zero parecia uma perda de 80% do nível
+                    self.adopt_identity(t, level=r[1] - 1)
+                    self.level_ups.append((t, r[1]))
+                    self.version += 1
+                elif not last and r[1] > 0:
+                    self.adopt_identity(t, level=r[1])    # sessão da rede pega no meio: o nível chegou agora
         elif pid == rrf.P_PARTY_HP:
             r = rrf.parse_party_hp(d)
             if r is not None:
@@ -1551,6 +1592,112 @@ class Combat:
                 log = self.stat_bonus.setdefault(r[0], [])
                 if not log or log[-1][1] != r[2]:
                     log.append((t, r[2]))
+        elif pid in rrf.NET_PACKETS:
+            self.on_net(t, pid, d)
+
+    def on_net(self, t, pid, d):
+        """Os pacotes que só a rede traz (rrf.NET_PACKETS): nunca aparecem num replay gravado pelo jogo."""
+        if pid == rrf.P_EXP_GAIN:
+            r = rrf.parse_exp_gain(d)
+            if r is not None and r[0] == self.me:
+                self.net = True
+                kill = None
+                if r[2] == rrf.EXP_BASE:
+                    died = self._died
+                    while died and t - died[0][0] > KILL_XP_MS:
+                        died.popleft()
+                    if died:
+                        kill = died.popleft()
+                self.xp_gains.append((t, r[1], r[2], r[3], kill))
+                self.version += 1
+        elif pid == rrf.P_EXP_TOTAL:
+            r = rrf.parse_exp_total(d)
+            if r is None:
+                return
+            self.net = True
+            if r[0] == rrf.EXP_BASE:
+                self.xp_marks.append((t, r[1]))
+            elif r[0] == rrf.EXP_NEXT_BASE:
+                if not self.xp_needs or self.xp_needs[-1][1] != r[1]:
+                    self.xp_needs.append((t, r[1]))
+                if not self.session.base_level and not self.level_ups:
+                    # sessão pega no meio do jogo, sem grupo: o servidor não manda o nível, mas manda a XP do nível
+                    # inteiro, e cada nível tem a sua (xp.level_of_need)
+                    try:
+                        import xp
+                        self.adopt_identity(t, level=xp.level_of_need(r[1], self.session.job or None))
+                    except Exception:  # noqa: BLE001 - sem a tabela, o nível fica para quando o jogo disser
+                        pass
+            elif r[0] == rrf.EXP_JOB:
+                self.job_marks_xp.append((t, r[1]))
+            self.version += 1
+        elif pid == rrf.P_PARTY_DEAD:
+            r = rrf.parse_party_dead(d)
+            if r is not None:
+                self.party_dead.append((t, r[0], r[1]))
+                self.version += 1
+        elif pid == rrf.P_PARTY_INFO:
+            r = rrf.parse_party_info(d)
+            if r is not None and r[0]:
+                self.on_party_member(t, dict(self.party_info.get(r[0]) or dict(aid=r[0], map="", online=True),
+                                             aid=r[0], job=r[1], level=r[2]))
+        elif pid == rrf.P_NAME_NPC:
+            r = rrf.parse_name_npc(d)
+            if r is not None and r[2]:
+                self.mob_titles[r[0]] = r[2]
+        elif pid == rrf.P_SKILL_SCALE:
+            r = rrf.parse_skill_scale(d)
+            if r is not None:
+                self.skill_scales.append((t,) + r)
+        elif pid == rrf.P_RATES:
+            r = rrf.parse_rates(d)
+            if r is not None:
+                self.net = True
+                self.server_rates.append((t,) + r)
+                self.version += 1
+        elif pid == rrf.P_EFST_ENTER and self.net:
+            # os efeitos de quem joga, reenviados a cada mapa carregado: numa sessão pega no meio do jogo é assim
+            # que os buffs que já estavam ligados aparecem (o replay do jogo traz isso no cabeçalho)
+            r = rrf.parse_efst_enter(d)
+            if r is not None and r[0] == self.me:
+                if self.net_buffs_at is None:
+                    self.net_buffs_at = t
+                cur = self.status_on.get((r[0], r[1]))
+                if cur is None:
+                    self.on_status(t, r[0], r[1], True, r[2], r[3], r[4])
+                elif r[4] and not self.status_val.get((r[0], r[1], cur[0])):
+                    # já ligado pelo cabeçalho, que não traz o valor (o % do manual, do VIP...): o pacote traz
+                    self.status_val[(r[0], r[1], cur[0])] = r[4]
+                    self.version += 1
+
+    def adopt_identity(self, t, name=None, job=None, level=None, where=None, gid=None):
+        """Numa sessão da captura de rede pega no meio do jogo, o cabeçalho pode vir sem nome, classe, nível ou
+        mapa: o jogo não repete isso à toa. O que chegar depois (o próprio personagem na lista do grupo, a cada mapa
+        carregado) preenche o que falta; o que o cabeçalho já tinha não muda."""
+        s = self.session
+        got = False
+        if name and not s.player:
+            s.player = name
+            got = True
+        if job and not s.job:
+            s.job = job
+            s.look["job"] = job
+            got = True
+        if level and not s.base_level:
+            s.base_level = level
+            got = True
+        if gid and not s.gid:
+            s.gid = gid
+            got = True
+        if where and not self.map:
+            self.map = where                              # já estava nele: não é uma troca de mapa
+            if self.map_log and not self.map_log[0][1]:
+                self.map_log[0] = (0, where)
+            got = True
+        if got:
+            self.identity_at = t
+            self._ent_rev += 1
+            self.version += 1
 
     def on_stat(self, t, name, value):
         """Um atributo de quem grava mudou (ou chegou pela primeira vez)."""
@@ -2076,6 +2223,10 @@ class Combat:
             self.party_name = m["party"]
         if aid != self.me:
             self.party.add(aid)
+        elif not (self.session.player and self.session.job and self.session.base_level and self.map
+                  and self.session.gid):
+            self.adopt_identity(t, m.get("name"), m.get("job"), m.get("level"),
+                                m.get("map") if m.get("online") else None, m.get("gid"))
         where = m["map"] if m.get("online") else ""
         log = self.party_maps[aid]
         if not log or log[-1][1] != where:
@@ -2197,6 +2348,7 @@ class Combat:
                 break
 
     def on_my_death(self, t):
+        self.pet.owner_died(t)    # o mascote perde lealdade quando o dono morre
         self.miracle_doubt(t)     # morrer não tira o Milagre, mas voltar para o ponto de retorno pode tirar
         import analysis   # evita import circular
         rec = analysis.death_recap(self, self.me, t)
@@ -2382,6 +2534,7 @@ class Combat:
         self.drops, self.pickups, self.mvp_items, self.drop_ids = [], [], [], {}
         self.mvp_log, self.item_left = [], []
         self._pending_pickups, self._gone_by_item = [], {}
+        self.prod.reset()                   # a criação de itens também recomeça (o modo produção e a Produtividade)
         self.was_reset = True
         self.version += 1
 
@@ -2899,6 +3052,20 @@ def level_progress(session):
 
 
 STAMP_AT, STAMP_LEN = 0x68, 8     # data e hora do começo da gravação, no cabeçalho: dizem qual gravação é
+NET_LOG_EXT = ".rede.jsonl"       # o diário que a captura de rede escreve ao lado de cada sessão (netsession.py)
+
+
+def net_started_mid(path):
+    """A sessão da captura de rede em `path` começou com o jogo já aberto (True) ou com o personagem entrando (False)?
+    É a primeira linha do diário dela; None sem diário ou sem a resposta."""
+    try:
+        with open(path[:-4] + NET_LOG_EXT, encoding="utf-8") as f:
+            first = json.loads(f.readline() or "{}")
+    except (OSError, ValueError):
+        return None
+    mid = first.get("inicio_no_meio") if isinstance(first, dict) else None
+    return mid if isinstance(mid, bool) else None
+KILL_XP_MS = 60                   # o aviso de XP chega até isto depois da morte do monstro que a rendeu
 
 
 class ReplayFile:
@@ -2944,6 +3111,9 @@ class ReplayFile:
                     self.reader = rrf.StreamReader(h.keys, rrf.WANTED)
                     self.combat = Combat(self.session, self.gap_ms, self.targets)
                     self.combat.path = self.path
+                    # sessão da captura de rede: tem o diário ao lado (ou, sem ele, nenhum registro com o contador
+                    # de quadros do jogo, conferido logo abaixo)
+                    self.combat.net = os.path.exists(self.path[:-4] + NET_LOG_EXT)
                     # o grupo quando a gravação começou: o mapa de cada membro desde o primeiro instante (a lista do
                     # fluxo só chega quando alguém troca de mapa ou sai do jogo)
                     for m in rrf.party_at_start(h, buf):
@@ -2955,15 +3125,27 @@ class ReplayFile:
                         self.combat.at_start.add(e.aid)
                         if e.job == rrf.TOMB_JOB and e.kind == "npc":     # o túmulo já à vista (testetumulo.rrf)
                             self.combat.tomb_seen(e.aid, 0, first_pos.get(e.aid))
+                    # o nível e o visual de quem já estava na tela (o pacote de aparecer dele pode nunca vir)
+                    for aid0, extra0 in rrf.initial_looks(h, buf).items():
+                        self.combat.looks.setdefault(aid0, {}).update(extra0)
                     for pid0, d0 in rrf.snapshot_packets(h, buf):
                         if pid0 in (rrf.P_ITEM_ENTRY, rrf.P_SKILL_ENTRY_OLD):
                             self.combat.handle(0, pid0, d0)
                     for aid0, efst0, total0, left0, val0 in rrf.others_statuses_at_start(h, buf):
                         if aid0 != self.combat.me:
                             self.combat.on_status(0, aid0, efst0, True, total0, left0, val0)
-                    self.combat.start_statuses(rrf.statuses_at_start(h, buf))
+                    sts0 = rrf.statuses_at_start(h, buf)
+                    self.combat.start_statuses(sts0)
                     self.combat.set_items(*rrf.items_at_start(h, buf))
+                    # a sessão da rede começou com o personagem entrando no jogo? O diário diz; sem ele (cópia
+                    # compartilhada), vale o cabeçalho ter trazido efeitos e itens
+                    mid = net_started_mid(self.path) if self.combat.net else None
+                    self.combat.net_fresh = (not mid) if mid is not None else (
+                        bool(sts0) and bool(self.combat.bag or self.combat.worn))
+                    if sts0:
+                        self.combat.net_buffs_at = 0
                     self.combat.prod.set_bag(production.bag_at_start(h, buf))
+                    self.combat.pet.start(pet.at_start(h, buf))      # o mascote já fora do ovo
                     self.pos = h.stream_offset
                     catching_up = True
                     self.error = None
@@ -2985,6 +3167,9 @@ class ReplayFile:
                     self.pos += len(data)
                     self.combat.feed(self.reader.feed(data), self.reader.last_time)
                     changed = True
+                if (changed and not self.combat.net and not self.reader.has_frames and self.reader.records > 12
+                        and self.reader.last_time > 1000):
+                    self.combat.net = True
                 if catching_up:
                     # avisos do que já tinha acontecido antes de abrir o arquivo não aparecem
                     self.alert_floor = self.combat.alert_seq
@@ -3007,6 +3192,12 @@ class Watcher:
         self.extra = replay_dir_for(folder) if folder else None     # escolhida pelo usuário
         self.auto = auto
         self.folders = []
+        # a captura de rede (ui_net preenche enquanto ela está ligada): a pasta das sessões, as que estão abertas
+        # (seguem "gravando" mesmo com o personagem parado e nenhum pacote chegando) e a que o widget segue
+        self.net_dir = None
+        self.net_live = set()
+        self.net_closed = set()       # as sessões da rede que já estiveram abertas e a captura fechou
+        self.net_choice = None
         self._next_find = 0.0
         self.refresh_folders()
         self.gap_ms = gap_ms
@@ -3058,6 +3249,11 @@ class Watcher:
         live = [v for k, v in self._active_m.items() if k != mine and k not in self.pin_skip]
         return max(live)[1] if live else None
 
+    def writing(self):
+        """As gravações que estavam sendo escritas na última varredura (com dois jogos abertos gravando ao mesmo
+        tempo, as duas): [caminho]."""
+        return [p for _m, p in self._active_m.values()]
+
     @property
     def folder(self):
         """A pasta principal (a escolhida, ou a primeira que achou)."""
@@ -3066,7 +3262,7 @@ class Watcher:
     def refresh_folders(self):
         found = find_replay_dirs() if self.auto else []
         out = []
-        for d in ([self.extra] if self.extra else []) + found:
+        for d in ([self.extra] if self.extra else []) + found + ([self.net_dir] if self.net_dir else []):
             if d.lower() not in (x.lower() for x in out):
                 out.append(d)
         self.folders = out
@@ -3107,11 +3303,19 @@ class Watcher:
                     st = os.stat(p)
                 except OSError:
                     continue
-                if now - st.st_mtime <= self.ACTIVE_S:
+                if now - st.st_mtime <= self.ACTIVE_S or key in self.net_live:
                     active[key] = (st.st_mtime, p)
         started = [v for k, v in active.items() if k not in self._active]
         self._active = set(active)
         self._active_m = active
+        if self.net_choice:
+            # a captura de rede ligada: a sessão que ela escolheu, mesmo já encerrada (o jogo que o widget segue está
+            # na tela de personagens: fica nela até o próximo personagem dele, sem pular para outro jogo aberto)
+            key = os.path.normcase(self.net_choice)
+            if key in active:
+                return active[key][1]
+            if os.path.exists(self.net_choice):
+                return self.net_choice
         if started:
             return max(started)[1]                    # uma gravação começou agora
         if cur in active:
@@ -3142,8 +3346,15 @@ class Watcher:
         return changed
 
     def recording(self, now):
-        return (self.file is not None and not self.pinned and self.file.ready
-                and now - self.last_change <= self.ACTIVE_S)
+        f = self.file
+        if f is None or self.pinned or not f.ready:
+            return False
+        key = os.path.normcase(f.path)
+        if key in self.net_live:
+            return True
+        if key in self.net_closed:
+            return False              # sessão da rede que a captura já fechou (ou a captura parou): acabou
+        return now - self.last_change <= self.ACTIVE_S
 
     # Medido em 22/10/2026: o cliente escreve cada pacote no arquivo na hora (atraso
     # < 1 s), mas a entrada do fluxo na tabela do cabecalho so aparece ~9 s depois

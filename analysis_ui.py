@@ -20,6 +20,7 @@ import analysis as an
 import clientdata
 import contrib
 import dedoduro as dd
+import droprate
 import itemkind
 import itemping
 import clipimg
@@ -29,7 +30,7 @@ import sprites
 import testes
 import ui_parts
 import xp
-from fmt import num, full, dur, dec
+from fmt import num, full, dur, dec, pct_cut
 from i18n import _
 
 # cor de cada efeito no gráfico "Por jogador" (o dano próprio usa a cor do jogador)
@@ -82,6 +83,8 @@ def _fmt(kind, v):
         return dec("%.2f" % v)
     if kind == "num":
         return num(v)
+    if kind == "rate":                       # a taxa de drop medida (droprate)
+        return dec(droprate.pct(v))
     return str(v)
 
 
@@ -151,6 +154,10 @@ class Table:
         else:
             self.sort = (key, self._kinds[key] != "text")
         self._render(list(self.rows.values()))
+
+    def set_title(self, key, title):
+        """Troca o título de uma coluna (vale no próximo desenho das linhas)."""
+        self.columns = [(k, title if k == key else t, w, a, kind) for k, t, w, a, kind in self.columns]
 
     def set_rows(self, rows, key_fn, tag_fn=None, color_fn=None):
         self.tag_fn, self.key_fn, self.color_fn = tag_fn, key_fn, color_fn
@@ -240,6 +247,7 @@ class Tiles(tk.Frame):
         self.min_w = min_w
         self.compact = compact
         self.cells = {}
+        self.titles = {}
         self.order = []
         self.labels = []
         for key, title in specs:
@@ -254,6 +262,7 @@ class Tiles(tk.Frame):
                 s = win.label(cell, "", "small", "muted", "tile", anchor="w", justify="left")
                 s.pack(fill="x")
             self.cells[key] = (v, s)
+            self.titles[key] = t
             self.order.append(cell)
             self.labels += [x for x in (t, v, s) if x is not None]
         self.big = "big" if (compact or dense) else "tile"
@@ -266,6 +275,12 @@ class Tiles(tk.Frame):
         self.swing = set()            # as duas larguras de um vai-e-vem reconhecido (ficam sem efeito)
         self.bind("<Configure>", lambda e: self.reflow())
         win.all_tiles.append(self)
+
+    def set_title(self, key, title):
+        """Troca o título de um cartão."""
+        t = self.titles.get(key)
+        if t is not None and t.cget("text") != title.upper():
+            t.configure(text=title.upper())
 
     def reflow(self):
         w = self.winfo_width()
@@ -1472,15 +1487,32 @@ class AnalysisWindow:
             ("count", _("Qtd."), 46, "e", "int"), ("mob", _("Monstro"), 130, "w", "text"),
             ("where", _("Onde"), 70, "w", "text"), ("fate", _("Destino"), 140, "w", "text")], height=6)
         self.t_drop_ground.pack(fill="both", expand=True, padx=6, pady=(0, 6))
-        f, _lbl = box(1, 1, _("Por item"))
+        f, self.drop_items_title = box(1, 1, _("Por item"))
         # avisos de item: a coluna ♪ marca os que já caíram; o botão abre a busca na lista de itens do jogo
         self.drop_ping_btn = ttk.Button(f, text=_("Avisos de item…"), style="An.TButton", command=self.open_pings)
         self.drop_ping_btn.place(relx=1.0, x=-6, y=2, anchor="ne")
+        # a taxa de drop do item escolhido (2026-12-05): embaixo da tabela, a taxa, o histórico do mapa (verde:
+        # esta gravação está melhor; vermelho: pior) e o monstro que mais deixou o item cair
+        info = tk.Frame(f, bg=c["tile"])
+        info.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+        line = tk.Frame(info, bg=c["tile"])
+        line.pack(fill="x")
+        self.drop_info = [self.label(line, "", "small", "fg", "tile", anchor="w"),
+                          self.label(line, "", "small", "muted", "tile", anchor="w"),
+                          self.label(info, "", "small", "muted", "tile", anchor="w"),
+                          self.label(info, "", "small", "muted", "tile", anchor="w")]
+        self.drop_info[0].pack(side="left")
+        self.drop_info[1].pack(side="left", padx=(12, 0))
+        self.drop_info[2].pack(fill="x")
+        self.drop_info[3].pack(fill="x")          # cada monstro do mapa com a taxa dele (2026-12-07)
+        self.drop_reports = None
         self.t_drop_items = Table(f, self, [
-            ("star", "★", 34, "center", "text"), ("ping", "♪", 30, "center", "text"),
-            ("name", _("Item"), 200, "w", "text"),
-            ("fell", _("Caíram"), 70, "e", "int"), ("mine", _("Você pegou"), 90, "e", "int"),
-            ("mvp", _("MVP"), 50, "e", "int")], height=6)
+            ("star", "★", 26, "center", "text"), ("ping", "♪", 24, "center", "text"),
+            ("name", _("Item"), 176, "w", "text"),
+            ("fell", _("Caíram"), 58, "e", "int"), ("mine", _("Você pegou"), 80, "e", "int"),
+            ("mvp", _("MVP"), 42, "e", "int"),
+            # a taxa de drop medida na gravação: só com mil abates no mapa
+            ("rate", _("Taxa"), 68, "e", "rate")], height=6, on_select=self.drop_info_show)
         self.t_drop_items.pack(fill="both", expand=True, padx=6, pady=(0, 6))
         self.t_drop_items.tree.bind("<Button-1>", self.drop_star_click, add="+")
         for table in (self.t_drop_mine, self.t_drop_others, self.t_drop_ground, self.t_drop_items):
@@ -1636,12 +1668,68 @@ class AnalysisWindow:
         dlg = getattr(self, "ping_dlg", None)
         if dlg is not None and dlg.winfo_exists():        # a janela dos avisos aberta mostra a lista de agora
             self.ping_fill()
+        self.drop_rates(c, items)
         for r in items:
             r["star"] = "★" if r["item"] in favs else "☆"
             r["ping"] = "♪" if r["item"] in pings else "·"
         items = itemkind.favorites_first(items, marked)       # favoritos no topo, na ordem em que foram marcados
         self.t_drop_items.set_rows(items, lambda r: r["item"],
                                    lambda r: self.drop_tags(r) or (["me"] if r["mine"] else []))
+
+    def drop_rates(self, c, items):
+        """A taxa de drop de cada item de "Por item" (o usuário, 2026-12-05): a da gravação inteira, só com mil
+        abates no mapa; desde 2026-12-07 é a do mapa (quedas do item ÷ todos os abates do mapa). O histórico = as
+        outras sessões guardadas no mesmo mapa, com a proporção de monstros desta (▲ esta gravação está melhor, ▼
+        pior, ≈ a diferença cabe na sorte). A conta corre numa thread (droprate.Live); a aba se refaz quando ela
+        chega. Sem os mil abates o título diz quantos faltam."""
+        title = _("Por item")
+        self.drop_reports = None
+        try:
+            live = self.__dict__.setdefault("drop_live", droprate.Live())
+            tl = live.get(c)
+            if live.busy:
+                self.refresh_when("droprate", "drops", lambda: not live.busy, 100)
+            if tl is not None:
+                import history
+                store = getattr(self.app, "drop_history", None)
+                recs, key = (store.records if store is not None else ()), history.farm_key(c)
+                reps = {}
+                for r in items:
+                    rep = reps[r["item"]] = droprate.report(c, r["item"], recs, key, c.map, tl)
+                    if rep["state"] == "ok":
+                        r["rate"] = rep["rate"]
+                        rep["mob_name"] = c.job_name(rep["mob"])
+                        rep["by_text"] = " · ".join(
+                            "%s %s (%s)" % (c.job_name(m["mob"]), dec(droprate.pct(m["rate"])),
+                                            _("%s em %s") % (droprate.count(m["drops"]), full(m["kills"])))
+                            for m in droprate.by_monster(tl[rep["map"]], r["item"])[:6])
+                self.drop_reports = reps
+                most = max([st["kills"] for st in tl.values()] + [0])
+                if most < droprate.MIN_KILLS:
+                    title = _("Por item — taxa de drop: faltam %s abates no mapa") % full(droprate.MIN_KILLS - most)
+        except Exception:  # noqa: BLE001 - a taxa é um extra: sem ela a tabela fica como sempre
+            pass
+        self.drop_items_title.configure(text=title)
+        self.drop_info_show()
+
+    def drop_info_show(self, *_a):
+        """A linha embaixo de "Por item": a taxa de drop do item escolhido na tabela (da gravação inteira), o
+        histórico do mapa em verde (esta gravação está melhor) ou vermelho (pior) e o monstro que mais dropou."""
+        c = self.c
+        r = self.t_drop_items.selected()
+        reps = self.drop_reports
+        if r is None:
+            got = [(_("Clique num item: a taxa de drop, o histórico do mapa e o monstro que mais dropou."), "muted")]
+        elif reps is None:
+            got = []
+        else:
+            rep = reps.get(r["item"]) or dict(state="none")
+            got = droprate.lines(rep, rep.get("mob_name") or "", wide=True)
+            if rep.get("by_text"):
+                got = got[:3] + [(_("Por monstro: %s") % rep["by_text"], "muted")]
+        got = (got + [("", "muted")] * 4)[:4]
+        for lbl, (text, tone) in zip(self.drop_info, got):
+            lbl.configure(text=text, fg=c[tone])
 
     def drop_star_click(self, e):
         """Clique na estrela de "Por item": marca/desmarca o favorito (o widget usa a mesma lista). Na coluna ♪:
@@ -2046,8 +2134,8 @@ class AnalysisWindow:
         self.label(qtab, _("O replay mostra a entrega e o progresso das caças, mas não quanto cada missão rende. A "
                            "recompensa vem do que o programa aprendeu quando uma missão fechou um nível, ou de uma "
                            "tabela (o próprio jogo e o rAthena), e entra no nível atual e no tempo até o próximo, com "
-                           "o bônus de missão (manual, Kafra, Njord e Milagre). Missão de recompensa desconhecida "
-                           "fica fora da conta até ser aprendida."), "small",
+                           "o bônus de missão (evento do servidor, VIP, Cetro, Kafra e manual, somados). Missão de "
+                           "recompensa desconhecida fica fora da conta até ser aprendida."), "small",
                    "muted", "tile", anchor="w", justify="left", wraplength=640).pack(fill="x", padx=8, pady=(0, 6))
         cmp_tab = tk.Frame(sub, bg=c["tile"])
         sub.add(cmp_tab, text=_("Comparar com outra gravação"))
@@ -2259,6 +2347,7 @@ class AnalysisWindow:
             saved["server"] = dict(raw.get("server") or {"on": False, "pct": 100.0})
         elif shown is not None:
             cfg["xp_server_band"] = {}
+            xp.server_confirm(cfg, when=time.strftime("%Y-%m-%d %H:%M"))    # a pessoa disse o evento: conferido
             self.xp_server_shown = now_s
         new = dict(cfg, xp_bonuses=saved, xp_mode=self.xp_mode.get())
         # as medidas guardadas são sempre sobre a lista travada (xp.calib_list): só uma mudança nela as invalida
@@ -2311,10 +2400,11 @@ class AnalysisWindow:
                 self.xp_read_btn.pack(side="right", padx=(0, 8), before=self.xp_how)
             else:
                 self.xp_read_btn.pack_forget()
+        net = xp.net_exact(c, cfg)           # a captura de rede: a XP é a do servidor (nada a calibrar nem a avisar)
         hint = xp.calibration_hint(c, cfg)
         stale = None if hint else xp.stale_hint(c, cfg)
         # no grupo com a divisão igual, sem ritmo medido ainda: os abates vistos ficam abaixo do real (teste58)
-        party = xp.unseen_now(c, cfg) and xp.party_rate(c, cfg) is None    # membros matando longe (teste65)
+        party = not net and xp.unseen_now(c, cfg) and xp.party_rate(c, cfg) is None   # membros matando longe (teste65)
         if party or hint or stale:
             if party:
                 text = _("⟳ Em grupo com “Dividido igualmente”, os abates dos membros longe de você não aparecem na "
@@ -2368,6 +2458,8 @@ class AnalysisWindow:
         series, est = xp.timeline(c, cfg, self.rng)
         est = xp.party_est(c, cfg, est, self.rng)      # no grupo: pelas leituras (modo passivo, teste58)
         put = self.xp_tiles.put
+        self.xp_tiles.set_title("est", _("XP ganha no recorte") if net else _("XP estimada no recorte"))
+        self.xp_tiles.set_title("real", _("XP exata nesta sessão") if net else _("XP real até a próxima gravação"))
         put("est", full(round(est["xp"])), short=num(est["xp"]), color=self.c["accent"])
         if est["pct"] is not None:              # % do nível primeiro, número depois (como no jogo)
             sub = _("do nível · %s XP") % full(round(est["xp"]))
@@ -2420,19 +2512,23 @@ class AnalysisWindow:
                 dec("%.3f" % est["correction"]), info)
         elif kind == "fixo":
             how = _("valor fixo: +%g%%") % info
+        elif kind == "rede":
+            how = _("XP exata: o que o servidor avisou (captura de rede)")
         elif kind == "auto":
             how = _("pela lista, aproximado: ainda sem XP exata para conferir")
         else:
             how = _("pela lista de bônus")
-        put("factor", "×" + dec("%.2f" % est["factor"]), how)
+        # na rede sem abate com XP na tabela (quem só recebe XP do grupo) não há fator a mostrar
+        put("factor", "×" + dec("%.2f" % est["factor"]) if est["base"] or not est.get("net") else "—", how)
         ses = c.session
         prog = meter.level_progress(ses)
         pr = xp.progress(c, cfg)
         if pr is not None and pr["pct"] is not None:   # agora: o último ponto exato + a XP estimada desde ele
             rs = xp.readings(c, cfg)
-            sub = (_("%s agora (sem a XP das missões)") if xp.quests_uncounted(c, cfg)
+            sub = (_("%s agora (exato)") if xp.net_exact(c, cfg) and xp.anchors(c)
+                   else _("%s agora (sem a XP das missões)") if xp.quests_uncounted(c, cfg)
                    else _("%s agora (pela sua leitura)") if rs and pr.get("since") == rs[-1][0]
-                   else _("%s agora (estimado)")) % dec("%.2f%%" % min(99.99, pr["pct"]))
+                   else _("%s agora (estimado)")) % dec("%.2f%%" % min(99.99, pct_cut(pr["pct"], 2)))
             if pr.get("deaths") and pr.get("need"):
                 sub += " · " + xp.death_text(pr["deaths"], 100.0 * pr["lost"] / pr["need"])
             put("level", "%d" % pr["level"], sub)
@@ -2440,9 +2536,11 @@ class AnalysisWindow:
             put("level", "%d" % pr["level"], _("nível máximo"))
         else:
             put("level", "%d" % ses.base_level if ses.base_level else "—",
-                dec("%.2f%%" % (100 * prog)) if prog is not None else "")
+                dec("%.2f%%" % pct_cut(100 * prog, 2)) if prog is not None else "")
         nxt = meter.xp_after(c.path, ses) if scanned else None
-        if not scanned:
+        if net:                                # a rede: a XP de base da sessão inteira, como o servidor avisou
+            put("real", "+" + full(round(xp.net_gain(c))), _("o que o servidor avisou"))
+        elif not scanned:
             put("real", "…", _("lendo as outras gravações"))
         elif nxt is None:
             put("real", "—", _("sem gravação depois desta"))
@@ -2458,6 +2556,10 @@ class AnalysisWindow:
         off = xp.event_off(cfg)
         worn = c.worn_at(self.rng[1] if self.rng else c.now)
         self.xp_event_items = xp.event_items(c)
+        # a captura que começou com o jogo já aberto não vê o que está vestido nem o Milagre de antes, e os outros
+        # efeitos só a partir do primeiro mapa carregado (o servidor os reenvia ali)
+        blind = bool(getattr(c, "net", False) and not getattr(c, "net_fresh", False))
+        unseen = _("não dá para saber: a captura começou com o jogo já aberto")
         for b in xp.BONUSES:
             if b["key"] == "gear_event":
                 ev = self.xp_event_items
@@ -2485,6 +2587,8 @@ class AnalysisWindow:
                     text = (text + " · " + more) if text else more
                 elif not text:
                     text = _("%s não está marcado como spotlight (botão Mapas)") % xp.map_key(c.map or c.session.map)
+            elif b["key"] == "server" and xp.server_said(c, cfg):
+                text = _("informado pelo servidor nesta sessão")
             elif b["status"] is None:
                 text = _("marque se valia")
             elif b["key"] == "gear":
@@ -2495,6 +2599,8 @@ class AnalysisWindow:
                     self.refresh_when("gear", "xp", lambda: not xp.GEAR.loading, 800)
                 elif pct:
                     text = _("+%d%%: %s") % (pct, ", ".join(meter.item_name(i) for i in who))
+                elif blind:
+                    text = unseen
                 else:
                     text = _("nenhum item vestido dá XP")
             elif b["key"] == "miracle" and seen.get(b["key"]) and any(m[3] is not None for m in c.miracles):
@@ -2502,12 +2608,17 @@ class AnalysisWindow:
                     "%.0f%%" % (100 * seen[b["key"]]))
             elif seen.get(b["key"]):
                 text = _("ativo em %s da gravação") % dec("%.0f%%" % (100 * seen[b["key"]]))
-                vals = sorted({v for _s, _e, v in wins.get(b["key"], ()) if v > 0}) if b.get("val") else []
+                vals = (sorted({v for _s, _e, v in wins.get(b["key"], ()) if v > 0})
+                        if b.get("val") or b.get("lasting") else [])
                 if vals:                       # o % que o jogo mandou no status vale no lugar do digitado
                     text += " · " + _("%s no replay") % ", ".join("+%g%%" % v for v in vals)
+            elif blind and (b["key"] == "miracle" or getattr(c, "net_buffs_at", None) is None):
+                text = unseen
             else:
                 text = _("não estava ativo")
-            self.xp_seen[b["key"]].configure(text=text, fg=self.c["good"] if seen.get(b["key"]) else self.c["muted"])
+            said = b["key"] == "server" and xp.server_said(c, cfg)
+            self.xp_seen[b["key"]].configure(text=text,
+                                             fg=self.c["good"] if seen.get(b["key"]) or said else self.c["muted"])
             # bônus que o replay mostra e que não apareceu: nome em cinza (a caixa marcada só quer dizer "contar")
             absent = b["status"] is not None and b["key"] != "gear" and not seen.get(b["key"])
             self.xp_checks[b["key"]].configure(fg=self.c["muted"] if absent else self.c["fg"])
@@ -2524,6 +2635,8 @@ class AnalysisWindow:
                 dec("%.3f" % corr), how)
         else:
             text = _("ainda sem subida de nível ou duas gravações seguidas de 10 min ou mais")
+        if net:
+            text = _("XP exata do servidor nesta sessão")
         self.xp_measured.configure(text=text)
         self.xp_mode_btns["medido"].configure(state="normal" if corr else "disabled")
         lst = xp.estimate(c, dict(cfg, xp_mode="lista", xp_locked=xp.locked(cfg)), self.rng)
@@ -2531,29 +2644,43 @@ class AnalysisWindow:
         if corr:
             parts.append(_("medido: ×%s (%s%% da lista)") % (dec("%.2f" % (lst["factor"] * corr)),
                                                              dec("%+.1f" % ((corr - 1) * 100))))
-        self.xp_compare.configure(text=" · ".join(parts))
+        self.xp_compare.configure(text=self.xp_net_text(c, est) if net else " · ".join(parts))
+        # a conta pela lista regravou os totais das linhas dos abates (são as mesmas em toda conta): a tabela dos
+        # monstros mostra os da conta da tela (a corrigida pelo mapa; na rede, os exatos)
+        xp.estimate(c, cfg, self.rng)
         self.xp_series = (series, ses.next_exp)
         self.draw_xp_chart()
         rows = []
+        exact = bool(est.get("net"))           # a rede traz a XP de cada abate, até a do monstro fora da tabela
+        levels = getattr(c, "mob_levels", None) or {}
         for r in xp.by_monster(est["rows"]):
             total = sum(k["total"] for k in est["rows"] if k["mob"] == r["key"] and k.get("total") is not None) \
-                if r["xp"] is not None else None
-            rows.append(dict(key=r["key"], name=r["name"], lv=r["lv"], kills=r["kills"],
-                             pen_txt=("%d%%" % r["pen"]) if r["pen"] is not None else "—",
+                if r["xp"] is not None or exact else None
+            rows.append(dict(key=r["key"], name=r["name"], lv=r["lv"] if r["lv"] is not None else levels.get(r["key"]),
+                             kills=r["kills"], pen_txt=("%d%%" % r["pen"]) if r["pen"] is not None else "—",
                              xp_txt=full(round(total)) if total is not None else _("desconhecida"),
                              each_txt=full(round(total / r["kills"])) if total is not None else "—", xp=total))
         rows.sort(key=lambda r: -(r["xp"] or 0))
+        self.t_xp.set_title("xp_txt", _("XP ganha") if exact else _("XP estimada"))
         self.t_xp.set_rows(rows, lambda r: r["key"], lambda r: [] if r["xp"] is not None else ["warn"])
         # missões: as entregues no recorte (com a XP, quando se sabe) e as caças em andamento
         qrows = []
         for i, q in enumerate(est["quests"]):
             extra = round((q["mult"] - 1.0) * 100)
+            if exact:                          # a rede: quanto o servidor pagou, ao lado da recompensa conhecida
+                how = _("valor exato que o servidor pagou")
+                if q["base"] and q["xp"]:
+                    how += " · " + _("recompensa %s × %s") % (full(round(q["base"])),
+                                                              dec("%.2f" % (q["xp"] / q["base"])))
+            elif not q["base"]:
+                how = _("recompensa desconhecida: aprendida quando ela fechar um nível")
+            elif not extra:
+                how = _("recompensa %s, sem bônus") % full(round(q["base"]))
+            else:
+                how = _("recompensa %s × %s (evento, VIP, Cetro, Kafra e manual)") % (full(round(q["base"])),
+                                                                                   dec("%.2f" % q["mult"]))
             qrows.append(dict(key="d%d" % i, when=dur(q["t"]), name=quests.row_title(q), known=q["xp"] is not None,
-                              xp_txt=full(round(q["xp"])) if q["xp"] is not None else _("fora da conta"),
-                              how=(_("recompensa %s, sem bônus") % full(round(q["base"])) if not extra else
-                                   _("recompensa %s × %s (manual, Kafra, Njord e Milagre)") % (
-                                       full(round(q["base"])), dec("%.2f" % q["mult"])))
-                              if q["base"] else _("recompensa desconhecida: aprendida quando ela fechar um nível")))
+                              xp_txt=full(round(q["xp"])) if q["xp"] is not None else _("fora da conta"), how=how))
         for h in xp.hunts(c):
             qrows.append(dict(key="h%d" % h["quest"], when=_("em andamento"), name=quests.title(h["quest"]), known=True,
                               xp_txt=" · ".join("%d/%d" % p for p in h["parts"]),
@@ -2562,6 +2689,35 @@ class AnalysisWindow:
         self.t_xp_quests.set_rows(qrows, lambda r: r["key"], lambda r: [] if r["known"] else ["warn"])
         self.refresh_xp_compare(c)
         self.xp_sim.refresh(c, est)
+
+    def xp_net_text(self, c, est):
+        """Sessão da captura de rede: a lista de bônus ao lado do que o servidor deu pelos mesmos abates, e de onde a
+        XP veio quando parte dela não é de abate de quem joga (o servidor não diz; o programa separa pelo que viu)."""
+        cfg = self.app.cfg
+        lines = []
+        v = xp.net_vs_list(c, cfg, self.rng)
+        if v and xp.net_trusted(c):
+            lines.append(_("Pela lista: ×%s · servidor: ×%s (%s%% da lista, em %d abates)") % (
+                dec("%.2f" % v["factor"]), dec("%.2f" % v["real_factor"]), dec("%+.1f" % ((v["ratio"] - 1) * 100)),
+                v["n"]))
+        elif v:
+            lines.append(_("Servidor: ×%s. A lista de bônus não é conferida nesta sessão: a captura começou com o jogo "
+                           "já aberto, e o equipamento vestido e os efeitos de antes não aparecem.")
+                         % dec("%.2f" % v["real_factor"]))
+        o = est.get("origin") or {}
+        total = sum(o.values())
+        if total > 0 and o["party"] + o["far"] >= 0.005 * total:
+            def pct(x):
+                return dec("%.0f%%" % (100.0 * x / total))
+            parts = [_("abates em que você bateu %s") % pct(o["own"])]
+            if o["party"]:
+                parts.append(_("abates do grupo à vista %s") % pct(o["party"]))
+            if o["far"]:
+                parts.append((_("do grupo fora da tela %s") if c.party else _("sem abate à vista %s")) % pct(o["far"]))
+            if o["quest"]:
+                parts.append(_("missões %s") % pct(o["quest"]))
+            lines.append(_("Origem da XP: %s") % " · ".join(parts))
+        return "\n".join(lines)
 
     def xp_spot_menu(self):
         """Menu dos mapas em spotlight: o mapa desta gravação e os já marcados; marcado = os monstros de lá rendem

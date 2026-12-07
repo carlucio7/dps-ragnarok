@@ -15,7 +15,7 @@ import stats
 import ui_parts
 import xp
 from analysis_ui import ScrollFrame, Table, Tiles, _fmt
-from fmt import dec, dur, full, num
+from fmt import dec, dur, full, num, pct_cut
 from i18n import _
 
 BOSS_ROWS = 12                # lutas contra chefe mostradas (as de mais dano)
@@ -364,7 +364,9 @@ class SummaryTab:
             gain.put("hour", "—", _("recorte curto demais"))
         pr = xp.progress(c, win.app.cfg)
         if pr is not None and pr["pct"] is not None:
-            gain.put("level", "%d" % pr["level"], _("%s agora (estimado)") % dec("%.2f%%" % min(100.0, pr["pct"])))
+            gain.put("level", "%d" % pr["level"],
+                     (_("%s agora (exato)") if xp.net_exact(c, win.app.cfg) and xp.anchors(c)
+                      else _("%s agora (estimado)")) % dec("%.2f%%" % min(100.0, pct_cut(pr["pct"], 2))))
         else:
             gain.put("level", "%d" % me.base_level if me.base_level else "—")
         gain.put("mobs", "%d" % est["kills"], (_("%s por minuto") % dec("%.1f" % est["kills_per_min"]))

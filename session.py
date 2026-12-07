@@ -29,6 +29,10 @@ FIELDS = [
     ("max_hit", "Maior golpe"),
     ("bosses", "Chefes derrotados"),
     ("deaths", "Mortes"),
+    ("crafted", "Itens criados"),
+    ("profit", "Lucro estimado"),
+    ("craft_fails", "Falhas de criação"),
+    ("craft_time", "Tempo criando, comprando e parado"),
     ("picked", "Itens pegos"),
     ("favs", "Favoritos que caíram"),
     ("marked", "Itens marcados que caíram"),
@@ -36,12 +40,17 @@ FIELDS = [
     ("used", "Itens usados"),
 ]
 KEYS = [k for k, _n in FIELDS]
-DEFAULT = ["duration", "xp", "levels", "kills", "deaths", "favs", "bosses"]
+# as da produção (o usuário, 2026-12-06: no cartão da produção, "outros que fazem sentido para a produção como lucro,
+# falhas..."): só têm o que dizer numa gravação com criação de itens, e nascem ligadas
+PROD_FIELDS = ("crafted", "profit", "craft_fails", "craft_time")
+DEFAULT = ["duration", "xp", "levels", "kills", "deaths", "crafted", "profit", "craft_fails", "craft_time", "favs",
+           "bosses"]
 MIN_MS = 60000                # gravação de menos de 1 min só tem resumo se teve um destes acontecimentos:
 SHORT_OK = ("maxlevel", "mvp_card", "cards", "marked", "one_shot", "levelup", "boss",
             "redeemer", "lex", "buffed", "credit", "aoe", "revive", "served",
             "no_elixir")          # ...ou um cartão de classe (uma luta de chefe curta do Cardeal com a Lex a 3 por segundo)
 SESSION_END_S = 15.0          # o arquivo parado há isso: a gravação acabou (o mesmo tempo do "Gravando" do rodapé)
+NET_MIN_MS = 5 * 60000        # sessão da captura de rede sem acontecimento: só tem resumo com pelo menos isto de jogo
 GREEN, RED, WHITE, DIM, GOLD = "#4ade80", "#f87171", "#ffffff", "#a3a8b5", "#fbbf24"
 PURPLE, TEAL, BLUE, PINK = "#c084fc", "#2dd4bf", "#60a5fa", "#f472b6"
 SKY = "#7dd3fc"               # o "Nível máximo": o azul-claro da aura de nível máximo do jogo
@@ -324,7 +333,7 @@ def lines(c, cfg, favs=(), marked=(), skip=()):
     import analysis as an
     import stats
     import xp
-    from fmt import dec, dur, num
+    from fmt import dec, dur, full, num, pct_cut
     keys = [k for k in chosen(cfg) if k not in skip]
     est = xp.estimate(c, cfg) if any(k in keys for k in ("xp", "xp_hour", "kills", "quests")) else None
     if est is not None:
@@ -335,6 +344,7 @@ def lines(c, cfg, favs=(), marked=(), skip=()):
         me = next((p for p in an.players(c, rng, dur_ms) if p["me"]), None)
         extra = an.players_extra(c, rng).get(c.me) or {}
     drops = c.drop_summary() if any(k in keys for k in ("picked", "favs", "marked")) else []
+    prod = prod_numbers(c, cfg) if any(k in keys for k in PROD_FIELDS + ("deaths",)) else None
     out = []
     for k in keys:
         if k == "duration":
@@ -355,7 +365,7 @@ def lines(c, cfg, favs=(), marked=(), skip=()):
         elif k == "level_now":
             pr = xp.progress(c, cfg)
             if pr and pr["pct"] is not None:
-                out.append((_("Nível %d · %s") % (pr["level"], dec("%.1f%%" % min(99.9, pr["pct"]))), DIM))
+                out.append((_("Nível %d · %s") % (pr["level"], dec("%.1f%%" % min(99.9, pct_cut(pr["pct"])))), DIM))
         elif k == "eta":
             eta, _left = xp.time_to_level(c, cfg)
             if eta:
@@ -377,7 +387,24 @@ def lines(c, cfg, favs=(), marked=(), skip=()):
                 out.append((_("Chefes: %s") % _names(seen.most_common()), GOLD))
         elif k == "deaths":
             n = (extra or {}).get("deaths", 0)
-            out.append((_("Mortes: %d") % n if n else _("Mortes: nenhuma"), RED if n else GREEN))
+            # "Mortes: nenhuma" não diz nada numa sessão de produção sem luta (o usuário, 2026-12-06: "um indicador de
+            # mortes que não faz sentido"): lá a linha só sai se ele morreu
+            if n or prod is None or fought(c):
+                out.append((_("Mortes: %d") % n if n else _("Mortes: nenhuma"), RED if n else GREEN))
+        elif k == "crafted" and prod:
+            out.append((_("Itens criados: %s (%s por minuto)") % (full(prod["units"]), full(round(prod["avg_on"]))),
+                        WHITE))
+        elif k == "profit" and prod and prod["priced"]:
+            out.append((_("Lucro estimado: %s") % num(prod["profit"]), GREEN if prod["profit"] >= 0 else RED))
+        elif k == "craft_fails" and prod:
+            nf, tries = prod["fails"], prod["tries"]
+            if nf:
+                share = "%.0f%%" % (100.0 * nf / tries) if nf * 100 >= tries else "<1%"
+                out.append((_("Falhas de criação: %s (%s das tentativas)") % (full(nf), share), DIM))
+            else:
+                out.append((_("Falhas de criação: nenhuma"), GREEN))
+        elif k == "craft_time" and prod and prod["time"]:
+            out.append((_("Criando %.0f%% · Comprando %.0f%% · Parado %.0f%%") % prod["time"], DIM))
         elif k == "picked":
             got = [(r["name"], r["mine"]) for r in drops if r["mine"]]
             total = sum(n for _i, n in got)
@@ -405,6 +432,41 @@ def lines(c, cfg, favs=(), marked=(), skip=()):
                 out.append((_("Itens usados: %d (%s ×%d)") % (sum(u["n"] for u in used), used[0]["name"],
                                                                used[0]["n"]), DIM))
     return out
+
+
+def fought(c):
+    """Quem grava lutou nesta gravação: bateu em alguma coisa ou apanhou?"""
+    me = c.me
+    return any((h.src if h.out else h.dst) == me for h in c.hits)
+
+
+def prod_numbers(c, cfg):
+    """Os números da produção para as linhas do resumo (PROD_FIELDS), ou None sem criação: dict(units, avg_on (por
+    minuto em produção), profit, priced (tem preço de venda na Bancada?), fails, tries, time ((criando, comprando,
+    parado) em %, como a linha do widget; None sem tempo medido))."""
+    tr = getattr(c, "prod", None)
+    if tr is None or not tr.crafts:
+        return None
+    import production
+    try:
+        d = production.summarize(c)
+        if not d:
+            return None
+        f = production.failures(tr)
+        gain, priced = production.profit(cfg, c, d)
+        ts = d.get("time")
+        split = None
+        if ts and ts["total"]:
+            tot = float(ts["total"])
+            craft, buy = ts["parts"]["craft"] / tot, ts["parts"]["buy"] / tot
+            split = (100 * craft, 100 * buy, 100 * max(0.0, 1.0 - craft - buy))
+        return dict(units=d["total"]["units"], avg_on=d["total"]["avg_on"], profit=gain, priced=priced, fails=f["n"],
+                    tries=f["tries"], time=split)
+    except Exception:  # noqa: BLE001 - um erro nas contas da produção não leva o resumo junto
+        import sys
+        import traceback
+        traceback.print_exception(*sys.exc_info())
+        return None
 
 
 def hunt_maps(c):
@@ -448,6 +510,29 @@ def subtitle(c, cfg):
     return "%s · %s" % (dur(c.now), where) if where else dur(c.now)
 
 
+def played(c):
+    """O personagem jogou nesta sessão: ganhou XP, bateu em alguma coisa ou criou itens?"""
+    if any(g[1] > 0 for g in getattr(c, "xp_gains", ()) or ()):
+        return True
+    prod = getattr(c, "prod", None)
+    if prod is not None and prod.crafts:
+        return True
+    me = c.me
+    return any(h.out and h.src == me for h in c.hits)
+
+
+def net_worth(c, d):
+    """A sessão da captura de rede `c` merece o resumo `d` (o que session.card montou)? A gravação do jogo a pessoa
+    liga e desliga porque quer; a sessão da rede começa e acaba sozinha a cada entrada e saída de personagem, e
+    passar pela cidade, olhar o armazém ou deixar a loja aberta não é sessão para resumir (o usuário, 2026-12-02: o
+    resumo "fica o tempo todo aparecendo quando muda de personagem ou para eventos insignificantes"). Vale a que teve
+    um acontecimento (os mesmos da gravação curta: chefe, carta, subida de nível, item marcado...), ou a de pelo
+    menos NET_MIN_MS em que o personagem jogou (ganhou XP, bateu ou criou)."""
+    if any(h.get("key") in SHORT_OK for h in d.get("hl") or ()):
+        return True
+    return c.now >= NET_MIN_MS and played(c)
+
+
 def card(c, cfg, favs=(), marked=(), records=None):
     """Tudo o que o cartão mostra: dict(lines, hl (os destaques), sub (a duração e o mapa)). `records`: os recordes
     batidos nesta gravação (update_records; só o widget, no fim da gravação, guarda recordes)."""
@@ -488,6 +573,7 @@ def sample_card_info(cfg, key):
 
 def _demo():
     """{informação: (texto, cor)} de mentira, para a prévia e para a coluna Exemplo da aba Cartões."""
+    from fmt import full, num
     return {
         "duration": (_("Gravação de %s em %s") % ("1:12:40", "ve_fild07"), WHITE),
         "xp": (_("XP: +%s do nível (%s)") % ("63,12%", "2,9M"), WHITE),
@@ -501,6 +587,10 @@ def _demo():
         "max_hit": (_("Maior golpe: %s") % "21,3K", DIM),
         "bosses": (_("Chefes: %s") % "Pharaoh ×1", GOLD),
         "deaths": (_("Mortes: nenhuma"), GREEN),
+        "crafted": (_("Itens criados: %s (%s por minuto)") % (full(106044), full(1494)), WHITE),
+        "profit": (_("Lucro estimado: %s") % num(312e6), GREEN),
+        "craft_fails": (_("Falhas de criação: %s (%s das tentativas)") % (full(12), "<1%"), DIM),
+        "craft_time": (_("Criando %.0f%% · Comprando %.0f%% · Parado %.0f%%") % (82, 15, 3), DIM),
         "picked": (_("Itens pegos: %d (%d diferentes)") % (412, 17), DIM),
         "favs": (_("Favoritos: %s") % "Carta Stapo ×1, Jubileu ×38", GOLD),
         "marked": (_("Marcados que caíram: %s") % "Carta Stapo ×1", GOLD),
@@ -1224,7 +1314,7 @@ def _role_texts(key, d, boss=None, item_name=None):
     """(selo, frase, chave da cena) de um cartão de classe com os números `d` (de roles.found, ou de exemplo). boss: o
     nome do chefe da luta; item_name: o nome do item de cura que acabou."""
     import roles
-    from fmt import dec, dur, num
+    from fmt import dec, dur, num, pct_cut
     if key == "redeemer":
         lives = d["total"] / float(d["life"]) if d.get("life") else d.get("lives", 0)
         return (_("%s absorvido") % num(d["total"]),

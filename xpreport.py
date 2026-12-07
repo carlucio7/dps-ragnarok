@@ -125,7 +125,8 @@ def text(cfg, version=""):
     # XP por mapa
     by_map = {}
     for m in measures:
-        if not m.get("quests"):
+        # a medida da rede já vem sem a XP das missões (o servidor avisa cada ganho); a fora da faixa não foi usada
+        if (not m.get("quests") or m.get("net")) and not m.get("odd"):
             by_map.setdefault(m.get("map") or "?", []).append(m)
     if by_map:
         lines.append("== %s ==" % _("XP por mapa (XP real ÷ XP estimada pela lista de bônus)"))
@@ -151,7 +152,9 @@ def text(cfg, version=""):
     changes = [(c["date"], _("%s: ×%s → ×%s (o mapa mudou: evento começou ou acabou?)") % (
         c["map"], dec("%.2f" % c["old"]), dec("%.2f" % c["new"]))) for c in lrn.get("changes") or []]
     def server_text(s):
-        text = _("evento do servidor: +%d%% → +%d%% (deduzido pela XP exata)") % (s["old"], s["new"])
+        text = (_("evento do servidor: +%d%% → +%d%% (informado pelo servidor, na captura de rede)")
+                if s.get("src") == "rede" else
+                _("evento do servidor: +%d%% → +%d%% (deduzido pela XP exata)")) % (s["old"], s["new"])
         if s.get("band"):                          # o evento deduzido vale só na faixa de nível (xp.BAND_LEVEL)
             text += " · " + ((_("personagens de nível %d+") if s["band"] == "200+" else
                               _("personagens abaixo do nível %d")) % xp.BAND_LEVEL)
@@ -179,6 +182,8 @@ def text(cfg, version=""):
             ratio_txt = "×" + dec("%.3f" % m["ratio"])
             if m.get("fragile"):                  # os bônus ligaram no meio: só vale sem medida firme (xp._weighted)
                 ratio_txt += " " + _("(frágil)")
+            if m.get("net"):                      # da captura de rede: só os abates, com a XP que o servidor avisou
+                ratio_txt += " " + (_("(rede; fora da faixa, não usada)") if m.get("odd") else _("(rede)"))
             lines.append(" · ".join([
                 m["date"][:10], m.get("map") or "?", dec("%.1f" % (m.get("mins") or 0)),
                 kills_txt, ratio_txt,
@@ -187,6 +192,9 @@ def text(cfg, version=""):
                 (_("missões %s") % ", ".join(str(q) for q in m["quests"])) if m.get("quests") else _("sem missões"),
                 _bonus_text(m.get("bonus")),
                 ", ".join("%s %d%%" % (_mob(mid), share) for mid, share in (m.get("mobs") or [])[:4])]))
+            if m.get("mob_ratio"):                # da rede: real ÷ lista de cada monstro (a XP da tabela confere?)
+                lines.append("   " + _("real ÷ lista por monstro: %s") % ", ".join(
+                    "%s ×%s (%d)" % (_mob(mid), dec("%.3f" % r), n) for mid, r, n in m["mob_ratio"]))
         lines.append("")
 
     # monstros sem XP na base
@@ -201,6 +209,13 @@ def text(cfg, version=""):
             lines.append(_("%s (%s) · mapas %s · %d abates em %d gravações · visto por último em %s") % (
                 name, mid, ", ".join(sorted(u.get("maps") or {})) or "?",
                 sum(recs.values()), len(recs), u.get("last") or "?"))
+            net = u.get("net")
+            if isinstance(net, dict) and net.get("base") is not None:
+                # a captura de rede mediu: a XP exata dos abates sozinho ÷ o fator da lista ÷ a penalidade de nível
+                lines.append("   " + _("pela rede: nível %s, XP %s sem bônus (%d abates, variação %s; personagem no "
+                                       "nível %s em %s)") % (net.get("lv") or "?", full(net["base"]), net.get("n") or 0,
+                                                             dec("%.1f%%" % (100.0 * (net.get("spread") or 0))),
+                                                             net.get("me") or "?", net.get("date") or "?"))
         lines.append("")
 
     # recompensas de missão medidas (XP real − abates, ao fechar um nível ou entre duas gravações seguidas)
@@ -215,6 +230,12 @@ def text(cfg, version=""):
             if q.get("with"):
                 extra.append(_("entregue junto com %s: o total dividido entre elas") %
                              ", ".join(str(w) for w in q["with"]))
+            if q.get("net"):                       # a recompensa exata que o servidor avisou
+                extra.append(_("pela rede: o servidor pagou %s") % full(q.get("paid") or 0))
+                if q.get("mir") is not None:
+                    extra.append(_("o Milagre dobrou") if q["mir"] else _("o Milagre não dobrou esta"))
+                if q.get("doubt"):
+                    extra.append(_("com Milagre na entrega: não dá para separar a recompensa do bônus"))
             lines.append(" · ".join([_("missão %s (%s)") % (q["quest"], quests.title(int(q["quest"]))),
                                      full(q.get("base") or 0) + (" (×%s %s)" % (dec("%.2f" % q["mult"]),
                                                                              _("na entrega")) if q.get("mult") else ""),
@@ -295,26 +316,35 @@ def data_lines(cfg, version, letters=None):
     out = [row(dict(t="report", v=version, fmt=FORMAT, date=datetime.date.today().isoformat(),
                     pc=_mark(secret, "pc"), folder=lrn.get("folder_read") or None))]
     for m in lrn.get("measures") or []:
+        net = bool(m.get("net"))
+        # a medida da rede é só dos abates (as missões do trecho ficaram de fora dela): vai sem elas, para a
+        # ferramenta contá-la como medida limpa; a recompensa exata de cada missão segue nas linhas "q"
         out.append(row(dict(t="m", id=_mark(secret, m.get("src")), date=(m.get("date") or "")[:10],
                             map=m.get("map"), mins=m.get("mins"), kills=m.get("kills"), ratio=m.get("ratio"),
                             gain=m.get("gain"),
                             char=letters.get(m.get("char"), "?"), cid=_mark(secret, "char|%s" % m.get("char"))[:8],
                             job=m.get("job"), level=m.get("level"), deaths=m.get("deaths"), insured=m.get("insured"),
-                            quests=m.get("quests") or [], quest_at=m.get("quest_at") or [], edge=m.get("edge") or [],
+                            quests=[] if net else (m.get("quests") or []),
+                            quest_at=[] if net else (m.get("quest_at") or []), edge=[] if net else (m.get("edge") or []),
                             bonus=m.get("bonus") or {}, mobs=m.get("mobs") or [],
                             shared=m.get("shared"), party=m.get("party"), spot_list=m.get("spot_list"),
-                            unknown=m.get("unknown") or 0, fragile=m.get("fragile") or 0)))
+                            unknown=m.get("unknown") or 0, fragile=m.get("fragile") or 0,
+                            **({"net": 1, "odd": m.get("odd") or 0, "mob_ratio": m.get("mob_ratio") or []}
+                               if net else {}))))
     for q in lrn.get("quests") or []:
         # mid: a marca da medida do mesmo trecho (a ferramenta não conta duas vezes)
+        extra = {k: q[k] for k in ("paid", "net", "mir", "doubt", "rule") if q.get(k) is not None}
         out.append(row(dict(t="q", id=_mark(secret, "%s|%s" % (q.get("src"), q.get("quest"))), quest=q.get("quest"),
                             mid=_mark(secret, q.get("src")), base=q.get("base"), level=q.get("level"),
                             mult=q.get("mult"), date=q.get("date"), known=q.get("known"),
-                            partners=q.get("with") or [])))
+                            partners=q.get("with") or [], **extra)))
     for rec, d in (lrn.get("drops") or {}).items():
-        out.append(row(dict(t="d", id=_mark(secret, rec), date=d.get("date"), mobs=d.get("mobs") or {})))
+        out.append(row(dict(t="d", id=_mark(secret, rec), date=d.get("date"), mobs=d.get("mobs") or {},
+                            **({"rate": d["rate"]} if d.get("rate") is not None else {}))))
     for mid, u in (lrn.get("unknown") or {}).items():
         out.append(row(dict(t="u", mob=mid, name=u.get("name"), maps=u.get("maps") or {}, last=u.get("last"),
-                            recs={_mark(secret, r): n for r, n in (u.get("recs") or {}).items()})))
+                            recs={_mark(secret, r): n for r, n in (u.get("recs") or {}).items()},
+                            **({"net": u["net"]} if isinstance(u.get("net"), dict) else {}))))
     for c in lrn.get("changes") or []:
         out.append(row(dict(t="c", **c)))
     for s in lrn.get("server") or []:

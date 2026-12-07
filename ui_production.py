@@ -9,7 +9,7 @@ import math
 import sys
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 import cards
 import i18n
@@ -1362,12 +1362,369 @@ def _who(rec):
     return "%s (%s)" % (rec["char"], job) if job else rec["char"]
 
 
-class HistoryPage:
+def group_word():
+    """O "Grupo" do Histórico: em inglês "Group" (o "Grupo" do jogo, a party, já é "Party" no catálogo)."""
+    return "Grupo" if i18n.LANG == "pt" else _("Grupo (do histórico)")
+
+
+def sessions_text(n):
+    return _("1 sessão") if n == 1 else _("%d sessões") % n
+
+
+def head_text(rec, kind):
+    """O título do resumo escolhido: o nome que o usuário deu na frente e o grupo no fim."""
+    text = " · ".join(x for x in (kind, _when(rec), _who(rec), rec.get("map") or "", dur(rec.get("dur") or 0)) if x)
+    if rec.get("label"):
+        text = rec["label"] + " — " + text
+    if rec.get("group"):
+        text += " · " + _("grupo %s") % rec["group"]
+    return text
+
+
+class HistoryTools:
+    """O nome e o grupo das sessões do Histórico (o usuário, 2026-12-05: "poder renomear algum histórico e poder
+    adicioná-lo a algum grupo. Esse recurso facilitaria comparar diferentes estratégias"), iguais nas três listas
+    (Farm, Caça de MVPs e Produção): os botões Renomear e Grupo, o filtro por grupo, as colunas Nome e Grupo e o
+    botão direito numa linha. Quem usa tem store(), table, win, refresh(), delete(), rid e multi."""
+
+    ALL, LOOSE = None, ""         # o filtro: todos os grupos, ou só as sessões sem grupo
+    cmp_kind = "farm"             # a comparação que o ui_compare monta para esta lista ("farm", "hunt", "prod")
+
+    def tools(self, bar):
+        """Os botões na barra, depois de Excluir e Limpar todos."""
+        self.group_filter = self.ALL
+        self._menu = None
+        self._bar = bar
+        self.cmp = None               # (grupo A, grupo B) da comparação aberta (2026-12-07), ou None
+        self.cmp_bar = self.cmp_data = None
+        ttk.Button(bar, text=_("Renomear"), style="An.TButton", command=self.rename).pack(side="left")
+        self.group_btn = ttk.Button(bar, text=group_word() + " ▾", style="An.TButton", command=self.group_popup)
+        self.group_btn.pack(side="left", padx=6)
+        self.filter_btn = ttk.Button(bar, text=self.filter_text(), style="An.TButton", command=self.filter_popup)
+        self.filter_btn.pack(side="left")
+        self.cmp_btn = ttk.Button(bar, text=_("Comparar grupos"), style="An.TButton", command=self.compare_toggle)
+        self.cmp_btn.pack(side="left", padx=6)
+        if self.cmp_kind != "hunt":   # a caça atravessa gravações: o resumo dela não aponta para um arquivo
+            ttk.Button(bar, text=_("Abrir gravação"), style="An.TButton",
+                       command=self.open_recording).pack(side="left")
+
+    @staticmethod
+    def with_tags(cols):
+        """As colunas da lista com o Nome e o Grupo logo depois da primeira (Quando)."""
+        return cols[:1] + [("label", _("Nome"), 120, "w", "text"), ("group", group_word(), 150, "w", "text")] + cols[1:]
+
+    def tagged(self, row, rec):
+        row["label"], row["group"] = rec.get("label") or "", rec.get("group") or ""
+        if self.cmp is not None:      # na comparação, de que lado cada sessão está
+            side = "A" if (rec.get("group") or "") == self.cmp[0] else "B"
+            row["group"] = "%s · %s" % (side, self.compare_name(rec.get("group") or ""))
+        return row
+
+    def filter_text(self):
+        f = self.group_filter
+        return _("Mostrar: %s") % (_("todos") if f is self.ALL else _("sem grupo") if f == self.LOOSE else f) + " ▾"
+
+    def shown(self, st):
+        """Os resumos que o filtro de grupo deixa passar (o filtro de um grupo que acabou volta para todos). Com a
+        comparação aberta: só as sessões dos dois grupos, as do A primeiro."""
+        if self.cmp is not None:
+            a, b = self.cmp
+            return ([r for r in st.records if (r.get("group") or "") == a]
+                    + [r for r in st.records if (r.get("group") or "") == b])
+        f = self.group_filter
+        if f is not self.ALL and f != self.LOOSE and f not in st.groups():
+            f = self.group_filter = self.ALL
+        self.filter_btn.configure(text=self.filter_text())
+        if f is self.ALL:
+            return list(st.records)
+        return [r for r in st.records if (r.get("group") or "") == f]
+
+    def chosen(self):
+        return [r["id"] for r in self.table.selected_all()]
+
+    def _popup(self, m, widget=None, event=None):
+        self._menu = m                # guardado: sem isso o menu some antes de abrir
+        if event is not None:
+            m.tk_popup(event.x_root, event.y_root)
+        else:
+            m.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+
+    def rename(self):
+        st, ids = self.store(), self.chosen()
+        if st is None or not ids:
+            return
+        title = _("Renomear sessão") if len(ids) == 1 else _("Renomear %d sessões") % len(ids)
+        name = simpledialog.askstring(title, _("Nome (em branco tira o nome):"), parent=self.win.top,
+                                      initialvalue=(st.get(ids[0]) or {}).get("label", ""))
+        if name is None:
+            return
+        st.tag(ids, label=name.strip()[:60])
+        self.refresh(force=True)
+
+    def group_items(self, m):
+        """As entradas de grupo de um menu: cada grupo que existe (o das sessões escolhidas marcado), Novo grupo e
+        Tirar do grupo."""
+        st, ids = self.store(), self.chosen()
+        if st is None:
+            return
+        cur = {(st.get(i) or {}).get("group") or "" for i in ids}
+        state = "normal" if ids else "disabled"
+        groups = st.groups()
+        for g in groups:
+            m.add_command(label=("✓ " if cur == {g} else "    ") + g, state=state,
+                          command=lambda g=g: self.set_group(g))
+        if groups:
+            m.add_separator()
+        m.add_command(label=_("Novo grupo…"), state=state, command=self.new_group)
+        m.add_command(label=_("Tirar do grupo"), state="normal" if cur - {""} else "disabled",
+                      command=lambda: self.set_group(""))
+
+    def group_popup(self):
+        m = tk.Menu(self.win.top, tearoff=0)
+        self.group_items(m)
+        self._popup(m, widget=self.group_btn)
+
+    def new_group(self):
+        name = simpledialog.askstring(_("Novo grupo"), _("Nome do grupo:"), parent=self.win.top)
+        if name and name.strip():
+            self.set_group(name.strip()[:40])
+
+    def set_group(self, group):
+        st, ids = self.store(), self.chosen()
+        if st is None or not ids:
+            return
+        st.tag(ids, group=group)
+        self.refresh(force=True)
+
+    def filter_popup(self):
+        st = self.store()
+        if st is None:
+            return
+        counts = {}
+        for r in st.records:
+            counts[r.get("group") or ""] = counts.get(r.get("group") or "", 0) + 1
+        m = tk.Menu(self.win.top, tearoff=0)
+
+        def add(label, value, n):
+            m.add_command(label=("✓ " if self.group_filter == value else "    ") + "%s (%d)" % (label, n),
+                          command=lambda: self.set_filter(value))
+        add(_("Todos"), self.ALL, len(st.records))
+        for g in st.groups():
+            add(g, g, counts[g])
+        if st.groups():
+            add(_("Sem grupo"), self.LOOSE, counts.get("", 0))
+        self._popup(m, widget=self.filter_btn)
+
+    def set_filter(self, value):
+        self.group_filter = value
+        self.rid, self.multi = None, []
+        self.refresh(force=True)
+
+    def row_popup(self, e):
+        """Botão direito numa sessão: renomear, pôr num grupo, excluir (vale para as escolhidas)."""
+        tree = self.table.tree
+        iid = tree.identify_row(e.y)
+        if not iid:
+            return
+        if iid not in tree.selection():
+            tree.selection_set(iid)
+        m = tk.Menu(self.win.top, tearoff=0)
+        if self.cmp_kind != "hunt":
+            m.add_command(label=_("Abrir gravação"), command=self.open_recording,
+                          state="normal" if len(self.chosen()) == 1 else "disabled")
+        m.add_command(label=_("Renomear…"), command=self.rename)
+        sub = tk.Menu(m, tearoff=0)
+        self.group_items(sub)
+        m.add_cascade(label=group_word(), menu=sub)
+        st = self.store()
+        mine = {(st.get(i) or {}).get("group") or "" for i in self.chosen()} if st is not None else set()
+        others = [g for g in (self.compare_choices(st) if st is not None else []) if g not in mine]
+        if len(mine) == 1 and others:           # o grupo desta sessão ao lado de outro
+            cm = tk.Menu(m, tearoff=0)
+            g0 = next(iter(mine))
+            for g in others:
+                cm.add_command(label=self.compare_name(g), command=lambda g=g: self.compare_open(g0, g))
+            m.add_cascade(label=_("Comparar %s com") % self.compare_name(g0), menu=cm)
+        m.add_separator()
+        m.add_command(label=_("Excluir"), command=self.delete)
+        self._popup(m, event=e)
+
+    # ------------------------------------------------ abrir a gravação de uma sessão (2026-12-07)
+
+    def open_recording(self, e=None):
+        """Abre no widget a gravação da sessão escolhida, se o arquivo dela ainda estiver nas pastas (o usuário,
+        2026-12-07: "Quando eu esqueço de salvar uma sessão de rede em replay como eu a vejo novamente? Se existe
+        essa possibilidade hoje está muito escondida"). Também no clique duplo na linha."""
+        if e is not None and not self.table.tree.identify_row(e.y):
+            return                    # clique duplo no cabeçalho
+        st, ids = self.store(), self.chosen()
+        if st is None or len(ids) != 1:
+            return
+        rec = st.get(ids[0]) or {}
+        app = self.win.app
+        path = app.find_recording(rec)
+        if path is None:
+            name = rec.get("file") or ""
+            messagebox.showinfo(_("Abrir gravação"),
+                                (_("A gravação desta sessão (%s) não está mais nas pastas: só o resumo ficou "
+                                   "guardado.") % name) if name
+                                else _("Este resumo não guardou o nome da gravação."), parent=self.win.top)
+            return
+        app.open_recording(path)
+
+    # ------------------------------------------------ comparar dois grupos (2026-12-07)
+
+    def compare_choices(self, st):
+        """Os lados que dá para comparar: cada grupo e, se há sessões sem grupo, elas (LOOSE)."""
+        out = list(st.groups())
+        if any(not r.get("group") for r in st.records):
+            out.append(self.LOOSE)
+        return out
+
+    @staticmethod
+    def compare_name(group):
+        return group if group else _("Sem grupo")
+
+    def compare_toggle(self):
+        """O botão Comparar grupos: abre a comparação (os grupos das sessões escolhidas, se forem dois; senão os dois
+        grupos de sessões mais novas) ou fecha a que está aberta."""
+        if self.cmp is not None:
+            self.compare_close()
+            return
+        st = self.store()
+        if st is None:
+            return
+        if not st.groups() or len(self.compare_choices(st)) < 2:
+            messagebox.showinfo(_("Comparar grupos"),
+                                _("Para comparar, dê um grupo às sessões: escolha as sessões na lista (Ctrl ou Shift "
+                                  "para várias) e use o botão %s. Com dois grupos, este botão mostra os dois lado a "
+                                  "lado.") % (group_word() + " ▾"), parent=self.win.top)
+            return
+        picked = []
+        for i in self.chosen():
+            g = (st.get(i) or {}).get("group") or ""
+            if g not in picked:
+                picked.append(g)
+        if len(picked) != 2:
+            picked = []
+            for r in st.records:                # a mais nova primeiro
+                if r.get("group") and r["group"] not in picked:
+                    picked.append(r["group"])
+            picked = (picked + [self.LOOSE])[:2]
+        self.compare_open(picked[0], picked[1])
+
+    def compare_open(self, a, b):
+        self.cmp = (a, b)
+        self.compare_show()
+        self.rid, self.multi = None, []
+        self.refresh(force=True)
+
+    def compare_close(self):
+        self.cmp = self.cmp_data = None
+        if self.cmp_bar is not None:
+            self.cmp_bar.pack_forget()
+        self.filter_btn.state(["!disabled"])
+        self.rid, self.multi = None, []
+        self.refresh(force=True)
+
+    def compare_show(self):
+        """A barra da comparação, logo abaixo dos botões: os dois grupos (cada um num menu), Trocar, Copiar e
+        Fechar."""
+        win = self.win
+        if self.cmp_bar is None:
+            box = self.cmp_bar = tk.Frame(self._bar.master, bg=win.c["panel"])
+            win.label(box, _("Comparar"), "text", "fg", "panel").pack(side="left")
+            self.cmp_a = ttk.Button(box, style="An.TButton", command=lambda: self.compare_popup(0))
+            self.cmp_a.pack(side="left", padx=(8, 6))
+            win.label(box, _("com"), "text", "muted", "panel").pack(side="left")
+            self.cmp_b = ttk.Button(box, style="An.TButton", command=lambda: self.compare_popup(1))
+            self.cmp_b.pack(side="left", padx=6)
+            ttk.Button(box, text="⇄ " + _("Trocar"), style="An.TButton", command=self.compare_swap).pack(side="left")
+            self.cmp_copy = ttk.Button(box, text=_("Copiar"), style="An.TButton", command=self.compare_copy)
+            self.cmp_copy.pack(side="left", padx=6)
+            ttk.Button(box, text=_("Fechar comparação"), style="An.TButton",
+                       command=self.compare_close).pack(side="left")
+            win.label(box, _("A lista mostra só as sessões dos dois grupos."), "small", "muted",
+                      "panel").pack(side="left", padx=12)
+        self.cmp_bar.pack(fill="x", padx=10, pady=(0, 6), after=self._bar)
+        self.cmp_a.configure(text="A: %s ▾" % self.compare_name(self.cmp[0]))
+        self.cmp_b.configure(text="B: %s ▾" % self.compare_name(self.cmp[1]))
+        self.filter_btn.state(["disabled"])
+
+    def compare_popup(self, side):
+        st = self.store()
+        if st is None or self.cmp is None:
+            return
+        counts = {}
+        for r in st.records:
+            counts[r.get("group") or ""] = counts.get(r.get("group") or "", 0) + 1
+        m = tk.Menu(self.win.top, tearoff=0)
+        for g in self.compare_choices(st):
+            m.add_command(label=("✓ " if self.cmp[side] == g else "    ")
+                          + "%s (%d)" % (self.compare_name(g), counts.get(g, 0)),
+                          command=lambda g=g: self.compare_set(side, g))
+        self._popup(m, widget=(self.cmp_a, self.cmp_b)[side])
+
+    def compare_set(self, side, group):
+        a, b = self.cmp
+        if group == (a, b)[1 - side]:           # o grupo do outro lado: os dois trocam de lugar
+            a, b = b, a
+        elif side == 0:
+            a = group
+        else:
+            b = group
+        self.compare_open(a, b)
+
+    def compare_swap(self):
+        if self.cmp is not None:
+            self.compare_open(self.cmp[1], self.cmp[0])
+
+    def compare_copy(self):
+        """A comparação em texto na área de transferência (para colar numa conversa)."""
+        if not self.cmp_data:
+            return
+        import ui_compare
+        top, btn = self.win.top, self.cmp_copy
+        try:
+            top.clipboard_clear()
+            top.clipboard_append(ui_compare.text(self.cmp_data))
+            btn.configure(text=_("Copiado ✓"))
+            top.after(1500, lambda: btn.winfo_exists() and btn.configure(text=_("Copiar")))
+        except tk.TclError:
+            pass
+
+    def compare_draw(self, cv, z):
+        """Com a comparação aberta, o quadro mostra os dois grupos lado a lado no lugar do resumo da sessão. True se
+        desenhou."""
+        if self.cmp is None:
+            return False
+        st = self.store()
+        if st is None:
+            return False
+        import ui_compare
+        win, col = self.win, self.win.c
+        a, b = self.cmp
+        ra = [r for r in st.records if (r.get("group") or "") == a]
+        rb = [r for r in st.records if (r.get("group") or "") == b]
+        if not ra or not rb:
+            self.cmp_data = None
+            cv.create_text(0, 4 * z, anchor="nw", font=win.f["head"], fill=col["muted"],
+                           text=_("Um dos grupos não tem mais sessões: escolha outro na barra da comparação."))
+            cv.configure(height=40 * z)
+            return True
+        data = self.cmp_data = ui_compare.build(self.cmp_kind, self, self.compare_name(a), ra,
+                                                self.compare_name(b), rb)
+        cv.configure(height=ui_compare.draw(self, cv, data, z) + 12 * z)
+        return True
+
+
+class HistoryPage(HistoryTools):
     """Histórico (o usuário, teste40: "Resumos das sessões de produção vão sendo salvos automaticamente e podem ser
     visto lá. Como na aba testes"): a lista das sessões salvas, a mais nova em cima, e o resumo da escolhida: o lucro,
     cada produto com as médias e as falhas, onde foi o tempo, o material, os atributos do fim e os cartões que a
     sessão ganhou. O resumo é guardado quando a sessão acaba (production.History), então fica de pé sem o replay."""
 
+    cmp_kind = "prod"
     COLS = [("when", "Quando", 122, "w", "text"), ("char", "Personagem", 170, "w", "text"),
             ("dur", "Duração", 70, "e", "dur"), ("items", "Produtos", 260, "w", "text"),
             ("units", "Criados", 80, "e", "big"), ("rate", "Por minuto", 80, "e", "big"),
@@ -1383,15 +1740,18 @@ class HistoryPage:
         bar.pack(fill="x", padx=10, pady=(10, 4))
         ttk.Button(bar, text=_("Excluir"), style="An.TButton", command=self.delete).pack(side="left")
         ttk.Button(bar, text=_("Limpar todos"), style="An.TButton", command=self.clear).pack(side="left", padx=6)
-        hint = win.label(bar, _("Cada sessão de produção é salva aqui sozinha quando a gravação acaba, e também quando "
+        self.tools(bar)
+        hint = win.label(tab, _("Cada sessão de produção é salva aqui sozinha quando a gravação acaba, e também quando "
                                 "você abre um replay com criações. Clique numa para ver o resumo; com Ctrl ou Shift, "
                                 "escolha várias para ver a soma."), "small", "muted", "panel", anchor="w",
                          justify="left")
-        hint.pack(side="left", padx=12, fill="x", expand=True)
-        ui_parts.follow_wrap(bar, hint, int(260 * win.dpi), 200)
-        self.table = Table(tab, win, [(k, _(t), w, a, kind) for k, t, w, a, kind in self.COLS], height=6,
-                           on_select=self.picked, multi=True)
+        hint.pack(fill="x", padx=10, pady=(0, 6))
+        ui_parts.follow_wrap(tab, hint, int(24 * win.dpi), 200)
+        self.table = Table(tab, win, self.with_tags([(k, _(t), w, a, kind) for k, t, w, a, kind in self.COLS]),
+                           height=6, on_select=self.picked, multi=True)
         self.table.pack(fill="x", padx=10)
+        self.table.tree.bind("<Button-3>", self.row_popup)
+        self.table.tree.bind("<Double-Button-1>", self.open_recording)
         body = tk.Frame(tab, bg=c["panel"])
         body.pack(fill="both", expand=True)
         self.scroll = ScrollFrame(body, win)
@@ -1425,14 +1785,16 @@ class HistoryPage:
         if sig == self.seen and not force:
             return
         self.seen = sig
-        rows = [dict(id=r["id"], when=_when(r), char=_who(r), dur=r.get("dur"),
-                     items=", ".join(it.get("short") or meter.item_name(it["id"]) for it in r.get("items") or []),
-                     units=r.get("units"), rate=round(r.get("avg_on") or 0), profit=self.money(r)[0])
-                for r in st.records]
+        recs = self.shown(st)
+        rows = [self.tagged(dict(
+            id=r["id"], when=_when(r), char=_who(r), dur=r.get("dur"),
+            items=", ".join(it.get("short") or meter.item_name(it["id"]) for it in r.get("items") or []),
+            units=r.get("units"), rate=round(r.get("avg_on") or 0), profit=self.money(r)[0]), r) for r in recs]
         self.table.set_rows(rows, key_fn=lambda row: row["id"])
-        if self.rid is None or st.get(self.rid) is None:
-            self.rid = st.records[0]["id"] if st.records else None
-        self.multi = [i for i in self.multi if st.get(i) is not None]
+        ids = {r["id"] for r in recs}
+        if self.rid not in ids:
+            self.rid = recs[0]["id"] if recs else None
+        self.multi = [i for i in self.multi if i in ids]
         if len(self.multi) > 1:                # a soma escolhida continua escolhida
             self.table.tree.selection_set(self.multi)
         elif self.rid is not None:
@@ -1507,6 +1869,25 @@ class HistoryPage:
                                  font=win.f["tile" if big else "text"], fill=color)
             ui_parts_fit(cv, vid, value, tw - 16 * z)
         y += ((len(tiles) + k_ - 1) // k_) * (th + gap) + 8 * z
+        # as sessões de grupos diferentes lado a lado: o que cada grupo rendeu (comparar estratégias)
+        groups = pr.history_groups(recs)
+        if groups:
+            cv.create_text(0, y, anchor="nw", text=_("Por grupo"), font=win.f["head"], fill=col["fg"])
+            y += 24 * z
+            for g, rs in groups:
+                gms = sum(r.get("dur") or 0 for r in rs)
+                units = sum(r.get("units") or 0 for r in rs)
+                on_min = sum((r.get("units") or 0) / float(r["avg_on"]) for r in rs if r.get("avg_on"))
+                parts = [sessions_text(len(rs)),
+                         _("%s por minuto em produção") % (full(round(units / on_min)) if on_min else "—")]
+                gains = [p for p in (self.money(r)[0] for r in rs) if p is not None]
+                if gains and gms:
+                    parts.append(_("lucro por hora %s") % (num(sum(gains) / (gms / 3600000.0)) + " z"))
+                cv.create_text(0, y, anchor="nw", text=g or _("Sem grupo"), font=win.f["text"], fill=col["fg"])
+                cv.create_text(min(W, 680 * z), y, anchor="ne", text=" · ".join(parts), font=win.f["text"],
+                               fill=col["muted"])
+                y += 20 * z
+            y += 8 * z
         per = {}
         for r in recs:
             for it in r.get("items") or []:
@@ -1537,6 +1918,8 @@ class HistoryPage:
         win, col = self.win, self.win.c
         z = win.dpi * getattr(win, "zoom", 1.0)
         W = max(300, cv.winfo_width())
+        if self.compare_draw(cv, z):          # dois grupos lado a lado (Comparar grupos)
+            return
         st = self.store()
         recs = [st.get(i) for i in self.multi if st.get(i) is not None] if st is not None else []
         if len(recs) > 1:
@@ -1555,8 +1938,7 @@ class HistoryPage:
         items = rec.get("items") or []
         colors = pr.pick_colors(items, dark) if items else {}
         later = False
-        head = " · ".join(x for x in (_when(rec), _who(rec), rec.get("map") or "", dur(rec.get("dur") or 0)) if x)
-        cv.create_text(0, y, anchor="nw", text=_("Sessão de produção") + " · " + head, font=win.f["head"],
+        cv.create_text(0, y, anchor="nw", text=head_text(rec, _("Sessão de produção")), font=win.f["head"],
                        fill=col["fg"])
         y += 28 * z
         # os números da sessão (o lucro com os preços de agora da Bancada)

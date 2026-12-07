@@ -5318,3 +5318,709 @@ CATALOG.update({
         'Algunas sesiones se guardaron con una versión anterior, solo con los 6 objetos y los 6 monstruos más vistos: '
         'abre los replays de nuevo para verlo todo.'),
 })
+
+# a captura de rede (teste): o menu, o rodapé, o relatório da sessão
+CATALOG.update({
+    'Relatório completo desta sessão…': ('Full report of this session…', 'Informe completo de esta sesión…'),
+    'Captura de rede (teste)': ('Network capture (test)', 'Captura de red (prueba)'),
+    'RELATÓRIO DA SESSÃO': ('SESSION REPORT', 'INFORME DE LA SESIÓN'),
+    'Origem: %s': ('Source: %s', 'Origen: %s'),
+    'Começou em %04d-%02d-%02d %02d:%02d:%02d · duração %s': (
+        'Started on %04d-%02d-%02d %02d:%02d:%02d · length %s',
+        'Empezó el %04d-%02d-%02d %02d:%02d:%02d · duración %s'),
+    'Personagem: %s · %s · nível %s': ('Character: %s · %s · level %s', 'Personaje: %s · %s · nivel %s'),
+    'XP por monstro (abates em que você bateu):': ('XP per monster (kills you hit):',
+                                                   'XP por monstruo (muertes en las que golpeaste):'),
+    'Meu dano: %s (%s) · DPS no tempo de combate: %s · golpes: %d · críticos: %d · erros: %d': (
+        'My damage: %s (%s) · DPS over combat time: %s · hits: %d · crits: %d · misses: %d',
+        'Mi daño: %s (%s) · DPS en el tiempo de combate: %s · golpes: %d · críticos: %d · fallos: %d'),
+    'Dano recebido: %s em %d golpes · mortes: %d': ('Damage taken: %s in %d hits · deaths: %d',
+                                                    'Daño recibido: %s en %d golpes · muertes: %d'),
+    'Por skill:': ('By skill:', 'Por skill:'),
+    'Por alvo (dano de todos os jogadores à vista):': ('By target (damage from every player in sight):',
+                                                       'Por objetivo (daño de todos los jugadores a la vista):'),
+    'Jogadores à vista:': ('Players in sight:', 'Jugadores a la vista:'),
+    'Abates e itens': ('Kills and items', 'Muertes causadas y objetos'),
+    'Abates em que você bateu: %d%s': ('Kills you hit: %d%s', 'Muertes en las que golpeaste: %d%s'),
+    'Itens que caíram à vista: %d · que entraram na sua bolsa: %d': (
+        'Items dropped in sight: %d · that went into your inventory: %d',
+        'Objetos que cayeron a la vista: %d · que entraron en tu inventario: %d'),
+    'captura de rede (teste)': ('network capture (test)', 'captura de red (prueba)'),
+    'replay gravado pelo jogo': ('replay recorded by the game', 'replay grabado por el juego'),
+    'Arquivo: %s': ('File: %s', 'Archivo: %s'),
+    'XP de base ganha: %s (exata: o que o servidor avisou)': (
+        'Base XP gained: %s (exact: what the server reported)',
+        'XP de base ganada: %s (exacta: lo que avisó el servidor)'),
+    '  dos abates em que você bateu: %s · de missões entregues: %s · do grupo, fora da tela: %s': (
+        '  from kills you hit: %s · from quests turned in: %s · from the party, off screen: %s',
+        '  de muertes en las que golpeaste: %s · de misiones entregadas: %s · del grupo, fuera de pantalla: %s'),
+    '  fator real sobre a tabela de monstros: ×%s': ('  real factor over the monster table: ×%s',
+                                                     '  factor real sobre la tabla de monstruos: ×%s'),
+    'XP de base estimada: %s (o replay não guarda a XP; fator ×%s)': (
+        'Estimated base XP: %s (the replay does not store XP; factor ×%s)',
+        'XP de base estimada: %s (el replay no guarda la XP; factor ×%s)'),
+    '  subiu para o nível %d aos %s': ('  reached level %d at %s', '  subió al nivel %d a los %s'),
+    '  missão %s entregue aos %s: %s': ('  quest %s turned in at %s: %s', '  misión %s entregada a los %s: %s'),
+    'Maior golpe: %s de %s em %s aos %s': ('Biggest hit: %s by %s on %s at %s',
+                                           'Golpe más grande: %s de %s en %s a los %s'),
+    'Efeitos no personagem (tempo ligado no combate)': ('Effects on the character (time on during combat)',
+                                                        'Efectos en el personaje (tiempo activo en combate)'),
+    'O que só a rede trouxe': ('What only the network brought', 'Lo que solo trajo la red'),
+    'Ganhos de XP avisados: %d · mortes de membros do grupo (mesmo fora da tela): %d · monstros com título: %d · '
+    'áreas de skill avisadas no chão: %d': (
+        'XP gains reported: %d · party member deaths (even off screen): %d · monsters with a title: %d · skill areas '
+        'warned on the ground: %d',
+        'Ganancias de XP avisadas: %d · muertes de miembros del grupo (incluso fuera de pantalla): %d · monstruos '
+        'con título: %d · áreas de skill avisadas en el suelo: %d'),
+    'classe ainda não vista': ('class not seen yet', 'clase aún no vista'),
+    'ainda não visto': ('not seen yet', 'aún no visto'),
+    '  %s do nível · por hora: %s': ('  %s of the level · per hour: %s', '  %s del nivel · por hora: %s'),
+    '  pela lista de bônus do programa os abates dariam %s: real ÷ lista = %s': (
+        "  by the program's bonus list the kills would give %s: real ÷ list = %s",
+        '  por la lista de bonos del programa las muertes darían %s: real ÷ lista = %s'),
+    'Barra de XP: nível %d %s  ->  nível %d %s': ('XP bar: level %d %s  ->  level %d %s',
+                                                  'Barra de XP: nivel %d %s  ->  nivel %d %s'),
+    'monstro': ('monster', 'monstruo'),
+    'nível': ('level', 'nivel'),
+    'na tabela': ('in the table', 'en la tabla'),
+    'fator': ('factor', 'factor'),
+    'XP total': ('total XP', 'XP total'),
+    'skill': ('skill', 'skill'),
+    'dano': ('damage', 'daño'),
+    'golpes': ('hits', 'golpes'),
+    'maior': ('biggest', 'mayor'),
+    'alvo': ('target', 'objetivo'),
+    'quantos': ('count', 'cuántos'),
+    'jogador': ('player', 'jugador'),
+    'mortes': ('deaths', 'muertes'),
+    'item': ('item', 'objeto'),
+    'efeito': ('effect', 'efecto'),
+    'tipo': ('type', 'tipo'),
+    'ligado': ('on', 'activo'),
+    'vezes': ('times', 'veces'),
+    'o Windows não liberou a captura como administrador': ('Windows did not allow the capture as administrator',
+                                                           'Windows no permitió la captura como administrador'),
+    'Rede ligada · entre com um personagem': ('Network on · log in a character', 'Red activa · entra con un personaje'),
+    'Relatório da sessão': ('Session report', 'Informe de la sesión'),
+    'Convertendo %s…': ('Converting %s…', 'Convirtiendo %s…'),
+    'Com a captura de rede o Replay Master lê o que o servidor manda para o jogo direto da rede, sem precisar gravar '
+    'replay.\n\n• Só lê: não envia nada e não mexe no jogo nem na memória dele.\n• Precisa do Npcap, um driver '
+    'gratuito. Se ele faltar, o programa mostra onde baixar.\n• É um teste: o jogo tem antitrapaça e as regras do '
+    'servidor não falam de programas assim. O uso é por sua conta.\n\nLigar agora?': (
+        'With the network capture Replay Master reads what the server sends to the game straight from the network, '
+        'with no need to record a replay.\n\n• It only reads: it sends nothing and does not touch the game or its '
+        'memory.\n• It needs Npcap, a free driver. If it is missing, the program shows where to download it.\n• It '
+        'is a test: the game has anti-cheat and the server rules do not mention programs like this. Use it at your '
+        'own risk.\n\nTurn it on now?',
+        'Con la captura de red Replay Master lee lo que el servidor manda al juego directamente de la red, sin '
+        'necesidad de grabar un replay.\n\n• Solo lee: no envía nada y no toca el juego ni su memoria.\n• Necesita '
+        'Npcap, un driver gratuito. Si falta, el programa muestra dónde descargarlo.\n• Es una prueba: el juego '
+        'tiene antitrampas y las reglas del servidor no hablan de programas así. El uso corre por tu cuenta.'
+        '\n\n¿Activar ahora?'),
+    'Rede ligada · abra o jogo': ('Network on · open the game', 'Red activa · abre el juego'),
+    'Rede: use um item ou uma skill (ou troque de mapa) para o programa achar o personagem': (
+        'Network: use an item or a skill (or change maps) so the program can find the character',
+        'Red: usa un objeto o una skill (o cambia de mapa) para que el programa encuentre al personaje'),
+    'Rede · sessão encerrada': ('Network · session ended', 'Red · sesión terminada'),
+    'Ler o jogo pela rede, sem gravar replay': ('Read the game from the network, no replay recording',
+                                                'Leer el juego por la red, sin grabar replay'),
+    'Salvar cópia para compartilhar…': ('Save a copy to share…', 'Guardar copia para compartir…'),
+    'Salvar cópia como o jogo grava (para tentar abrir no jogo)…': (
+        'Save a copy like the game records (to try opening it in the game)…',
+        'Guardar copia como la graba el juego (para intentar abrirla en el juego)…'),
+    'Converter captura do Wireshark (.pcapng)…': ('Convert a Wireshark capture (.pcapng)…',
+                                                  'Convertir una captura de Wireshark (.pcapng)…'),
+    'Abrir a pasta das sessões': ('Open the sessions folder', 'Abrir la carpeta de las sesiones'),
+    'Nenhuma sessão aberta ainda.': ('No session open yet.', 'Ninguna sesión abierta todavía.'),
+    'Salvar cópia': ('Save copy', 'Guardar copia'),
+    'Captura do Wireshark': ('Wireshark capture', 'Captura de Wireshark'),
+    'a captura não começou (o Windows não liberou?)': ('the capture did not start (did Windows deny it?)',
+                                                       'la captura no empezó (¿Windows no la permitió?)'),
+    'Rede: ligando a captura…': ('Network: starting the capture…', 'Red: activando la captura…'),
+    'Rede · %s': ('Network · %s', 'Red · %s'),
+    'Rede: %s': ('Network: %s', 'Red: %s'),
+    'Rede · %s · trocando de servidor…': ('Network · %s · changing servers…', 'Red · %s · cambiando de servidor…'),
+    'nenhuma placa de rede aberta': ('no network adapter open', 'ningún adaptador de red abierto'),
+    'Npcap': ('Npcap', 'Npcap'),
+    'O mais ativo': ('The most active', 'El más activo'),
+    'Seguir': ('Follow', 'Seguir'),
+    'Tudo o que o programa leu desta sessão. Nada é enviado: copie ou salve e mande para quem quiser. Sem a caixa '
+    'marcada, os jogadores aparecem pela classe.': (
+        'Everything the program read from this session. Nothing is sent: copy or save it and send it to whoever '
+        'you want. With the box unticked, players are shown by class.',
+        'Todo lo que el programa leyó de esta sesión. No se envía nada: copia o guarda y mándalo a quien quieras. '
+        'Sin la casilla marcada, los jugadores aparecen por la clase.'),
+    'Mostrar os nomes dos jogadores': ('Show player names', 'Mostrar los nombres de los jugadores'),
+    'Atualizar': ('Refresh', 'Actualizar'),
+    'Cópia salva com %d pacotes; %d que só a rede traz ficaram de fora.\n\nAbrir no jogo é uma tentativa: ponha o '
+    'arquivo na pasta Replay do jogo e conte se abriu.': (
+        'Copy saved with %d packets; %d that only the network brings were left out.\n\nOpening it in the game is an '
+        "attempt: put the file in the game's Replay folder and tell us whether it opened.",
+        'Copia guardada con %d paquetes; %d que solo trae la red quedaron fuera.\n\nAbrirla en el juego es un '
+        'intento: pon el archivo en la carpeta Replay del juego y cuenta si se abrió.'),
+    'Captura de rede': ('Network capture', 'Captura de red'),
+    'Nenhuma sessão de jogo encontrada nessa captura.': ('No game session found in that capture.',
+                                                         'Ninguna sesión de juego encontrada en esa captura.'),
+    '%d sessões criadas em %s. A maior foi aberta.': ('%d sessions created in %s. The largest one was opened.',
+                                                      '%d sesiones creadas en %s. Se abrió la mayor.'),
+    'Ligando…': ('Starting…', 'Activando…'),
+    '%d pacotes perdidos pela placa': ('%d packets dropped by the adapter', '%d paquetes perdidos por el adaptador'),
+    'O Windows vai pedir permissão de administrador': ('Windows will ask for administrator permission',
+                                                       'Windows pedirá permiso de administrador'),
+    'Automática': ('Automatic', 'Automática'),
+    'XP ganha': ('XP gained', 'XP ganada'),
+    'Taxas que o servidor mandou: EXP %s · drop %s · perda de XP ao morrer %s%s': (
+        'Rates the server sent: EXP %s · drop %s · XP loss on death %s%s',
+        'Tasas que mandó el servidor: EXP %s · drop %s · pérdida de XP al morir %s%s'),
+    'agora (exato)': ('now (exact)', 'ahora (exacto)'),
+    '%s agora (exato)': ('%s now (exact)', '%s ahora (exacto)'),
+    '×%s exato (rede)': ('×%s exact (network)', '×%s exacto (red)'),
+    'XP exata: o que o servidor avisou (captura de rede)': ('exact XP: what the server reported (network capture)',
+                                                           'XP exacta: lo que avisó el servidor (captura de red)'),
+})
+
+# a XP pela captura de rede: o evento que o servidor informa, a origem da XP, a lista ao lado do servidor, o aprendizado
+CATALOG.update({
+    'XP: o servidor informou evento de +%d%% (marcado)': ('XP: the server reported a +%d%% event (set)',
+                                                          'XP: el servidor informó un evento de +%d%% (marcado)'),
+    'XP: o servidor informou que não há evento agora (desmarcado)': (
+        'XP: the server reported no event right now (cleared)',
+        'XP: el servidor informó que no hay evento ahora (desmarcado)'),
+    'exato (rede)': ('exact (network)', 'exacto (red)'),
+    'XP vinda do grupo': ('XP from the party', 'XP venida del grupo'),
+    'XP sem abate à vista': ('XP with no kill on screen', 'XP sin muerte a la vista'),
+    'outras fontes': ('other sources', 'otras fuentes'),
+    'à vista %s · longe %s': ('on screen %s · away %s', 'a la vista %s · lejos %s'),
+    'informado pelo servidor nesta sessão': ('reported by the server in this session',
+                                             'informado por el servidor en esta sesión'),
+    'XP exata do servidor nesta sessão': ('exact XP from the server in this session',
+                                          'XP exacta del servidor en esta sesión'),
+    'XP ganha no recorte': ('XP gained in the selection', 'XP ganada en el recorte'),
+    'XP exata nesta sessão': ('Exact XP in this session', 'XP exacta en esta sesión'),
+    'o que o servidor avisou': ('what the server reported', 'lo que avisó el servidor'),
+    'não dá para saber: a captura começou com o jogo já aberto': (
+        'cannot be known: the capture started with the game already open',
+        'no se puede saber: la captura empezó con el juego ya abierto'),
+    'valor exato que o servidor pagou': ('exact amount the server paid', 'valor exacto que pagó el servidor'),
+    'recompensa %s × %s': ('reward %s × %s', 'recompensa %s × %s'),
+    'Pela lista: ×%s · servidor: ×%s (%s%% da lista, em %d abates)': (
+        'By the list: ×%s · server: ×%s (%s%% of the list, over %d kills)',
+        'Por la lista: ×%s · servidor: ×%s (%s%% de la lista, en %d muertes)'),
+    'Servidor: ×%s. A lista de bônus não é conferida nesta sessão: a captura começou com o jogo já aberto, e o '
+    'equipamento vestido e os efeitos de antes não aparecem.': (
+        'Server: ×%s. The bonus list is not checked in this session: the capture started with the game already open, '
+        'so the equipment worn and the effects from before do not show.',
+        'Servidor: ×%s. La lista de bonos no se comprueba en esta sesión: la captura empezó con el juego ya abierto, '
+        'y el equipo puesto y los efectos de antes no aparecen.'),
+    'abates em que você bateu %s': ('kills you hit %s', 'muertes en las que pegaste %s'),
+    'abates do grupo à vista %s': ('party kills on screen %s', 'muertes del grupo a la vista %s'),
+    'do grupo fora da tela %s': ('from the party off screen %s', 'del grupo fuera de la pantalla %s'),
+    'sem abate à vista %s': ('with no kill on screen %s', 'sin muerte a la vista %s'),
+    'Origem da XP: %s': ('Where the XP came from: %s', 'Origen de la XP: %s'),
+    '  dos abates em que você bateu: %s · de abates do grupo à vista: %s · sem abate à vista (o grupo fora da tela): '
+    '%s · de missões entregues: %s': (
+        '  from kills you hit: %s · from party kills on screen: %s · with no kill on screen (the party off screen): '
+        '%s · from quests turned in: %s',
+        '  de las muertes en las que pegaste: %s · de muertes del grupo a la vista: %s · sin muerte a la vista (el '
+        'grupo fuera de la pantalla): %s · de misiones entregadas: %s'),
+    '  pela lista de bônus do programa os mesmos %d abates dariam %s: real ÷ lista = %s': (
+        '  by the program\'s bonus list the same %d kills would give %s: real ÷ list = %s',
+        '  por la lista de bonos del programa las mismas %d muertes darían %s: real ÷ lista = %s'),
+    '  (a captura começou com o jogo já aberto: a lista não conhece o equipamento vestido nem os efeitos de antes, '
+    'então essa conferência só vale nas sessões que começam no login)': (
+        '  (the capture started with the game already open: the list does not know the equipment worn nor the effects '
+        'from before, so this check only holds in sessions that start at login)',
+        '  (la captura empezó con el juego ya abierto: la lista no conoce el equipo puesto ni los efectos de antes, '
+        'así que esta comprobación solo vale en las sesiones que empiezan en el login)'),
+    '  evento do servidor: %s de XP e %s de drop%s': ('  server event: %s XP and %s drop%s',
+                                                     '  evento del servidor: %s de XP y %s de drop%s'),
+    'é o que a lista de bônus está usando': ('it is what the bonus list is using',
+                                            'es lo que está usando la lista de bonos'),
+    'evento do servidor: +%d%% → +%d%% (informado pelo servidor, na captura de rede)': (
+        'server event: +%d%% → +%d%% (reported by the server, in the network capture)',
+        'evento del servidor: +%d%% → +%d%% (informado por el servidor, en la captura de red)'),
+    '(rede; fora da faixa, não usada)': ('(network; out of range, not used)', '(red; fuera de rango, no usada)'),
+    '(rede)': ('(network)', '(red)'),
+    'pela rede: nível %s, XP %s sem bônus (%d abates, variação %s; personagem no nível %s em %s)': (
+        'by the network: level %s, XP %s without bonuses (%d kills, spread %s; character at level %s on %s)',
+        'por la red: nivel %s, XP %s sin bonos (%d muertes, variación %s; personaje en el nivel %s el %s)'),
+    'pela rede: o servidor pagou %s': ('by the network: the server paid %s', 'por la red: el servidor pagó %s'),
+    'real ÷ lista por monstro: %s': ('real ÷ list per monster: %s', 'real ÷ lista por monstruo: %s'),
+    'o Milagre dobrou': ('the Miracle doubled it', 'el Milagro la duplicó'),
+    'o Milagre não dobrou esta': ('the Miracle did not double this one', 'el Milagro no duplicó esta'),
+    'com Milagre na entrega: não dá para separar a recompensa do bônus': (
+        'Miracle on at turn-in: the reward cannot be told apart from the bonus',
+        'con Milagro en la entrega: no se puede separar la recompensa del bono'),
+})
+
+# a captura de rede: iniciar e parar no rodapé, a lista de personagens, as sessões antigas e o relatório de teste
+CATALOG.update({
+    'Iniciar a leitura do jogo pela rede': ('Start reading the game from the network',
+                                            'Empezar a leer el juego por la red'),
+    'Parar a leitura pela rede': ('Stop reading from the network', 'Parar la lectura por la red'),
+    'Rede: clique para escolher o personagem': ('Network: click to choose the character',
+                                                'Red: haz clic para elegir el personaje'),
+    'Fechar: seguir o mais ativo': ('Close: follow the most active one', 'Cerrar: seguir al más activo'),
+    'Rede: qual personagem acompanhar?': ('Network: which character to follow?', 'Red: ¿qué personaje seguir?'),
+    'Lendo o jogo pela rede.': ('Reading the game from the network.', 'Leyendo el juego por la red.'),
+    'Clique em ▶ para ler o jogo pela rede': ('Click ▶ to read the game from the network',
+                                              'Haz clic en ▶ para leer el juego por la red'),
+    'ou comece a gravar um replay no jogo.': ('or start recording a replay in the game.',
+                                              'o empieza a grabar un replay en el juego.'),
+    'Compactar depois de 2 dias; apagar depois de 30 dias ou acima de 2 GB': (
+        'Compress after 2 days; delete after 30 days or above 2 GB',
+        'Comprimir después de 2 días; borrar después de 30 días o por encima de 2 GB'),
+    'Só compactar depois de 2 dias (nunca apagar)': ('Only compress after 2 days (never delete)',
+                                                     'Solo comprimir después de 2 días (nunca borrar)'),
+    'Não mexer': ('Leave them alone', 'No tocar'),
+    '(sem nome ainda)': ('(no name yet)', '(sin nombre todavía)'),
+    'O mais ativo (automático)': ('The most active one (automatic)', 'El más activo (automático)'),
+    'Sessão parcial: a captura começou com o jogo já aberto.': (
+        'Partial session: the capture started with the game already open.',
+        'Sesión parcial: la captura empezó con el juego ya abierto.'),
+    'Para a XP ser conferida, entre de novo com o personagem.': (
+        'For the XP to be checked, enter again with the character.',
+        'Para que la XP se compruebe, entra de nuevo con el personaje.'),
+    'Rede · %s (sessão parcial) · clique para trocar': ('Network · %s (partial session) · click to switch',
+                                                        'Red · %s (sesión parcial) · clic para cambiar'),
+    'Rede · %s · clique para trocar de personagem': ('Network · %s · click to switch character',
+                                                     'Red · %s · clic para cambiar de personaje'),
+    'Personagem': ('Character', 'Personaje'),
+    'Relatório de teste (XP) desta sessão agora': ('Test report (XP) of this session now',
+                                                   'Informe de prueba (XP) de esta sesión ahora'),
+    'Abrir a pasta dos relatórios de teste': ('Open the test reports folder',
+                                              'Abrir la carpeta de los informes de prueba'),
+    'Abrir sessão compactada (.zip)…': ('Open compressed session (.zip)…', 'Abrir sesión comprimida (.zip)…'),
+    'Sessões antigas': ('Old sessions', 'Sesiones antiguas'),
+    'Relatório de teste': ('Test report', 'Informe de prueba'),
+    'Abra uma sessão da captura de rede primeiro.': ('Open a network capture session first.',
+                                                     'Abre primero una sesión de la captura de red.'),
+    'Sessão compactada': ('Compressed session', 'Sesión comprimida'),
+    'Não consegui abrir esse arquivo.': ('I could not open that file.', 'No pude abrir ese archivo.'),
+})
+# 2.2.0-rede3 (edição de rede): seguir o jogo escolhido, parar e ligar de novo
+CATALOG.update({
+    'Rede: parando a captura…': ('Network: stopping the capture…', 'Red: deteniendo la captura…'),
+    'Rede · %s · na tela de personagens': ('Network · %s · at the character screen',
+                                          'Red · %s · en la pantalla de personajes'),
+    'a captura parou sozinha: ligue de novo no botão': ('the capture stopped by itself: turn it on again with the button',
+                                                        'la captura se detuvo sola: enciéndela de nuevo con el botón'),
+})
+
+# conjuração interrompida na Linha do tempo (2026-12-05)
+CATALOG.update({
+    'conjuração de %s interrompida': ('casting of %s interrupted', 'conjuración de %s interrumpida'),
+    'conjuração de %s cancelada': ('casting of %s cancelled', 'conjuración de %s cancelada'),
+    'por %s de %s (%s)': ('by %s from %s (%s)', 'por %s de %s (%s)'),
+    'golpe %s antes': ('hit %s earlier', 'golpe %s antes'),
+    'sem ataque à vista': ('no attack in sight', 'sin ataque a la vista'),
+    'aos %s de %s': ('at %s of %s', 'a los %s de %s'),
+})
+
+# nome e grupo das sessões do Histórico (2026-12-05)
+CATALOG.update({
+    'Grupo (do histórico)': ('Group', 'Grupo'),
+    'Nome': ('Name', 'Nombre'),
+    '1 sessão': ('1 session', '1 sesión'),
+    '%d sessões': ('%d sessions', '%d sesiones'),
+    'grupo %s': ('group %s', 'grupo %s'),
+    'Mostrar: %s': ('Show: %s', 'Mostrar: %s'),
+    'todos': ('all', 'todos'),
+    'sem grupo': ('no group', 'sin grupo'),
+    'Sem grupo': ('No group', 'Sin grupo'),
+    'Renomear sessão': ('Rename session', 'Renombrar sesión'),
+    'Renomear %d sessões': ('Rename %d sessions', 'Renombrar %d sesiones'),
+    'Nome (em branco tira o nome):': ('Name (leave blank to remove it):', 'Nombre (en blanco lo quita):'),
+    'Novo grupo…': ('New group…', 'Nuevo grupo…'),
+    'Novo grupo': ('New group', 'Nuevo grupo'),
+    'Nome do grupo:': ('Group name:', 'Nombre del grupo:'),
+    'Tirar do grupo': ('Remove from group', 'Quitar del grupo'),
+    'Renomear…': ('Rename…', 'Renombrar…'),
+    'Por grupo': ('By group', 'Por grupo'),
+    '%s por minuto em produção': ('%s per minute while producing', '%s por minuto en producción'),
+    'lucro por hora %s': ('profit per hour %s', 'ganancia por hora %s'),
+    'XP por hora %s': ('XP per hour %s', 'XP por hora %s'),
+    '%s abates por minuto': ('%s kills per minute', '%s muertes por minuto'),
+    '1 caça': ('1 hunt', '1 cacería'),
+    '%d caças': ('%d hunts', '%d cacerías'),
+    'achou %d': ('found %d', 'encontró %d'),
+    'até achar %s': ('%s to find', '%s hasta encontrar'),
+})
+
+# a faixa do jogador na aba Dano do widget (2026-12-05)
+CATALOG.update({
+    'Ver na análise': ('See in the analysis', 'Ver en el análisis'),
+})
+
+# a taxa de drop na aba Drops (2026-12-05)
+CATALOG.update({
+    'Ainda sem informações': ('No information yet', 'Aún sin información'),
+    'Faltam %s abates neste mapa (%s de %s)': ('%s more kills needed on this map (%s of %s)',
+                                               'Faltan %s bajas en este mapa (%s de %s)'),
+    'Este item não caiu de um monstro à vista.': ("This item didn't drop from a monster in sight.",
+                                                  'Este objeto no cayó de un monstruo a la vista.'),
+    'Taxa de drop %s · %s em %s abates': ('Drop rate %s · %s in %s kills', 'Tasa de drop %s · %s en %s bajas'),
+    'Histórico: nenhuma outra sessão neste mapa': ('History: no other session on this map',
+                                                   'Historial: ninguna otra sesión en este mapa'),
+    'Histórico %s · %s': ('History %s · %s', 'Historial %s · %s'),
+    'Monstro que mais dropou: %s': ('Top dropper: %s', 'Monstruo que más soltó: %s'),
+    'Clique num item: a taxa de drop, o histórico do mapa e o monstro que mais dropou.': (
+        'Click an item: its drop rate, the history on this map and the top dropper.',
+        'Haz clic en un objeto: la tasa de drop, el historial del mapa y el monstruo que más soltó.'),
+    'Por item — taxa de drop: faltam %s abates no mapa': ('By item — drop rate: %s more kills needed on the map',
+                                                          'Por objeto — tasa de drop: faltan %s bajas en el mapa'),
+})
+
+# as informações da produção no resumo da sessão (2026-12-06)
+CATALOG.update({
+    'Tempo criando, comprando e parado': ('Time crafting, buying and stopped', 'Tiempo creando, comprando y parado'),
+    'Itens criados: %s (%s por minuto)': ('Items crafted: %s (%s per minute)', 'Ítems creados: %s (%s por minuto)'),
+    'Lucro estimado: %s': ('Estimated profit: %s', 'Ganancia estimada: %s'),
+    'Falhas de criação: %s (%s das tentativas)': ('Crafting failures: %s (%s of the attempts)',
+                                                  'Fallos de creación: %s (%s de los intentos)'),
+    'Falhas de criação: nenhuma': ('Crafting failures: none', 'Fallos de creación: ninguno'),
+})
+# o modo Mascote (2026-12-06)
+CATALOG.update({
+    'Mascote (fome, lealdade e cronômetros)': ('Pet (hunger, loyalty and timers)',
+                                               'Mascota (hambre, lealtad y cronómetros)'),
+    'Mascote': ('Pet', 'Mascota'),
+    'Sair do Mascote': ('Leave Pet mode', 'Salir de Mascota'),
+    'Sair do modo Mascote': ('Leave Pet mode', 'Salir del modo Mascota'),
+    'Diário': ('Log', 'Diario'),
+    'Fome': ('Hunger', 'Hambre'),
+    'Lealdade': ('Loyalty', 'Lealtad'),
+    'Lealdade 1000': ('Loyalty 1000', 'Lealtad 1000'),
+    'Lealdade no máximo': ('Loyalty at the maximum', 'Lealtad al máximo'),
+    'Cheio: não alimente': ('Stuffed: do not feed', 'Lleno: no lo alimentes'),
+    'Satisfeito: espere': ('Satisfied: wait', 'Satisfecho: espera'),
+    'Faminto: alimente já': ('Very hungry: feed now', 'Muy hambriento: aliméntalo ya'),
+    'Com fome: alimente': ('Hungry: feed it', 'Hambriento: aliméntalo'),
+    'Pode alimentar': ('You can feed it', 'Puedes alimentarlo'),
+    'Pode alimentar: +%d': ('You can feed it: +%d', 'Puedes alimentarlo: +%d'),
+    'sem sinal: no ovo?': ('no signal: in the egg?', 'sin señal: ¿en el huevo?'),
+    'no fim da gravação': ('at the end of the recording', 'al final de la grabación'),
+    'come %s': ('eats %s', 'come %s'),
+    '%s h': ('%s h', '%s h'),
+    '≈ %s de jogo': ('≈ %s of play', '≈ %s de juego'),
+    '%s: faltam %d': ('%s: %d to go', '%s: faltan %d'),
+    '…só com a automática': ('…with automatic feeding only', '…solo con la automática'),
+    'abra a ficha do mascote': ("open the pet's window", 'abre la ficha de la mascota'),
+    'Alimentar com ganho em': ('Feeding gives loyalty in', 'Alimentar con ganancia en'),
+    'Alimentar com ganho': ('Feeding gives loyalty', 'Alimentar con ganancia'),
+    'Automática (fome 25) em': ('Automatic feeding (hunger 25) in', 'Automática (hambre 25) en'),
+    'Com fome (25) em': ('Hungry (25) in', 'Con hambre (25) en'),
+    'Fome zerada em': ('Hunger at zero in', 'Hambre en cero en'),
+    'Próximo ponto de fome': ('Next hunger point', 'Próximo punto de hambre'),
+    'Nenhum mascote fora do ovo nesta gravação': ('No pet out of the egg in this recording',
+                                                  'Ninguna mascota fuera del huevo en esta grabación'),
+    'O mascote aparece aqui quando estiver fora do ovo: ao entrar no jogo, ao trocar de mapa ou ao abrir a ficha dele.': (
+        'The pet shows up here when it is out of the egg: when you enter the game, change maps or open its window.',
+        'La mascota aparece aquí cuando está fuera del huevo: al entrar al juego, al cambiar de mapa o al abrir su '
+        'ficha.'),
+    'Mascotes guardados (da última vez que foram vistos)': ('Saved pets (as last seen)',
+                                                            'Mascotas guardadas (como se vieron por última vez)'),
+    'Outros mascotes guardados': ('Other saved pets', 'Otras mascotas guardadas'),
+    '%s: lealdade %s (%s) · fome %s · visto em %s': ('%s: loyalty %s (%s) · hunger %s · seen on %s',
+                                                     '%s: lealtad %s (%s) · hambre %s · visto el %s'),
+    'Hoje: +%d de lealdade': ('Today: +%d loyalty', 'Hoy: +%d de lealtad'),
+    'Lealdade hoje': ('Loyalty today', 'Lealtad hoy'),
+    'Nada aconteceu com ele nesta gravação ainda.': ('Nothing happened to it in this recording yet.',
+                                                     'Todavía no le pasó nada en esta grabación.'),
+    'Alimentado': ('Fed', 'Alimentado'),
+    'Alimentado com fome %d': ('Fed at hunger %d', 'Alimentado con hambre %d'),
+    'Alimentação automática (fome %d)': ('Automatic feeding (hunger %d)', 'Alimentación automática (hambre %d)'),
+    'A alimentação falhou (sem comida?)': ('Feeding failed (no food?)', 'La alimentación falló (¿sin comida?)'),
+    'sem ganho': ('no gain', 'sin ganancia'),
+    'lealdade no máximo': ('loyalty at the maximum', 'lealtad al máximo'),
+    '+%d de lealdade (%d)': ('+%d loyalty (%d)', '+%d de lealtad (%d)'),
+    '%d de lealdade (%d)': ('%d loyalty (%d)', '%d de lealtad (%d)'),
+    'Você morreu: %d de lealdade (%d)': ('You died: %d loyalty (%d)', 'Moriste: %d de lealtad (%d)'),
+    'A lealdade mudou fora da gravação: %d → %d': ('Loyalty changed outside the recording: %d → %d',
+                                                   'La lealtad cambió fuera de la grabación: %d → %d'),
+    'Lealdade %+d (%d)': ('Loyalty %+d (%d)', 'Lealtad %+d (%d)'),
+    'A lealdade agora é %s': ('Loyalty is now %s', 'La lealtad ahora es %s'),
+    'Lendo as tabelas do jogo…': ("Reading the game's tables…", 'Leyendo las tablas del juego…'),
+    'O jogo não descreve bônus para este mascote.': ('The game describes no bonus for this pet.',
+                                                    'El juego no describe bonos para esta mascota.'),
+    'Os bônus valem com o mascote fora do ovo': ('The bonuses apply while the pet is out of the egg',
+                                                 'Los bonos valen con la mascota fuera del huevo'),
+    'Comida: %s': ('Food: %s', 'Comida: %s'),
+    'Alimentação automática: esta espécie tem': ('Automatic feeding: this species has it',
+                                                 'Alimentación automática: esta especie la tiene'),
+    'Alimentação automática: esta espécie não tem': ('Automatic feeding: this species does not have it',
+                                                     'Alimentación automática: esta especie no la tiene'),
+    'Evolui para %s: %s': ('Evolves into %s: %s', 'Evoluciona a %s: %s'),
+    'Evoluiu de %s': ('Evolved from %s', 'Evolucionó de %s'),
+    'Sons do mascote': ('Pet sounds', 'Sonidos de la mascota'),
+    'Já dá para alimentar (a fome chegou a 75)': ('Feeding gives loyalty again (hunger reached 75)',
+                                                  'Ya se puede alimentar (el hambre llegó a 75)'),
+    'Com fome (abaixo de 25: a alimentação automática não veio)': (
+        'Hungry (below 25: the automatic feeding did not come)',
+        'Con hambre (debajo de 25: la alimentación automática no llegó)'),
+    'A alimentação falhou (sem comida)': ('Feeding failed (no food)', 'La alimentación falló (sin comida)'),
+    'Foi alimentado': ('It was fed', 'Fue alimentada'),
+    'A lealdade mudou de faixa': ('Loyalty changed tier', 'La lealtad cambió de nivel'),
+    'Perdeu lealdade': ('It lost loyalty', 'Perdió lealtad'),
+})
+# o modo Mascote: os blocos do painel Agora e a pouca comida (2026-12-06)
+CATALOG.update({
+    'Pouca comida na bolsa (menos de 20)': ('Low food in the bag (fewer than 20)',
+                                            'Poca comida en el inventario (menos de 20)'),
+    'Pouca comida para o mascote: restam %d (%s)': ('Low pet food: %d left (%s)',
+                                                    'Poca comida para la mascota: quedan %d (%s)'),
+    'Sem comida para o mascote (%s)': ('No food for the pet (%s)', 'Sin comida para la mascota (%s)'),
+    'comida': ('food', 'comida'),
+    'Alimentar rende lealdade em': ('Feeding gives loyalty in', 'Alimentar da lealtad en'),
+    'Alimentar rende lealdade': ('Feeding gives loyalty', 'Alimentar da lealtad'),
+    'Alimentação automática em': ('Automatic feeding in', 'Alimentación automática en'),
+    'Fica com fome (25) em': ('Gets hungry (25) in', 'Tendrá hambre (25) en'),
+    'Próximo ponto de fome em': ('Next hunger point in', 'Próximo punto de hambre en'),
+    'Comida na bolsa': ('Food in the bag', 'Comida en el inventario'),
+    'Aparece ao abrir as informações dele no jogo': ('Shows when you open its information in the game',
+                                                     'Aparece al abrir su información en el juego'),
+    'Para %s (%d)': ('To %s (%d)', 'Para %s (%d)'),
+    'Para o máximo (1000)': ('To the maximum (1000)', 'Para el máximo (1000)'),
+    'faltam %d': ('%d to go', 'faltan %d'),
+    'Alimentando na fome 75': ('Feeding at hunger 75', 'Alimentando con hambre 75'),
+    'Só com a automática': ('Automatic feeding only', 'Solo con la automática'),
+    'Hoje': ('Today', 'Hoy'),
+    'Bônus agora': ('Bonus now', 'Bono ahora'),
+    '%s (guardada)': ('%s (saved)', '%s (guardada)'),
+    'Abra as informações do mascote no jogo para ele aparecer aqui': (
+        "Open the pet's information in the game for it to show here",
+        'Abre la información de la mascota en el juego para que aparezca aquí'),
+})
+# o modo Mascote: os mascotes de todos os jogos abertos, o painel Todos (2026-12-07)
+CATALOG.update({
+    'Todos': ('All', 'Todos'),
+    'Rende lealdade em %s': ('Gives loyalty in %s', 'Da lealtad en %s'),
+    'nenhum mascote fora do ovo': ('no pet out of the egg', 'ninguna mascota fuera del huevo'),
+    'Clique num mascote para ver os detalhes dele': ('Click a pet to see its details',
+                                                     'Haz clic en una mascota para ver sus detalles'),
+    'Automática em': ('Automatic in', 'Automática en'),
+    'Com fome em': ('Hungry in', 'Con hambre en'),
+    'Comida': ('Food', 'Comida'),
+    'Pouca comida para o mascote de %s: restam %d (%s)': ("Low on food for %s's pet: %d left (%s)",
+                                                          'Poca comida para la mascota de %s: quedan %d (%s)'),
+    'Sem comida para o mascote de %s (%s)': ("No food for %s's pet (%s)", 'Sin comida para la mascota de %s (%s)'),
+})
+
+# a taxa de drop por mapa (2026-12-07)
+CATALOG.update({
+    '(diferença dentro da sorte)': ('(difference within luck)', '(diferencia dentro de la suerte)'),
+    'Mais dropou (%s · %s em %s): %s': ('Top dropper (%s · %s in %s): %s', 'Más soltó (%s · %s en %s): %s'),
+    'Por monstro: %s': ('By monster: %s', 'Por monstruo: %s'),
+    '%s em %s': ('%s in %s', '%s en %s'),
+})
+
+# o Desfazer do Zerar (2026-12-07)
+CATALOG.update({
+    'Desfazer': ('Undo', 'Deshacer'),
+    'Desfazer o Zerar: os números de antes voltam': ('Undo the reset: the earlier numbers come back',
+                                                     'Deshacer el reinicio: los números de antes vuelven'),
+})
+
+# comparar dois grupos no Histórico e abrir a gravação de uma sessão (2026-12-07)
+CATALOG.update({
+    'Comparar grupos': ('Compare groups', 'Comparar grupos'),
+    'Abrir gravação': ('Open recording', 'Abrir grabación'),
+    'A gravação desta sessão (%s) não está mais nas pastas: só o resumo ficou guardado.':
+        ('The recording of this session (%s) is no longer in the folders: only the summary was kept.',
+         'La grabación de esta sesión (%s) ya no está en las carpetas: solo quedó guardado el resumen.'),
+    'Este resumo não guardou o nome da gravação.': ('This summary did not keep the recording name.',
+                                                    'Este resumen no guardó el nombre de la grabación.'),
+    'Para comparar, dê um grupo às sessões: escolha as sessões na lista (Ctrl ou Shift para várias) e use o botão %s. '
+    'Com dois grupos, este botão mostra os dois lado a lado.':
+        ('To compare, put the sessions in groups: pick the sessions in the list (Ctrl or Shift for several) and use '
+         'the %s button. With two groups, this button shows both side by side.',
+         'Para comparar, pon las sesiones en grupos: elige las sesiones en la lista (Ctrl o Shift para varias) y usa '
+         'el botón %s. Con dos grupos, este botón muestra los dos lado a lado.'),
+    'Comparar': ('Compare', 'Comparar'),
+    'com': ('with', 'con'),
+    'Trocar': ('Swap', 'Cambiar'),
+    'Copiar': ('Copy', 'Copiar'),
+    'Copiado ✓': ('Copied ✓', 'Copiado ✓'),
+    'Fechar comparação': ('Close comparison', 'Cerrar comparación'),
+    'A lista mostra só as sessões dos dois grupos.': ('The list shows only the sessions of the two groups.',
+                                                      'La lista muestra solo las sesiones de los dos grupos.'),
+    'Comparar %s com': ('Compare %s with', 'Comparar %s con'),
+    'Um dos grupos não tem mais sessões: escolha outro na barra da comparação.':
+        ('One of the groups has no sessions left: pick another in the comparison bar.',
+         'Uno de los grupos ya no tiene sesiones: elige otro en la barra de la comparación.'),
+    'Cada gravação de farm (10 abates ou mais com XP) é salva aqui sozinha quando acaba, e também quando você abre um '
+    'replay de farm. Clique numa para ver o resumo; com Ctrl ou Shift, escolha várias para ver a soma; clique duplo '
+    'abre a gravação.':
+        ('Every farming recording (10 or more kills with XP) is saved here by itself when it ends, and also when you '
+         'open a farming replay. Click one to see the summary; with Ctrl or Shift, pick several to see the total; '
+         'double-click opens the recording.',
+         'Cada grabación de farmeo (10 bajas o más con XP) se guarda aquí sola cuando termina, y también cuando abres '
+         'un replay de farmeo. Haz clic en una para ver el resumen; con Ctrl o Shift, elige varias para ver la suma; '
+         'doble clic abre la grabación.'),
+    'A e B são os dois grupos. Verde: o melhor dos dois, quando a diferença passa da sorte. ≈: a diferença cabe na '
+    'sorte.':
+        ('A and B are the two groups. Green: the better of the two, when the difference is beyond luck. ≈: the '
+         'difference is within luck.',
+         'A y B son los dos grupos. Verde: el mejor de los dos, cuando la diferencia supera la suerte. ≈: la '
+         'diferencia cabe en la suerte.'),
+    'Com uma sessão só num grupo, a XP e os abates são comparados só pela sorte dos abates; com duas ou mais sessões '
+    'em cada grupo entra a variação entre as sessões.':
+        ('With a single session in a group, XP and kills are compared only by the luck of the kills; with two or '
+         'more sessions in each group the variation between sessions comes in.',
+         'Con una sola sesión en un grupo, la XP y las bajas se comparan solo por la suerte de las bajas; con dos o '
+         'más sesiones en cada grupo entra la variación entre las sesiones.'),
+    'Com uma sessão só num grupo não dá para separar a diferença da variação entre as sessões: os números aparecem '
+    'sem o verde.':
+        ('With a single session in a group the difference cannot be told apart from the variation between sessions: '
+         'the numbers show without the green.',
+         'Con una sola sesión en un grupo no se puede separar la diferencia de la variación entre las sesiones: los '
+         'números aparecen sin el verde.'),
+    'XP por hora (% do nível)': ('XP per hour (% of the level)', 'XP por hora (% del nivel)'),
+    'Itens pegos por hora': ('Items picked up per hour', 'Objetos recogidos por hora'),
+    'Mortes por hora': ('Deaths per hour', 'Muertes por hora'),
+    'Taxa de drop em %s: ainda sem informações (A com %s abates e B com %s; a comparação começa com %s em cada '
+    'grupo).':
+        ('Drop rate in %s: no information yet (A with %s kills and B with %s; the comparison starts at %s in each '
+         'group).',
+         'Tasa de drop en %s: aún sin información (A con %s bajas y B con %s; la comparación empieza con %s en cada '
+         'grupo).'),
+    'Taxa de drop em %s': ('Drop rate in %s', 'Tasa de drop en %s'),
+    'Itens caídos ÷ abates no mapa, com a mesma proporção de monstros nos dois grupos.':
+        ('Items dropped ÷ kills in the map, with the same monster mix in both groups.',
+         'Objetos caídos ÷ bajas en el mapa, con la misma proporción de monstruos en los dos grupos.'),
+    'Taxa de drop: A com os dados de %d de %d sessões e B com %d de %d (das outras a gravação não está mais na '
+    'pasta).':
+        ('Drop rate: A with the data of %d of %d sessions and B with %d of %d (for the others the recording is no '
+         'longer in the folder).',
+         'Tasa de drop: A con los datos de %d de %d sesiones y B con %d de %d (de las otras la grabación ya no está '
+         'en la carpeta).'),
+    'Taxa de drop: nenhuma destas sessões tem os dados de drop guardados (a gravação não está mais na pasta).':
+        ('Drop rate: none of these sessions has the drop data saved (the recording is no longer in the folder).',
+         'Tasa de drop: ninguna de estas sesiones tiene los datos de drop guardados (la grabación ya no está en la '
+         'carpeta).'),
+    'Abates, por hora e a parte de cada monstro nos abates do grupo.':
+        ("Kills, per hour and each monster's share of the group's kills.",
+         'Bajas, por hora y la parte de cada monstruo en las bajas del grupo.'),
+    'XP por hora de cada sessão': ('XP per hour of each session', 'XP por hora de cada sesión'),
+    'Comparação de farm': ('Farming comparison', 'Comparación de farmeo'),
+    'Comparação de caças': ('Hunt comparison', 'Comparación de cazas'),
+    'Comparação de produção': ('Production comparison', 'Comparación de producción'),
+    'Achou o MVP': ('Found the MVP', 'Encontró el MVP'),
+    'Tempo de caça por MVP achado': ('Hunting time per MVP found', 'Tiempo de caza por MVP encontrado'),
+    'Teleportes por caça': ('Teleports per hunt', 'Teletransportes por caza'),
+    'Espelhos Convexos por caça': ('Convex Mirrors per hunt', 'Espejos Convexos por caza'),
+    'Vezes na tela por caça': ('Times on screen per hunt', 'Veces en pantalla por caza'),
+    'média %s': ('average %s', 'media %s'),
+    'de %s a %s': ('from %s to %s', 'de %s a %s'),
+})
+
+# as sessões gravadas pela captura no menu (2026-12-07)
+CATALOG.update({
+    'Sessões gravadas': ('Recorded sessions', 'Sesiones grabadas'),
+    'Sessões gravadas pela rede': ('Sessions recorded from the network', 'Sesiones grabadas por la red'),
+    'aberta agora': ('open now', 'abierta ahora'),
+    'compactada': ('compressed', 'comprimida'),
+    'Nenhuma sessão gravada ainda.': ('No recorded session yet.', 'Ninguna sesión grabada aún.'),
+})
+
+CATALOG.update({
+    'nível %s': ('level %s', 'nivel %s'),
+})
+
+CATALOG.update({
+    '%d caças · achou %d': ('%d hunts · found %d', '%d cazas · encontró %d'),
+})
+
+CATALOG.update({
+    "O replay mostra a entrega e o progresso das caças, mas não quanto cada missão rende. A recompensa vem do que "
+    "o programa aprendeu quando uma missão fechou um nível, ou de uma tabela (o próprio jogo e o rAthena), e entra "
+    "no nível atual e no tempo até o próximo, com o bônus de missão (evento do servidor, VIP, Cetro, Kafra e manual, "
+    "somados). Missão de recompensa desconhecida fica fora da conta até ser aprendida.": (
+        "The replay shows the turn-in and the hunt progress, but not how much each quest gives. The reward comes "
+        "from what the program learned when a quest completed a level, or from a table (the game itself and "
+        "rAthena), and it counts toward the current level and the time to the next one, with the quest bonus "
+        "(server event, VIP, Scepter, Kafra and manual, added together). A quest with an unknown reward stays out "
+        "until it is learned.",
+        "El replay muestra la entrega y el progreso de las cazas, pero no cuánto rinde cada misión. La recompensa "
+        "viene de lo que el programa aprendió cuando una misión completó un nivel, o de una tabla (el propio juego "
+        "y rAthena), y entra en el nivel actual y en el tiempo hasta el próximo, con el bono de misión (evento del "
+        "servidor, VIP, Cetro, Kafra y manual, sumados). Una misión de recompensa desconocida queda fuera hasta ser "
+        "aprendida."),
+    "recompensa %s × %s (evento, VIP, Cetro, Kafra e manual)": (
+        "reward %s × %s (event, VIP, Scepter, Kafra and manual)",
+        "recompensa %s × %s (evento, VIP, Cetro, Kafra y manual)"),
+    "No exemplo: evento do servidor +100%, VIP +20%, Cetro +30%, Banquete de Njord +60%, itens +15%, manual "
+    "+50%, Kafra Buff +50%, Milagre e um monstro do Monster Spotlight com +20%. Essa ordem foi medida com a XP "
+    "exata do jogo (os fatores 3,375, 4,875, 6,75, 9,75 e 11,75 bateram). As missões têm outra conta: 1 + "
+    "evento do servidor + VIP + Cetro + Kafra Buff + manual, tudo somado; Banquete de Njord, itens e Milagre "
+    "não entram.": (
+        "In the example: server event +100%, VIP +20%, Scepter +30%, Njord's Feast +60%, items +15%, manual +50%, "
+        "Kafra Buff +50%, Miracle and a Monster Spotlight monster at +20%. This order was measured with the game's "
+        "exact XP (the factors 3.375, 4.875, 6.75, 9.75 and 11.75 matched). Quests use another calculation: 1 + "
+        "server event + VIP + Scepter + Kafra Buff + manual, all added together; Njord's Feast, items and Miracle "
+        "do not count.",
+        "En el ejemplo: evento del servidor +100%, VIP +20%, Cetro +30%, Banquete de Njord +60%, ítems +15%, manual "
+        "+50%, Kafra Buff +50%, Milagro y un monstruo del Monster Spotlight con +20%. Este orden se midió con la XP "
+        "exacta del juego (los factores 3,375, 4,875, 6,75, 9,75 y 11,75 coincidieron). Las misiones tienen otra "
+        "cuenta: 1 + evento del servidor + VIP + Cetro + Kafra Buff + manual, todo sumado; Banquete de Njord, ítems "
+        "y Milagro no entran."),
+})
+
+# 2.2.0: a captura de rede entra na versão oficial (o Sobre diz o que o programa lê; o widget vazio de quem nunca
+# ligou a captura fala primeiro do replay)
+CATALOG.update({
+    "Só lê: o arquivo de replay que o jogo grava e, se você ligar a captura de rede, o que o servidor manda para o "
+    "jogo. Não lê a memória do jogo, não envia nem altera nada na rede e não manda nada para a internet.": (
+        "Read-only: the replay file the game records and, if you turn on the network capture, what the server sends "
+        "to the game. It does not read the game's memory, does not send or change anything on the network and sends "
+        "nothing to the internet.",
+        "Solo lee: el archivo de replay que el juego graba y, si activas la captura de red, lo que el servidor envía "
+        "al juego. No lee la memoria del juego, no envía ni altera nada en la red y no manda nada a internet."),
+})
+
+# 2.2.0: o Npcap passa a ser exigido pela captura de rede (o modo sem ele saiu); a janela que leva à página dele
+CATALOG.update({
+    "A captura de rede precisa do Npcap": ("The network capture needs Npcap", "La captura de red necesita Npcap"),
+    "O Npcap está restrito a administradores": ("Npcap is restricted to administrators",
+                                                "Npcap está restringido a administradores"),
+    "Ele foi instalado com a opção “Restrict Npcap driver's access to Administrators only” marcada. Por isso o "
+    "Windows pede permissão de administrador toda vez que a captura liga.\n\nPara ela ligar sem perguntar nada, "
+    "instale o Npcap de novo sem marcar essa opção.": (
+        "It was installed with the option “Restrict Npcap driver's access to Administrators only” checked. That is "
+        "why Windows asks for administrator permission every time the capture turns on.\n\nFor it to turn on without "
+        "asking anything, install Npcap again without checking that option.",
+        "Se instaló con la opción “Restrict Npcap driver's access to Administrators only” marcada. Por eso Windows "
+        "pide permiso de administrador cada vez que la captura se activa.\n\nPara que se active sin preguntar nada, "
+        "instala Npcap de nuevo sin marcar esa opción."),
+    "Npcap instalado": ("Npcap installed", "Npcap instalado"),
+    "Pronto: a captura de rede já pode ser ligada.": ("Done: the network capture can be turned on now.",
+                                                      "Listo: ya se puede activar la captura de red."),
+    "Abrir npcap.com": ("Open npcap.com", "Abrir npcap.com"),
+    "Ligar a captura": ("Turn on the capture", "Activar la captura"),
+    "Esperando a instalação…": ("Waiting for the installation…", "Esperando la instalación…"),
+    "Não consegui abrir o navegador. O endereço é npcap.com": ("Could not open the browser. The address is npcap.com",
+                                                               "No pude abrir el navegador. La dirección es npcap.com"),
+    "falta o Npcap (clique em ▶)": ("Npcap is missing (click ▶)", "falta Npcap (haz clic en ▶)"),
+    "Instalar o Npcap…": ("Install Npcap…", "Instalar Npcap…"),
+    "Tirar o pedido de administrador…": ("Remove the administrator prompt…", "Quitar el pedido de administrador…"),
+    "Ligada · %d jogo(s) · %d sessão(ões)": ("On · %d game(s) · %d session(s)", "Activa · %d juego(s) · %d sesión(es)"),
+})
+
+# 2.2.0: a janela do Npcap diz como instalar e que o replay funciona sem instalar nada (o usuário, 2026-12-07)
+CATALOG.update({
+    "O Npcap é um driver gratuito que deixa o programa ler a rede. Não precisa do Wireshark.\n\nComo instalar: em "
+    "npcap.com, baixe o instalador do Npcap (o primeiro da lista) e avance com as opções que já vêm marcadas. Esta "
+    "janela avisa quando ele estiver instalado.\n\nSem instalar nada, o Replay Master continua funcionando com os "
+    "replays do jogo. A rede só acrescenta conveniência (não precisa gravar replay) e uma medição de XP mais "
+    "precisa.": (
+        "Npcap is a free driver that lets the program read the network. You do not need Wireshark.\n\nHow to "
+        "install: at npcap.com, download the Npcap installer (the first one on the list) and click through with the "
+        "options that are already checked. This window tells you when it is installed.\n\nWith nothing installed, "
+        "Replay Master keeps working with the game's replays. The network only adds convenience (no need to record "
+        "a replay) and a more precise XP measurement.",
+        "Npcap es un driver gratuito que permite al programa leer la red. No hace falta Wireshark.\n\nCómo "
+        "instalarlo: en npcap.com, descarga el instalador de Npcap (el primero de la lista) y avanza con las "
+        "opciones que ya vienen marcadas. Esta ventana avisa cuando esté instalado.\n\nSin instalar nada, Replay "
+        "Master sigue funcionando con los replays del juego. La red solo añade comodidad (no hace falta grabar un "
+        "replay) y una medición de XP más precisa."),
+})

@@ -468,8 +468,9 @@ def build(win, sub):
     board(paint_tape)
     para(_("No exemplo: evento do servidor +100%, VIP +20%, Cetro +30%, Banquete de Njord +60%, itens +15%, manual "
            "+50%, Kafra Buff +50%, Milagre e um monstro do Monster Spotlight com +20%. Essa ordem foi medida com a XP "
-           "exata do jogo (os fatores 3,375, 4,875, 6,75, 9,75 e 11,75 bateram). As missões têm outra conta: (1 + "
-           "manual + Kafra Buff) × Banquete de Njord × Milagre."), "small", "muted")
+           "exata do jogo (os fatores 3,375, 4,875, 6,75, 9,75 e 11,75 bateram). As missões têm outra conta: 1 + "
+           "evento do servidor + VIP + Cetro + Kafra Buff + manual, tudo somado; Banquete de Njord, itens e Milagre "
+           "não entram."), "small", "muted")
     para(_("A sua parte em grupo"), "text", "accent")
     board(paint_group)
     para(_("O jogo avisa qual das duas o grupo escolheu na \"Divisão da EXP\", e o programa segue a escolha a cada "

@@ -1434,6 +1434,12 @@ def dead_pose(wardrobe, look, direction=0):
     return crop(r[0], r[1], r[2])
 
 
+def idle_pose(wardrobe, look, direction=0):
+    """O personagem de pé e de frente, sem bordas: (w, h, pixels) ou None."""
+    r = wardrobe.render(look, IDLE, direction, 0)
+    return crop(r[0], r[1], r[2]) if r is not None else None
+
+
 class Bestiary:
     """Sprites dos monstros do data.grf: o id do monstro vira o nome do arquivo pelas tabelas do cliente
     (npcidentity: JT_NOME -> id; jobname: JT_NOME -> arquivo). Também a ilustração do item Armadilha.
@@ -1624,8 +1630,11 @@ class Bestiary:
 
 class MonsterLoader:
     """Abre o bestiário numa thread e faz cada desenho pedido numa thread também (o widget não trava).
-    Pedidos: ("mob", id do monstro), ("trap",), ("item", id, arquivo da ilustração) ou ("char", visual, itens
-    vestidos) para o personagem caído (este usa o guarda-roupa da aba Equipamento, LOADER)."""
+    Pedidos: ("mob", id do monstro), ("trap",), ("item", id, arquivo da ilustração), ("char", visual, itens
+    vestidos) para o personagem caído ou ("pc", visual, itens vestidos) para ele de pé (estes dois usam o
+    guarda-roupa da aba Equipamento, LOADER)."""
+
+    PC_MAX = 40                   # desenhos de jogadores de pé guardados (os mais velhos saem)
 
     def __init__(self):
         self.path = None
@@ -1654,7 +1663,7 @@ class MonsterLoader:
         """Vale reservar espaço: o desenho existe ou ainda está carregando (e não falhou antes)."""
         if not spec or self.cache.get(repr(spec), True) is None:
             return False
-        if spec[0] == "char":
+        if spec[0] in ("char", "pc"):
             return LOADER.error is None and (LOADER.wardrobe is not None or LOADER.loading)
         if self.book is None:
             return self._thread is not None
@@ -1667,27 +1676,46 @@ class MonsterLoader:
     def prefetch(self, specs):
         """Faz de antemão os desenhos dos monstros pedidos, um por vez numa thread só (a aba Spawn: a faixa aberta já
         tem o desenho do MVP; o usuário, teste66: "Quando clico na faixa do mvp está um pouco lento para abrir")."""
-        b = self.book
-        if b is None:
-            return
+        b, w = self.book, LOADER.wardrobe
         todo = []
         for spec in specs:
             key = repr(spec)
-            if spec and spec[0] == "mob" and key not in self.cache and key not in self._busy:
-                self._busy.add(key)
-                todo.append((key, spec[1]))
+            if not spec or key in self.cache or key in self._busy:
+                continue
+            if spec[0] == "mob" and b is not None:
+                make = (lambda mob=spec[1]: b.idle(mob))
+            elif spec[0] == "pc" and w is not None:        # os jogadores da aba Dano (2026-12-05: "sem lag")
+                make = (lambda spec=spec: self._pose(w, spec))
+            else:
+                continue
+            self._busy.add(key)
+            todo.append((key, make))
         if not todo:
             return
 
         def run():
-            for key, mob in todo:
+            for key, make in todo:
                 try:
-                    self.cache[key] = b.idle(mob)
+                    self.cache[key] = make()
                 except Exception:  # noqa: BLE001 - desenho que falhou: a faixa abre sem ele
                     self.cache[key] = None
                 finally:
                     self._busy.discard(key)
+            self._trim()
         threading.Thread(target=run, daemon=True).start()
+
+    @staticmethod
+    def _pose(w, spec):
+        """O personagem de um pedido "char" (caído) ou "pc" (de pé), com o que ele veste."""
+        base, worn = spec[1], spec[2]
+        look = look_at(dict(base), dict(worn), w.classnum) if worn else dict(base)
+        return dead_pose(w, look) if spec[0] == "char" else idle_pose(w, look)
+
+    def _trim(self):
+        """Os desenhos de jogadores de pé não se acumulam numa sessão longa: ficam os PC_MAX mais novos."""
+        keys = [k for k in list(self.cache) if k.startswith("('pc'")]
+        for k in keys[:max(0, len(keys) - self.PC_MAX)]:
+            self.cache.pop(k, None)
 
     def image(self, spec):
         """A imagem pronta, ou None; se ainda não foi feita, começa numa thread e o próximo desenho pega."""
@@ -1696,15 +1724,13 @@ class MonsterLoader:
         key = repr(spec)
         if key in self.cache:
             return self.cache[key]
-        if spec[0] == "char":
+        if spec[0] in ("char", "pc"):
             w = LOADER.wardrobe
             if w is None:
                 return None
-            base, worn = spec[1], spec[2]
 
             def make():
-                look = look_at(dict(base), dict(worn), w.classnum) if worn else dict(base)
-                return dead_pose(w, look)
+                return self._pose(w, spec)
         else:
             b = self.book
             if b is None:
@@ -1730,6 +1756,8 @@ class MonsterLoader:
                     self.cache[key] = None
                 finally:
                     self._busy.discard(key)
+                if spec[0] == "pc":
+                    self._trim()
             threading.Thread(target=run, daemon=True).start()
         return None
 

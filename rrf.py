@@ -281,6 +281,11 @@ class Session:
         self.gid = struct.unpack_from("<I", sess[1011])[0] if len(sess.get(1011, b"")) >= 4 else 0
         self.base_exp = struct.unpack_from("<q", sess[1015])[0] if len(sess.get(1015, b"")) >= 8 else None
         self.next_exp = struct.unpack_from("<q", sess[1018])[0] if len(sess.get(1018, b"")) >= 8 else None
+        # a sessão da captura de rede pega no meio do jogo ainda não sabe a XP do começo: grava -1 (rrfwrite.py)
+        if self.base_exp is not None and self.base_exp < 0:
+            self.base_exp = None
+        if self.next_exp is not None and self.next_exp <= 0:
+            self.next_exp = None
         # o grupo quando a gravação começou (o usuário, 2026-11-28: a ferramenta de replay do jogo mostra a divisão
         # desde o começo): 1094 = divisão de EXP (1 = "Dividido igualmente"), 1095 = coleta de itens (a mesma do 0x07d8,
         # vista num replay só). O 1094 bateu com o primeiro aviso de divisão do fluxo nos 8 replays de grupo
@@ -349,6 +354,10 @@ class StreamReader:
         self.records = 0
         self.frames = []              # (t, quadro): o contador de quadros do cliente ao longo da gravação
         self.stalls = []              # (de, até): trechos com o jogo travado
+        # o arquivo feito pela captura de rede (rrfwrite.py) não tem o contador de quadros: vai 0 em todos os
+        # registros, e quem mostra FPS e travadas confere isto antes
+        self.has_frames = False
+        self._early = []              # as amostras de antes de o contador andar pela primeira vez
         self._next_frame = 0
         self._frame = None            # (t, quadro) do primeiro registro do quadro atual
         self._slow = None             # [de, até, índice em stalls ou None]: os quadros lentos seguidos até agora
@@ -362,17 +371,22 @@ class StreamReader:
         frames, stalls, nxt = self.frames, self.stalls, self._next_frame
         fr_t, fr_rid = self._frame if self._frame is not None else (None, None)
         slow = self._slow
+        has, early = self.has_frames, self._early
         while p + REC_HEADER <= n:
             rid, t, ln = struct.unpack_from("<iiH", buf, p)
             end = p + REC_HEADER + ln
             if end > n:
                 break
             if t >= nxt:
-                frames.append((t, rid))
+                (frames if has else early).append((t, rid))
                 nxt = t + FRAME_SAMPLE_MS
             if fr_t is None:
                 fr_t, fr_rid = t, rid
             elif rid != fr_rid:
+                if not has:
+                    has = self.has_frames = True
+                    frames[:0] = early
+                    del early[:]
                 # do primeiro registro do quadro anterior até este: rid - fr_rid quadros em t - fr_t ms
                 if rid > fr_rid and t - fr_t >= SLOW_FRAME_MS * (rid - fr_rid):
                     if slow is not None and slow[1] == fr_t:
@@ -514,7 +528,8 @@ P_EQUIP_DAMAGED = 0x02BB   # ZC_EQUIPITEM_DAMAGED: equipamento quebrou (posiçã
 MSG_INSURANCE = 1833       # "O 'Seguro Estendido' foi consumido automaticamente, pois você morreu."
 MSG_ITEM_REUSE = 1862      # "É possível usar %d segundos mais tarde" (item ainda em recarga)
 # tipo do 0x01d7 -> parte do visual
-LOOK_TYPES = {2: "weapon", 3: "head_bottom", 4: "head_top", 5: "head_mid", 8: "shield", 12: "robe"}
+LOOK_TYPES = {1: "hair", 2: "weapon", 3: "head_bottom", 4: "head_top", 5: "head_mid", 6: "hair_color",
+              7: "cloth_color", 8: "shield", 12: "robe"}
 # criação de itens (aba Produtividade, production.py)
 P_SKILL_LIST = 0x010F      # ZC_SKILLINFO_LIST: as skills de quem grava com o nível (chega no começo da gravação)
 P_CRAFT_LIST = {0x025A, 0x018D}   # ZC_MAKINGITEM_LIST / ZC_MAKABLEITEMLIST: o menu de criação abriu
@@ -535,12 +550,103 @@ P_CHAT_SELF = 0x008E       # ZC_NOTIFY_PLAYERCHAT: o que quem grava falou no cha
 CRAFT_PACKETS = P_CRAFT_LIST | SHOP_PACKETS | {P_CRAFT_RESULT, P_MSG_SKILL, P_CART_OUT, P_STORE_OUT, P_LONGPARAM}
 PROD_PACKETS = CRAFT_PACKETS | {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37, P_UI, P_CHAT_SELF, P_MOVE_SELF}   # o que
                                                                                                     # production.Tracker lê
-WANTED = STAT_PACKETS | DAMAGE_PACKETS | SPAWN_PACKETS | SKILL_USE_PACKETS | CAST_PACKETS | STATUS_PACKETS | POSITION_PACKETS | ITEM_PACKETS | {
+# --- o que só a rede traz (a captura de rede, netsession.py): o gravador do jogo não escreve estes pacotes no .rrf.
+# Medidos em 2026-11/12 nas capturas do Wireshark e ao vivo
+P_EXP_GAIN = 0x0ACC        # ZC_NOTIFY_EXP2: XP que quem joga ganhou (abate, missão): conta, quanto (int64), base/classe
+P_EXP_TOTAL = 0x0ACB       # ZC_LONGLONGPAR_CHANGE: 1 = XP de base no nível, 2 = de classe, 22 e 23 = a do próximo nível
+P_PARTY_DEAD = 0x0AB2      # ZC_GROUP_ISALIVE: um membro do grupo morreu (1) ou voltou (0), mesmo fora da tela
+P_PARTY_INFO = 0x0ABD      # ZC_NOTIFY_MEMBERINFO_TO_GROUPM: classe e nível de um membro (quando ele sobe de nível)
+P_NAME_NPC = 0x0ADF        # ZC_ACK_REQNAME_TITLE: nome e título de monstro, NPC ou mascote (na Torre, o título é o andar)
+P_SKILL_SCALE = 0x0A41     # ZC_SKILL_SCALE: a área avisada no chão de uma skill de monstro (skill, nível, x, y, ms)
+P_SHOW_SCRIPT = 0x08B3     # ZC_SHOWSCRIPT: texto sobre a cabeça de uma unidade (chave das tabelas do jogo)
+P_EFST_ENTER = 0x0984      # efeito já ligado numa unidade que entrou na tela (os de quem joga, a cada mapa carregado)
+P_RATES = 0x097B           # ZC_PERSONAL_INFOMATION: as taxas de EXP, morte e drop de quem joga, ao entrar no jogo
+EXP_BASE, EXP_JOB, EXP_NEXT_BASE, EXP_NEXT_JOB = 1, 2, 22, 23
+RATE_KINDS = {0: "lan house", 1: "premium", 2: "servidor", 3: "tplus"}
+NET_PACKETS = {P_EXP_GAIN, P_EXP_TOTAL, P_PARTY_DEAD, P_PARTY_INFO, P_NAME_NPC, P_SKILL_SCALE, P_EFST_ENTER, P_RATES}
+
+
+def parse_rates(d):
+    """0x097b: (EXP %, perda ao morrer %, drop %, {origem: (EXP, morte, drop) em pontos de %}). Os totais vêm em
+    milésimos de % (200000 = 200%); as partes, o que cada origem soma (o evento do servidor: +100 de EXP)."""
+    try:
+        exp, death, drop = struct.unpack_from("<iii", d, 4)
+        parts = {}
+        for o in range(16, len(d) - 12, 13):
+            kind, e, de, dr = struct.unpack_from("<Biii", d, o)
+            if e or de or dr:
+                parts[RATE_KINDS.get(kind, str(kind))] = (e / 1000.0, de / 1000.0, dr / 1000.0)
+        return exp / 1000.0, death / 1000.0, drop / 1000.0, parts
+    except struct.error:
+        return None
+
+
+def parse_exp_gain(d):
+    """0x0acc: (conta, XP ganha, 1 base / 2 classe, origem)."""
+    try:
+        return struct.unpack_from("<IqHH", d, 2)
+    except struct.error:
+        return None
+
+
+def parse_exp_total(d):
+    """0x0acb: (variável, valor): EXP_BASE, EXP_JOB, EXP_NEXT_BASE, EXP_NEXT_JOB."""
+    try:
+        return struct.unpack_from("<Hq", d, 2)
+    except struct.error:
+        return None
+
+
+def parse_party_dead(d):
+    """0x0ab2: (conta, morreu?)."""
+    try:
+        aid, dead = struct.unpack_from("<IB", d, 2)
+        return aid, bool(dead)
+    except struct.error:
+        return None
+
+
+def parse_party_info(d):
+    """0x0abd: (conta, classe, nível)."""
+    try:
+        return struct.unpack_from("<IHH", d, 2)
+    except struct.error:
+        return None
+
+
+def parse_name_npc(d):
+    """0x0adf: (unidade, nome, título). O título vem como chave das tabelas do jogo, com o número depois do ."""
+    try:
+        aid = struct.unpack_from("<I", d, 2)[0]
+        return aid, decode_name(d[10:34]), decode_name(d[34:58])
+    except struct.error:
+        return None
+
+
+def parse_skill_scale(d):
+    """0x0a41: (quem, skill, nível, x, y, ms até cair)."""
+    try:
+        return struct.unpack_from("<IHHHHI", d, 2)
+    except struct.error:
+        return None
+
+
+def parse_efst_enter(d):
+    """0x0984: (unidade, efeito, duração total ms, restante ms, val1)."""
+    try:
+        return struct.unpack_from("<IHIIi", d, 2)
+    except struct.error:
+        return None
+
+
+PET_PACKETS = frozenset((0x01A2, 0x01A3, 0x01A4))   # o mascote de quem grava: a ficha, a alimentação e os avisos (pet.py)
+
+WANTED = NET_PACKETS | STAT_PACKETS | DAMAGE_PACKETS | SPAWN_PACKETS | SKILL_USE_PACKETS | CAST_PACKETS | STATUS_PACKETS | POSITION_PACKETS | ITEM_PACKETS | {
     P_VANISH, P_MAPMOVE, P_SERVERMOVE, P_SERVERMOVE_OLD, P_GROUND_UNIT, P_HP_INFO, 0x010F, P_PARAM, P_PARTY_HP, P_WEAR, P_TAKEOFF, P_ITEM_ADD,
     P_OPTION, P_EFFECT, P_RESURRECT, P_SPRITE, P_STARSKILL, P_QUEST_DONE, P_QUEST_HUNT, P_GROUND_GONE,
     P_GROUND_SKILL, P_BROADCAST, P_QUEST_ADD, P_ITEM_DEL, P_NPC_SAY, P_MONSTER_INFO, P_DEVOTION, P_GROUP_EXP,
     P_GROUP_EXP2, P_PARTY_MEMBER, P_PARTY_LIST, P_PARTY_POS, P_PARTY_LEAVE, P_MVP_EXP, P_MSG, P_MSG_VALUE, P_NAME_ALL, P_LOOK,
-    P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO, P_UI, P_CHAT_SELF} | CRAFT_PACKETS
+    P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO, P_UI, P_CHAT_SELF} | CRAFT_PACKETS | PET_PACKETS
 
 
 def parse_boss_info(d):
@@ -746,6 +852,34 @@ def moving_entities(header, buf):
         aid = struct.unpack_from("<I", d, 5)[0]
         job = struct.unpack_from("<h", d, 19)[0]
         out.append(Entity(aid, 0, OBJ_KIND.get(d[4], "unknown"), job, entity_name(d[75:plen])))
+    return out
+
+
+def initial_looks(header, buf):
+    """{aid: dict(level, guild, emblem, sex, head_top, head_mid, head_bottom, robe, hair, hair_color, cloth_color)}
+    dos jogadores que já estavam na tela quando a gravação começou (0x0857 parado, 0x0856 andando): os mesmos campos
+    do pacote de aparecer, 4 bytes antes (estes não trazem o GID). Sem a arma e o escudo, que aqui vêm em outro
+    formato. Medido em 30 replays (2026-12-05), 43 jogadores que depois mandaram o pacote de aparecer: nível, sexo,
+    cores, chapéus, capa e clã iguais em 43 de 43, cabelo em 41; e 70 de 113 nunca mandaram o pacote (sem isto,
+    ficavam sem nível e sem desenho)."""
+    out = {}
+    for cid, d in header.container_chunks(buf, CT_INITIAL_ENTITIES):
+        if len(d) < 69 or d[4] != 0:
+            continue
+        pid = struct.unpack_from("<H", d)[0]
+        walk = pid == P_INITIAL_WALK and cid == SNAP_MOVING and len(d) >= 76
+        if pid != P_INITIAL_SPAWN and not walk:
+            continue
+        try:
+            top, mid, hair_color, cloth_color = struct.unpack_from("<HHHH", d, 37 if walk else 33)
+            guild, emblem = struct.unpack_from("<Ih", d, 49 if walk else 45)
+            out[struct.unpack_from("<I", d, 5)[0]] = dict(
+                level=struct.unpack_from("<h", d, 71 if walk else 65)[0], guild=guild, emblem=emblem,
+                sex=d[62 if walk else 58], head_top=top, head_mid=mid,
+                head_bottom=struct.unpack_from("<H", d, 31)[0], robe=struct.unpack_from("<H", d, 47 if walk else 43)[0],
+                hair=struct.unpack_from("<H", d, 21)[0], hair_color=hair_color, cloth_color=cloth_color)
+        except (struct.error, IndexError):
+            continue
     return out
 
 
@@ -988,8 +1122,8 @@ def parse_party_member(d):
     """0x0ae4: dict(aid, job, level, map, online, leader, name, party) de um membro do grupo. O jogo manda 0 no
     campo de líder para o líder."""
     try:
-        aid, _gid, leader, job, level, _x, _y, offline = struct.unpack_from("<IIIhhhhB", d, 2)
-        return dict(aid=aid, job=job, level=level, online=not offline, leader=leader == 0,
+        aid, gid, leader, job, level, _x, _y, offline = struct.unpack_from("<IIIhhhhB", d, 2)
+        return dict(aid=aid, gid=gid, job=job, level=level, online=not offline, leader=leader == 0,
                     party=decode_name(d[23:47]), name=decode_name(d[47:71]), map=_gat(d[71:87]) if not offline else "")
     except struct.error:
         return None
@@ -1050,17 +1184,31 @@ def parse_ground_unit_old(d):
 
 def spawn_extra(pid, d):
     """O resto do pacote de aparecer de um jogador: dict(level, guild, emblem, sex, weapon, shield, head_top,
-    head_mid, head_bottom, robe). No andando (0x09fd) o tempo do passo entra depois do chapéu de baixo."""
+    head_mid, head_bottom, robe, hair, hair_color, cloth_color). No andando (0x09fd) o tempo do passo entra depois
+    do chapéu de baixo. O cabelo e as cores (2026-12-05, para desenhar o personagem na aba Dano): cabelo no byte 25,
+    as paletas do cabelo e da roupa depois do chapéu do meio (8 replays, 53 jogadores: cabelos 1 a 42, cores 0 a 8,
+    e o mesmo valor no pacote parado e no andando em 852 de 852)."""
     try:
         walk = pid in (P_SPAWN_WALK, P_SPAWN_NEW)
         tail = 69 if pid == P_SPAWN_STAND else (75 if walk else 68)
         weapon, shield, bottom = struct.unpack_from("<IIH", d, 27)
-        top, mid = struct.unpack_from("<HH", d, 41 if walk else 37)
+        top, mid, hair_color, cloth_color = struct.unpack_from("<HHHH", d, 41 if walk else 37)
         robe = struct.unpack_from("<H", d, 51 if walk else 47)[0]
         guild, emblem = struct.unpack_from("<Ih", d, 53 if walk else 49)
         return dict(level=struct.unpack_from("<h", d, tail)[0], guild=guild, emblem=emblem, sex=d[66 if walk else 62],
-                    weapon=weapon, shield=shield, head_top=top, head_mid=mid, head_bottom=bottom, robe=robe)
+                    weapon=weapon, shield=shield, head_top=top, head_mid=mid, head_bottom=bottom, robe=robe,
+                    hair=struct.unpack_from("<H", d, 25)[0], hair_color=hair_color, cloth_color=cloth_color)
     except (struct.error, IndexError):
+        return None
+
+
+def spawn_level(pid, d):
+    """O nível da unidade no pacote de aparecer (o mesmo campo dos jogadores; conferido em 14 mil aparições de
+    monstros com XP na tabela: sempre igual ao nível dela), ou None."""
+    try:
+        tail = 69 if pid == P_SPAWN_STAND else (75 if pid in (P_SPAWN_WALK, P_SPAWN_NEW) else 68)
+        return struct.unpack_from("<h", d, tail)[0]
+    except struct.error:
         return None
 
 

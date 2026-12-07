@@ -6,10 +6,12 @@ de ouvido qual efeito avisou mesmo com vários na lista; o tom (grave, médio, a
 qualquer um deles. Nada é lido do disco: o som sai das contas abaixo e fica guardado depois da primeira vez.
 """
 
+import array
 import math
 import os
 import random
 import struct
+import sys
 import threading
 import time
 
@@ -101,8 +103,11 @@ def wav(key=DEFAULT, tone="medio", volume=40):
 # A pessoa escolhe uma pasta; os .wav e .mp3 que estão nela (não nas subpastas) viram sons para os efeitos
 # acompanhados e para os itens marcados. Limites: até CUSTOM_MAX_BYTES por arquivo e no máximo CUSTOM_MAX_S tocando
 # (um aviso comprido atropela o próximo); o volume do programa vale para eles, o tom não (é o som da pessoa). O WAV é
-# lido aqui (PCM de 8, 16, 24 ou 32 bits, ou ponto flutuante de 32) e tocado da memória como os sons gerados; o MP3
-# toca pelo MCI do Windows. Arquivo que sumiu ou não dá para ler: toca o som padrão no lugar.
+# lido aqui (PCM de 8, 16, 24 ou 32 bits, ou ponto flutuante de 32) e o MP3 é decodificado pelo codec do próprio
+# Windows (ACM); os dois tocam da memória, como os sons gerados, com o volume aplicado nas amostras e levados ao nível
+# do som padrão do programa (ref_level): um arquivo gravado alto não sai mais alto que os outros avisos. Só se o
+# Windows não tiver o codec o MP3 toca pelo MCI (aí o volume é o que o Windows obedecer). Arquivo que sumiu ou não dá
+# para ler: toca o som padrão no lugar.
 
 CUSTOM_EXT = (".wav", ".mp3")
 CUSTOM_MAX_BYTES = 10 * 1024 * 1024
@@ -111,6 +116,10 @@ CUSTOM_MAX_FILES = 200
 CUSTOM_PREFIX = "file:"
 _FILES = {}                   # pasta -> (marca da pasta, [(chave, nome)])
 _CUSTOM_WAV = {}              # (caminho, tamanho, data, volume) -> WAV pronto
+_CUSTOM_PCM = {}              # (caminho, tamanho, data) -> (canais, taxa, amostras, cortado, nível, pico) ou False
+LEVEL_BLOCK_S, LEVEL_BLOCKS = 0.05, 6     # o nível de um som: o trecho de 0,3 s mais forte dele
+PEAK_MAX = 32000              # o som levado ao nível do programa nunca passa disto (sem estourar)
+_REF = []
 
 
 def is_custom(key):
@@ -223,9 +232,207 @@ def wav_pcm16(data):
     return chans, rate, pcm
 
 
+_MP3_RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
+_MP3_KBPS = {True: (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+             False: (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)}
+
+
+def _mp3_head(data, pos):
+    """(versão, taxa, canais, kbps, tamanho do quadro) do cabeçalho de quadro MPEG Layer III em pos, ou None."""
+    if pos < 0 or pos + 4 > len(data) or data[pos] != 0xFF or (data[pos + 1] & 0xE0) != 0xE0:
+        return None
+    b1, b2, b3 = data[pos + 1], data[pos + 2], data[pos + 3]
+    ver, layer, bri, sri = (b1 >> 3) & 3, (b1 >> 1) & 3, b2 >> 4, (b2 >> 2) & 3
+    if ver == 1 or layer != 1 or bri in (0, 15) or sri == 3:
+        return None
+    rate, kbps = _MP3_RATES[ver][sri], _MP3_KBPS[ver == 3][bri]
+    size = (144000 if ver == 3 else 72000) * kbps // rate + ((b2 >> 1) & 1)
+    return ver, rate, (1 if (b3 >> 6) == 3 else 2), kbps, size
+
+
+def mp3_start(data):
+    """(posição do primeiro quadro, taxa, canais, kbps, tamanho do quadro) de um MP3, ou None. Pula a etiqueta ID3 e
+    só aceita um quadro seguido de outro igual (bytes soltos parecidos com um cabeçalho não enganam)."""
+    pos = 0
+    if data[:3] == b"ID3" and len(data) > 10:
+        pos = 10 + ((data[6] & 0x7F) << 21 | (data[7] & 0x7F) << 14 | (data[8] & 0x7F) << 7 | (data[9] & 0x7F))
+        if data[5] & 0x10:
+            pos += 10
+    end = min(len(data) - 4, pos + (1 << 20))
+    while 0 <= pos < end:
+        pos = data.find(b"\xff", pos, end)
+        if pos < 0:
+            return None
+        h = _mp3_head(data, pos)
+        if h is not None:
+            nxt = _mp3_head(data, pos + h[4])
+            if (nxt is not None and nxt[:3] == h[:3]) or pos + h[4] >= len(data) - 4:
+                return (pos,) + h[1:]
+        pos += 1
+    return None
+
+
+def mp3_pcm16(data, max_s=CUSTOM_MAX_S):
+    """(canais, taxa, amostras de 16 bits como bytes) de um MP3, decodificado pelo codec MP3 do próprio Windows (ACM),
+    só o começo (um pouco mais que max_s, se o arquivo for mais comprido). None se não é um MP3 ou se o Windows não
+    tem o codec."""
+    info = mp3_start(data)
+    if info is None:
+        return None
+    pos, rate, chans, kbps, frame = info
+    try:
+        import ctypes
+        acm = ctypes.windll.msacm32
+    except (ImportError, AttributeError, OSError):
+        return None
+    ptr = ctypes.c_void_p
+
+    class WFX(ctypes.Structure):
+        _pack_ = 1
+        _fields_ = [("tag", ctypes.c_ushort), ("chans", ctypes.c_ushort), ("rate", ctypes.c_uint),
+                    ("bytes_s", ctypes.c_uint), ("align", ctypes.c_ushort), ("bits", ctypes.c_ushort),
+                    ("extra", ctypes.c_ushort)]
+
+    class MP3(ctypes.Structure):
+        _pack_ = 1
+        _fields_ = [("wfx", WFX), ("id", ctypes.c_ushort), ("flags", ctypes.c_uint), ("block", ctypes.c_ushort),
+                    ("frames", ctypes.c_ushort), ("delay", ctypes.c_ushort)]
+
+    class HDR(ctypes.Structure):
+        _pack_ = 1
+        _fields_ = [("size", ctypes.c_uint), ("status", ctypes.c_uint), ("user", ctypes.c_size_t),
+                    ("src", ptr), ("src_len", ctypes.c_uint), ("src_used", ctypes.c_uint),
+                    ("src_user", ctypes.c_size_t), ("dst", ptr), ("dst_len", ctypes.c_uint),
+                    ("dst_used", ctypes.c_uint), ("dst_user", ctypes.c_size_t),
+                    ("reserved", ctypes.c_uint * (15 if ctypes.sizeof(ptr) == 8 else 10))]
+
+    src = MP3(WFX(0x55, chans, rate, kbps * 125, 1, 0, 12), 1, 2, max(1, frame), 1, 1393)
+    dst = WFX(1, chans, rate, rate * chans * 2, chans * 2, 16, 0)
+    has = ptr()
+    acm.acmStreamOpen.argtypes = [ctypes.POINTER(ptr), ptr, ptr, ptr, ptr, ctypes.c_size_t, ctypes.c_size_t,
+                                  ctypes.c_uint]
+    acm.acmStreamSize.argtypes = [ptr, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint), ctypes.c_uint]
+    for fn in (acm.acmStreamPrepareHeader, acm.acmStreamConvert, acm.acmStreamUnprepareHeader):
+        fn.argtypes = [ptr, ptr, ctypes.c_uint]
+    acm.acmStreamClose.argtypes = [ptr, ctypes.c_uint]
+    if acm.acmStreamOpen(ctypes.byref(has), None, ctypes.byref(src), ctypes.byref(dst), None, 0, 0, 0) != 0:
+        return None
+    out = []
+    try:
+        chunk = 32768
+        need = ctypes.c_uint(0)
+        if acm.acmStreamSize(has, chunk, ctypes.byref(need), 0) != 0 or not need.value:
+            return None
+        sbuf = ctypes.create_string_buffer(chunk)
+        dbuf = ctypes.create_string_buffer(need.value)
+        hdr = HDR()
+        hdr.size = ctypes.sizeof(HDR)
+        hdr.src, hdr.src_len = ctypes.cast(sbuf, ptr), chunk
+        hdr.dst, hdr.dst_len = ctypes.cast(dbuf, ptr), need.value
+        if acm.acmStreamPrepareHeader(has, ctypes.byref(hdr), 0) != 0:
+            return None
+        try:
+            want = int(rate * max_s) * chans * 2
+            got, first = 0, True
+            while pos < len(data) and got <= want:
+                part = data[pos:pos + chunk]
+                ctypes.memmove(sbuf, part, len(part))
+                hdr.src_len, hdr.src_used, hdr.dst_used = len(part), 0, 0
+                last = pos + len(part) >= len(data)
+                flags = (0x10 if first else 0) | (0x20 if last else 0x04)      # START, END ou BLOCKALIGN
+                if acm.acmStreamConvert(has, ctypes.byref(hdr), flags) != 0:
+                    break
+                first = False
+                if hdr.dst_used:
+                    out.append(dbuf.raw[:hdr.dst_used])
+                    got += hdr.dst_used
+                if last:
+                    break
+                pos += hdr.src_used or len(part)      # nada consumido: lixo no meio do arquivo, segue adiante
+        finally:
+            hdr.src_len, hdr.dst_len = chunk, need.value
+            acm.acmStreamUnprepareHeader(has, ctypes.byref(hdr), 0)
+    finally:
+        acm.acmStreamClose(has, 0)
+    pcm = b"".join(out)
+    pcm = pcm[:len(pcm) // (2 * chans) * (2 * chans)]
+    return (chans, rate, pcm) if pcm else None
+
+
+def _samples(pcm):
+    a = array.array("h")
+    a.frombytes(pcm[:len(pcm) // 2 * 2])
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a
+
+
+def loud_level(samples, chans, rate):
+    """(nível, pico) de um som em amostras de 16 bits: o nível é a média quadrática do trecho de 0,3 s mais forte (o
+    silêncio do começo ou do fim de um arquivo não muda o nível dele)."""
+    block = max(1, int(rate * LEVEL_BLOCK_S)) * max(1, chans)
+    sums = [sum(v * v for v in samples[i:i + block]) for i in range(0, len(samples), block)]
+    if not sums:
+        return 0.0, 0
+    k = min(LEVEL_BLOCKS, len(sums))
+    best = max(sum(sums[i:i + k]) for i in range(len(sums) - k + 1))
+    return (best / float(min(len(samples), block * k))) ** 0.5, max(max(samples), -min(samples))
+
+
+def ref_level():
+    """O nível do som padrão do programa no volume 100: os sons da pessoa são levados a ele, para o mesmo volume soar
+    parecido num som do programa e num arquivo dela."""
+    if not _REF:
+        chans, rate, pcm = wav_pcm16(wav(DEFAULT, "medio", 100))
+        _REF.append(loud_level(_samples(pcm), chans, rate)[0] or 1.0)
+    return _REF[0]
+
+
+def custom_pcm(path):
+    """(canais, taxa, amostras, cortado?, nível, pico) do som da pessoa (.wav ou .mp3), só os primeiros CUSTOM_MAX_S;
+    None se não deu para ler (formato estranho, ou MP3 num Windows sem o codec)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    ck = (path, st.st_size, st.st_mtime_ns)
+    if ck in _CUSTOM_PCM:
+        return _CUSTOM_PCM[ck] or None
+    try:
+        with open(path, "rb") as f:
+            data = f.read(CUSTOM_MAX_BYTES + 1)
+    except OSError:
+        return None
+    got = None
+    if len(data) <= CUSTOM_MAX_BYTES:
+        try:
+            got = mp3_pcm16(data) if path.lower().endswith(".mp3") else wav_pcm16(data)
+        except Exception:  # noqa: BLE001 - arquivo estranho: toca o som padrão (ou o MP3 pelo Windows)
+            got = None
+    out = False
+    if got is not None:
+        chans, rate, pcm = got
+        frames = len(pcm) // (2 * chans)
+        keep = min(frames, int(rate * CUSTOM_MAX_S))
+        a = _samples(pcm[:keep * chans * 2])
+        if len(a):
+            out = (chans, rate, a, keep < frames) + loud_level(a, chans, rate)
+    if len(_CUSTOM_PCM) > 6:
+        _CUSTOM_PCM.clear()
+    _CUSTOM_PCM[ck] = out
+    return out or None
+
+
+def custom_gain(level, peak, volume):
+    """Por quanto multiplicar as amostras de um som da pessoa: o volume pedido (0–100) vezes o que o leva ao nível do
+    som padrão do programa, sem deixar o pico estourar."""
+    gain = max(0, min(100, int(volume))) / 100.0 * (ref_level() / level if level > 0 else 1.0)
+    return min(gain, PEAK_MAX / float(peak)) if peak > 0 else gain
+
+
 def custom_wav(path, volume=40):
-    """O WAV da pessoa pronto para tocar da memória: em 16 bits, cortado em CUSTOM_MAX_S (com um fim suave) e no
-    volume pedido (0–100). None se não deu para ler."""
+    """O som da pessoa (.wav ou .mp3) pronto para tocar da memória: em 16 bits, cortado em CUSTOM_MAX_S (com um fim
+    suave), no nível dos sons do programa e no volume pedido (0–100). None se não deu para ler."""
     try:
         st = os.stat(path)
     except OSError:
@@ -234,24 +441,19 @@ def custom_wav(path, volume=40):
     ck = (path, st.st_size, st.st_mtime_ns, volume)
     if ck in _CUSTOM_WAV:
         return _CUSTOM_WAV[ck]
-    try:
-        with open(path, "rb") as f:
-            data = f.read(CUSTOM_MAX_BYTES + 1)
-    except OSError:
-        return None
-    got = wav_pcm16(data) if len(data) <= CUSTOM_MAX_BYTES else None
+    got = custom_pcm(path)
     if got is None:
         return None
-    chans, rate, pcm = got
-    frames = len(pcm) // (2 * chans)
-    keep = min(frames, int(rate * CUSTOM_MAX_S))
-    n = keep * chans
-    gain = volume / 100.0
-    out = [int(v * gain) for v in struct.unpack("<%dh" % n, pcm[:n * 2])]
-    fade = int(rate * 0.012) * chans if keep < frames else 0        # cortado: some aos poucos, sem estalo
+    chans, rate, a, cut, level, peak = got
+    gain = custom_gain(level, peak, volume)
+    out = array.array("h", [int(v * gain) for v in a])
+    n = len(out)
+    fade = int(rate * 0.012) * chans if cut else 0                  # cortado: some aos poucos, sem estalo
     for i in range(max(0, n - fade), n):
         out[i] = int(out[i] * (n - i) / float(fade))
-    body = struct.pack("<%dh" % n, *out)
+    if sys.byteorder == "big":
+        out.byteswap()
+    body = out.tobytes()
     head = (b"RIFF" + struct.pack("<I", 36 + len(body)) + b"WAVEfmt "
             + struct.pack("<IHHIIHH", 16, 1, chans, rate, rate * 2 * chans, 2 * chans, 16)
             + b"data" + struct.pack("<I", len(body)))
@@ -266,8 +468,9 @@ _MCI_N = [0]
 
 
 def play_mp3(path, volume=40):
-    """Toca um MP3 pelo MCI do Windows. Bloqueia até acabar ou até CUSTOM_MAX_S (chame numa thread). False se o
-    Windows não conseguiu abrir o arquivo."""
+    """Toca um MP3 pelo MCI do Windows: só para quando o codec não está lá e o MP3 não pôde virar amostras
+    (custom_wav). Bloqueia até acabar ou até CUSTOM_MAX_S (chame numa thread). False se o Windows não conseguiu abrir
+    o arquivo."""
     try:
         import ctypes
         mci = ctypes.windll.winmm.mciSendStringW

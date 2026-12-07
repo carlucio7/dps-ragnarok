@@ -311,6 +311,21 @@ class Tracker:
             self.entries.append((t, item, qty, "other"))
         self.version += 1
 
+    def reset(self):
+        """O Zerar: a contagem da produção recomeça daqui (o usuário, 2026-12-06: "O botão zerar no modo produção não
+        funciona": o Zerar só apagava o dano). Somem as criações, as falhas, os avisos de material e de espaço, o que
+        entrou na bolsa, as compras, os tempos de resposta, os picos e as quebras. Fica o que é estado do jogo e não
+        contagem: a bolsa, os preços vistos nas lojas, os níveis das skills, o zeny e o que está no meio do caminho
+        (o material já gasto de uma criação ainda sem produto, o clique ainda sem resposta)."""
+        self.crafts, self.fails, self.no_mat, self.no_room = [], [], [], []
+        self.ok_msgs = 0
+        self.entries, self.buys, self.uses = [], [], []
+        self.shop_t, self.move_t = [], []
+        self.rtt, self.slow, self.breaks = [], [], []
+        self._cache = {}
+        self.__dict__.pop("_pcache", None)
+        self.version += 1
+
     # ------------------------------------------------------------ consultas
 
     def bag_count(self, item):
@@ -1386,6 +1401,8 @@ class History:
     automaticamente e podem ser visto lá. Como na aba testes"): um resumo por gravação com criação, a mais nova
     primeiro, em producao.json ao lado da configuração. `version` muda a cada mudança (a aba se refaz)."""
 
+    KEEP = ("label", "group")     # o que o usuário escreveu no resumo: o nome e o grupo (2026-12-05)
+
     def __init__(self, path):
         self.path = path
         self.records = []
@@ -1418,6 +1435,9 @@ class History:
         for i, r in enumerate(self.records):
             if r.get("key") == rec.get("key"):
                 rec["id"] = r["id"]
+                for k in self.KEEP:             # o nome e o grupo que o usuário deu seguem com o resumo refeito
+                    if r.get(k) and not rec.get(k):
+                        rec[k] = r[k]
                 self.records[i] = rec
                 break
         else:
@@ -1436,6 +1456,35 @@ class History:
 
     def get(self, rid):
         return next((r for r in self.records if r["id"] == rid), None)
+
+    def tag(self, ids, **fields):
+        """Dá o nome (label) e/ou o grupo (group) a estes resumos; em branco tira."""
+        ids = set(ids)
+        for r in self.records:
+            if r["id"] in ids:
+                for k, v in fields.items():
+                    if k not in self.KEEP:
+                        continue
+                    if v:
+                        r[k] = v
+                    else:
+                        r.pop(k, None)
+        self.save()
+
+    def groups(self):
+        """Os grupos em uso, em ordem alfabética."""
+        return sorted({r["group"] for r in self.records if r.get("group")}, key=lambda g: g.lower())
+
+
+def history_groups(recs):
+    """[(grupo, [resumos])] dos resumos escolhidos, em ordem alfabética e os sem grupo ("") por último; vazio quando
+    são todos do mesmo grupo (nada a comparar)."""
+    per = {}
+    for r in recs:
+        per.setdefault(r.get("group") or "", []).append(r)
+    if len(per) < 2:
+        return []
+    return sorted(per.items(), key=lambda kv: (kv[0] == "", kv[0].lower()))
 
 
 def history_key(c):

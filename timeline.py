@@ -85,6 +85,10 @@ PHASE_LIMITS = {1: 0.90, 2: 0.60}   # vida que encerra a fase: 90% na 1 (perdeu 
 WINDOW_COLOR = "#bfdbfe"      # azul bem claro (o usuário: "Tente um azul claro, branco ou algo próximo")
 DEATH_COLOR = "#f87171"
 BLESS_COLOR = "#fcd34d"       # Bênção da Natureza (Animista), no membro do grupo que a recebeu
+# conjurações interrompidas: a parada (0x01b9) contra a conjuração que corria e o golpe que quem conjurava levou
+CAST_STOP_SLACK = 300         # a parada chega até isto depois do fim previsto da conjuração
+CAST_HIT_MS = 1500            # o golpe que interrompe: até 1,5 s antes da parada (e até 50 ms depois dela)
+CAST_MID_MS = 100             # parada a mais que isto do fim: a conjuração parou no meio
 
 
 def clock(c, aids):
@@ -198,6 +202,61 @@ def boss_effect(c, u, tgt):
         return True, _("tirou equipamento sombrio por %s") % dd._secs(max(lens))
     return False, (_("nada tirou (com Proteção Shadow)") if _has(c, tgt, (SHADOW_GUARD,), u[0])
                    else _("nada tirou"))
+
+
+def cast_breaks(c, t0, t1):
+    """Conjurações que pararam sem a skill sair em [t0, t1]: [dict(t, who, src, skill, dst, start, ms, hit)], com
+    hit = o golpe que interrompeu (um meter.Hit) ou None (parou sem ataque à vista: quem conjurava cancelou ou perdeu
+    o alvo). Medido em 60 replays (2026-12-05): o golpe que interrompe chega junto com a parada (monstros: 44 de 47
+    entre 0 e 20 ms; jogadores: até 100 ms, ou 0,3 a 1,5 s antes quando o dano só entra no fim do movimento de quem
+    bate; no mesmo teste 3 s antes, ao acaso, quase nenhum golpe). Nas conjurações muito curtas o servidor manda a
+    parada no fim de várias, com a skill saindo ou não: essas só entram com um golpe no instante da parada."""
+    stops = [(t, who) for t, who in c.cast_stops if t0 <= t <= t1]
+    if not stops:
+        return []
+    whos = {w for _t, w in stops}
+    casts = collections.defaultdict(list)          # quem -> conjurações dele, na ordem
+    for u in c.casts:
+        if u[2] in whos:
+            casts[u[2]].append(u)
+    lo, hi = t0 - 60000, t1 + 1000
+    taken = collections.defaultdict(list)          # quem -> golpes com dano que levou
+    done = collections.defaultdict(list)           # quem -> (instante, skill) do que saiu de fato
+    for h in c.hits:
+        if h.t < lo or h.t > hi:
+            continue
+        if h.dst_raw in whos and not h.miss and h.dmg > 0:
+            taken[h.dst_raw].append(h)
+        if h.raw in whos and h.skill:
+            done[h.raw].append((h.t, h.skill))
+    for u in c.uses:
+        if u[2] in whos and lo <= u[0] <= hi:
+            done[u[2]].append((u[0], u[4]))
+    out = []
+    for t, who in stops:
+        mine = casts.get(who, ())
+        k = bisect.bisect_right([u[0] for u in mine], t) - 1
+        if k < 0 or t > mine[k][0] + mine[k][5] + CAST_STOP_SLACK:
+            continue                               # parada sem conjuração conhecida: nada a dizer
+        u = mine[k]
+        start, skill, ms = u[0], u[4], u[5]
+        until = t + CAST_STOP_SLACK
+        if k + 1 < len(mine):
+            until = min(until, mine[k + 1][0] - 1)  # o que sai depois da conjuração seguinte é dela
+        if any(s == skill and start <= ut <= until for ut, s in done.get(who, ())):
+            continue                               # a skill saiu: a parada só fechou a barra
+        hit = None
+        for h in reversed(taken.get(who, ())):
+            if h.t <= t + 50:
+                hit = h if h.t >= t - CAST_HIT_MS else None
+                break
+        mid = start + ms - t > CAST_MID_MS
+        if hit is not None and not mid and t - hit.t > CAST_MID_MS:
+            hit = None
+        if hit is None and not mid:
+            continue
+        out.append(dict(t=t, who=who, src=u[1], skill=skill, dst=u[3], start=start, ms=ms, hit=hit))
+    return out
 
 
 def strength(pct):
@@ -766,6 +825,28 @@ def build(c, key, rng=None):
             else:
                 ev(u[0], "mobskill", "mobskills", None, what, tgt)
                 events[-1].update(who=c.name_of(u[2]), mob=True, target=u[3])
+    # a conjuração que parou no meio (o usuário, 2026-12-05: "mostre se o cast foi interrompido por algum ataque"):
+    # uma linha no instante da parada, com o golpe que interrompeu e quem deu
+    for b in cast_breaks(c, t0, t1):
+        h, parts = b["hit"], []
+        if h is not None:
+            what = _("conjuração de %s interrompida") % meter.skill_name(b["skill"])
+            parts.append(_("por %s de %s (%s)") % (meter.skill_name(h.skill) if h.skill else _("ataque básico"),
+                                                   c.name_of(h.src), an._full(h.dmg)))
+            if b["t"] - h.t > CAST_MID_MS:
+                parts.append(_("golpe %s antes") % dd._secs(b["t"] - h.t))
+        else:
+            what = _("conjuração de %s cancelada") % meter.skill_name(b["skill"])
+            parts.append(_("sem ataque à vista"))
+        if b["start"] + b["ms"] - b["t"] > CAST_MID_MS:
+            parts.append(_("aos %s de %s") % (dd._secs(b["t"] - b["start"]), dd._secs(b["ms"])))
+        other = h.src if h is not None else b["dst"]
+        if b["who"] in pset or c.is_friendly(b["who"]):
+            ev(b["t"], "pskill", "pskills", b["src"] if b["src"] in pset else b["who"], what, " · ".join(parts))
+            events[-1]["target"] = other
+        else:
+            ev(b["t"], "mobskill", "mobskills", None, what, " · ".join(parts))
+            events[-1].update(who=c.name_of(b["who"]), mob=True, target=other)
     for e_ in events:
         if e_["kind"] in ("boss", "reflect"):
             e_["mob"] = True

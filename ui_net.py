@@ -1,0 +1,913 @@
+# -*- coding: utf-8 -*-
+"""A captura de rede (teste) no widget: ligar e desligar o processo de captura (netrun), seguir a sessão certa
+quando há mais de um jogo aberto, a linha de estado do rodapé, o menu e as janelas (relatório, exportar, converter).
+
+O widget não captura nada: ele só abre o processo de captura e segue os .rrf que esse processo escreve, do mesmo
+jeito que segue uma gravação do jogo. Com a captura ligada, a sessão da rede tem preferência sobre uma gravação que
+o jogo esteja fazendo ao mesmo tempo.
+"""
+
+import os
+import shutil
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+import netcap
+import netrun
+from i18n import _
+from netsession import WHY_RESTART
+
+CHECK_S = 1.0                 # de quanto em quanto tempo o widget lê o estado da captura
+START_WAIT_S = 30.0           # depois de mandar ligar: quanto esperar o processo dar sinal (a pergunta do Windows)
+STOP_WAIT_S = 8.0             # depois de mandar parar: quanto esperar o processo fechar as sessões e sair
+TOGGLE_S = 0.8                # dois cliques seguidos no botão do rodapé (um clique duplo) valem um só
+HEAL_MAX = 3                  # vezes que o widget religa sozinho uma captura que parou sem ninguém pedir
+GONE_TICKS = 3                # leituras seguidas sem o jogo escolhido na lista de processos para dá-lo como fechado
+NPCAP_URL = "https://npcap.com/#download"      # a página do Npcap, na parte do instalador
+NPCAP_POLL_MS = 1500          # com a janela do Npcap aberta: de quanto em quanto tempo olhar se ele foi instalado
+CLEAN = (("padrao", "Compactar depois de 2 dias; apagar depois de 30 dias ou acima de 2 GB"),
+         ("compactar", "Só compactar depois de 2 dias (nunca apagar)"), ("nada", "Não mexer"))
+
+
+def init(app, cfg_dir, auto=True):
+    # client: o jogo aberto (processo) que o widget segue, de sessão em sessão; auto: a pessoa escolheu "o mais
+    # ativo"; asked: a lista de personagens já foi respondida; stopping: mandou parar e o processo ainda está
+    # fechando (até quando esperar); again: ligar de novo assim que ele acabar; clicked: o último clique no botão
+    app.net = dict(dir=cfg_dir, st=None, at=0.0, starting=0.0, msg="", choice=None, busy="", client=None, auto=False,
+                   asked=False, stopping=0.0, again=False, clicked=0.0, heals=0)
+    if auto and app.cfg.get("net_on"):
+        start(app, ask=False)
+
+
+def running(app):
+    """A captura está rodando (ou acabou de ser ligada e ainda não deu sinal)? Depois de mandar parar, não: o botão
+    do rodapé já vira o de ligar, mesmo com o processo ainda fechando as sessões."""
+    n = getattr(app, "net", None)
+    return bool(n and (n["starting"] or (n["st"] is not None and not n["stopping"])))
+
+
+def ckey(s):
+    """De qual jogo aberto é a sessão `s` (uma linha do estado da captura): o processo do jogo. O widget segue o
+    jogo, e não só a sessão: trocar de personagem no mesmo jogo continua nele, sem pular para outro jogo aberto.
+    Sem o processo (captura tocada de arquivo, estado de uma versão antiga), cada sessão é um jogo."""
+    return s.get("client") or "s:" + os.path.normcase(s.get("path") or "")
+
+
+def _rate(s):
+    return (s.get("rate") or 0, s.get("started") or 0)
+
+
+def follow(n, want, st, live):
+    """Qual sessão o widget mostra: o caminho dela, ou None. `live`: {caminho: linha} das sessões abertas.
+
+    1. Com um jogo escolhido (n["client"]): a sessão aberta dele, a mais nova. Sem nenhuma (o jogo está na tela de
+       personagens), fica na que acabou, à espera da próxima dele; só quando o jogo fecha a escolha acaba.
+    2. A pessoa escolheu "o mais ativo": o que mais recebe pacotes, sem ficar pulando (só troca quando outro está
+       bem mais ativo).
+    3. Sem escolha: o personagem guardado de outra vez, se está aberto, ou o único jogo aberto; o jogo dele passa a
+       ser o escolhido. Com mais de um e nenhuma escolha, a lista aparece (picker); até lá, o que já estava."""
+    held = n.get("client")
+    if held is not None:
+        mine = [s for s in live.values() if ckey(s) == held]
+        if mine:
+            n["gone"] = 0
+            return max(mine, key=lambda s: s.get("started") or 0)["path"]
+        clients = st.get("clients")
+        if isinstance(clients, list):
+            # uma leitura sem o jogo não basta (a lista de processos do Windows pode falhar uma vez): sem isso o
+            # widget soltaria a escolha e pularia para o personagem de outro jogo
+            n["gone"] = 0 if held in clients else (n.get("gone") or 0) + 1
+            if n["gone"] < GONE_TICKS:
+                return n["choice"]
+        n["client"] = None                        # o jogo fechou: quem seguir volta a ser pergunta
+        n["asked"] = False
+        n["gone"] = 0
+    if not live:
+        return n["choice"]
+    cur = live.get(os.path.normcase(n["choice"])) if n["choice"] else None
+    if n.get("auto"):
+        best = max(live.values(), key=_rate)
+        pick = cur if cur is not None and ((cur.get("rate") or 0) * 5 >= (best.get("rate") or 0)) else best
+        return pick["path"]
+    named = next((s for s in live.values() if want and s.get("name") == want), None)
+    if named is not None:
+        n["asked"] = True                         # a escolha de outra vez vale: não pergunta de novo
+    elif len(live) == 1:
+        named = next(iter(live.values()))
+    if named is not None:
+        n["client"] = ckey(named)
+        return named["path"]
+    return (cur or max(live.values(), key=_rate))["path"]
+
+
+def tick(app, now):
+    """Lê o estado que o processo de captura escreveu e diz ao Watcher o que seguir."""
+    n = app.net
+    if now - n["at"] < CHECK_S:
+        return
+    n["at"] = now
+    st = netrun.status(n["dir"], now)
+    if n["stopping"]:
+        # mandou parar: até o processo dizer que parou, o widget não mexe em nada (os últimos pacotes ainda entram
+        # nos arquivos). Se pediram para ligar de novo nesse meio, liga assim que ele acabar
+        if st is not None and now < n["stopping"]:
+            return
+        n["stopping"] = 0.0
+        if st is None and n["again"]:
+            n["again"] = False
+            _launch(app)
+            st = None
+        n["again"] = False
+        app.dirty = True
+    was, n["st"] = n["st"], st
+    w = app.watcher
+    if st is None:
+        if w.net_dir is not None or w.net_live or w.net_choice:
+            w.net_closed |= w.net_live              # a captura parou: as sessões dela acabaram
+            w.net_dir, w.net_live, w.net_choice = None, set(), None
+            w.refresh_folders()
+        if n["starting"] and now > n["starting"]:
+            n["starting"] = 0.0
+            last = netrun.last_status(n["dir"]) or {}
+            n["msg"] = "; ".join(last.get("errors") or []) or _("a captura não começou (o Windows não liberou?)")
+            app.dirty = True
+        if was is not None:
+            n["choice"] = None
+            app.dirty = True
+            if app.cfg.get("net_on") and not n["starting"]:
+                # parou sem ninguém pedir (o processo caiu, ou era de um widget que já fechou): liga de novo,
+                # desde que isso não faça o Windows perguntar nada
+                if n["heals"] < HEAL_MAX and not netrun.needs_admin():
+                    n["heals"] += 1
+                    _launch(app)
+                else:
+                    n["msg"] = _("a captura parou sozinha: ligue de novo no botão")
+        return
+    if n["starting"]:
+        n["starting"], n["msg"] = 0.0, ""
+        app.dirty = True
+    if w.net_dir != st.get("out"):
+        w.net_dir = st.get("out")
+        w.refresh_folders()
+    live = {os.path.normcase(s["path"]): s for s in st.get("sessions") or () if s.get("path") and not s.get("ended")}
+    w.net_closed = (w.net_closed | w.net_live) - set(live)
+    w.net_live = set(live)
+    if len(live) != n.get("seen_live"):           # entrou ou saiu um jogo: a lista (se à mostra) muda
+        n["seen_live"] = len(live)
+        app.dirty = True
+    choice = follow(n, app.cfg.get("net_follow") or "", st, live)
+    if choice != n["choice"] or (st.get("errors") or []) != ((was or {}).get("errors") or []):
+        app.dirty = True
+    n["choice"] = choice
+    w.net_choice = choice
+
+
+def button(app, on):
+    """O botão do rodapé: ▶ liga, ■ para. O segundo clique de um clique duplo cairia no botão já trocado e
+    desfaria o primeiro (nos registros de 2026-12-02 a captura ligou e parou 2 s depois): não vale."""
+    n = app.net
+    now = time.time()
+    if now - n["clicked"] < TOGGLE_S:
+        return
+    n["clicked"] = now
+    if on:
+        start(app)
+    else:
+        stop(app)
+
+
+def start(app, ask=True):
+    n = app.net
+    if n["stopping"] or (netrun.status(n["dir"]) is not None and netrun.stopping(n["dir"])):
+        # a captura anterior ainda está fechando (parar e ligar em seguida, ou fechar o programa e abrir de novo):
+        # liga assim que ela acabar, em vez de achar que já está ligada
+        n["stopping"] = n["stopping"] or time.time() + STOP_WAIT_S
+        n["again"] = True
+        n["starting"] = time.time() + START_WAIT_S
+        n["msg"] = ""
+        n["at"] = 0.0
+        app.cfg["net_on"] = True
+        app.save()
+        app.dirty = True
+        return True
+    if netrun.status(n["dir"]) is not None:
+        if not app.cfg.get("net_on"):
+            app.cfg["net_on"] = True
+            app.save()
+        return True
+    if ask and not app.cfg.get("net_seen"):
+        ok = messagebox.askokcancel(
+            _("Captura de rede (teste)"),
+            _("Com a captura de rede o Replay Master lê o que o servidor manda para o jogo direto da rede, sem "
+              "precisar gravar replay.\n\n"
+              "• Só lê: não envia nada e não mexe no jogo nem na memória dele.\n"
+              "• Precisa do Npcap, um driver gratuito. Se ele faltar, o programa mostra onde baixar.\n"
+              "• É um teste: o jogo tem antitrapaça e as regras do servidor não falam de programas assim. O uso é "
+              "por sua conta.\n\nLigar agora?"), parent=app.root)
+        if not ok:
+            return False
+        app.cfg["net_seen"] = True
+        app.save()
+    if ask and npcap_state() == "falta":
+        # sem o Npcap não há captura: a janela que explica, leva à página dele e nota a instalação (o programa
+        # ligando sozinho, ao abrir, só deixa o recado no rodapé: _launch)
+        npcap_help(app, go=True)
+        return False
+    n["heals"] = 0
+    return _launch(app)
+
+
+def _launch(app):
+    """Abre o processo de captura. Quem o widget seguia (o jogo escolhido) continua valendo: a captura nova reconhece
+    as conexões que a anterior seguia, e a sessão do mesmo personagem volta em seguida."""
+    n = app.net
+    if npcap_state() == "falta":                  # sem o Npcap não há o que abrir
+        n["starting"] = 0.0
+        n["msg"] = _("falta o Npcap (clique em ▶)")
+        app.dirty = True
+        return False
+    if not netrun.start(n["dir"]):
+        n["starting"] = 0.0
+        n["msg"] = _("o Windows não liberou a captura como administrador")
+        app.dirty = True
+        return False
+    n["starting"] = time.time() + START_WAIT_S
+    n["msg"] = ""
+    n["at"] = 0.0
+    if not app.cfg.get("net_on"):
+        app.cfg["net_on"] = True
+        app.save()
+    app.dirty = True
+    return True
+
+
+def stop(app):
+    n = app.net
+    alive = netrun.status(n["dir"]) is not None
+    netrun.stop(n["dir"])
+    n["starting"] = 0.0
+    n["again"] = False
+    n["msg"] = ""
+    # o processo leva um instante para fechar as sessões: até ele dizer que parou, o widget espera (tick)
+    n["stopping"] = time.time() + STOP_WAIT_S if alive else 0.0
+    n["at"] = 0.0
+    app.cfg["net_on"] = False
+    app.save()
+    app.dirty = True
+
+
+def toggle(app):
+    if running(app):
+        stop(app)
+    else:
+        start(app)
+
+
+def close(app):
+    """O widget está fechando: a captura para junto (ela também para sozinha quando o widget some)."""
+    n = getattr(app, "net", None)
+    if n and (n["st"] is not None or n["starting"]):
+        netrun.stop(n["dir"])
+
+
+def current(app):
+    """A sessão da rede que o widget está mostrando agora (a linha do estado dela), ou None."""
+    n = getattr(app, "net", None)
+    f = app.watcher.file
+    if not n or n["st"] is None or f is None:
+        return None
+    key = os.path.normcase(f.path)
+    return next((s for s in n["st"].get("sessions") or () if s.get("path") and os.path.normcase(s["path"]) == key), None)
+
+
+def sessions(app):
+    """As sessões que a captura está lendo agora, uma por jogo aberto com personagem (na ordem em que começaram)."""
+    n = getattr(app, "net", None)
+    st = n["st"] if n and not n.get("stopping") else None
+    if not st:
+        return []
+    return sorted((s for s in st.get("sessions") or () if s.get("path") and not s.get("ended")),
+                  key=lambda s: s.get("started") or 0)
+
+
+def label(s):
+    """Como um personagem aparece na lista: nome (se o jogo já disse), classe, nível e mapa."""
+    import meter
+    parts = [s.get("name") or _("(sem nome ainda)")]
+    job = meter.job_name(s["job"]) if s.get("job") else None
+    if job:
+        parts.append(job + ((" %d" % s["level"]) if s.get("level") else ""))
+    if s.get("map"):
+        parts.append(s["map"])
+    return " · ".join(parts)
+
+
+def pick_items(app):
+    """A lista de escolha: [(chave, texto, é o escolhido?)], um por personagem e, no fim, "o mais ativo"."""
+    n = app.net
+    live = sessions(app)
+    want = app.cfg.get("net_follow") or ""
+    held = n.get("client")
+    if held is not None:                          # o jogo escolhido: o personagem que está nele agora (se há)
+        mine = [s for s in live if ckey(s) == held]
+        chosen = os.path.normcase(max(mine, key=lambda s: s.get("started") or 0)["path"]) if mine else "-"
+    elif n.get("auto"):
+        chosen = ""
+    else:
+        chosen = next((os.path.normcase(s["path"]) for s in live if want and s.get("name") == want), "")
+    out = [(os.path.normcase(s["path"]), label(s), os.path.normcase(s["path"]) == chosen) for s in live]
+    return out + [("", _("O mais ativo (automático)"), not chosen)]
+
+
+def picker(app):
+    """A lista de personagens deve aparecer no widget? Com a captura lendo mais de um jogo e sem escolha feita: nem
+    agora, nem guardada de outra vez para um personagem que está aberto."""
+    n = getattr(app, "net", None)
+    if not n or n["st"] is None or n.get("asked") or app.watcher.pinned:
+        return False
+    live = sessions(app)
+    if len(live) < 2:
+        return False
+    want = app.cfg.get("net_follow") or ""
+    return not (want and any(s.get("name") == want for s in live))
+
+
+def choose(app, key):
+    """Escolhe o personagem a acompanhar: `key` é o caminho da sessão dele ("" = o mais ativo, automático). A escolha
+    é o jogo em que ele está: trocando de personagem ali, o widget segue o novo. O nome, quando o jogo já disse,
+    fica guardado para as próximas vezes."""
+    n = app.net
+    s = next((x for x in sessions(app) if os.path.normcase(x["path"]) == key), None) if key else None
+    n["client"] = ckey(s) if s is not None else None
+    n["auto"] = s is None
+    if s is not None:
+        n["choice"] = s["path"]
+    n["asked"] = True
+    n["at"] = 0.0
+    app.cfg["net_follow"] = (s.get("name") or "") if s is not None else ""
+    app.save()
+    app.dirty = True
+
+
+def pick_menu(app, parent=None):
+    """O menu do rodapé: os personagens que a captura está lendo (para trocar) e parar a captura."""
+    m = app.new_menu(parent)
+    items = pick_items(app)
+    var = app.keep(tk.StringVar(app.root, next((k for k, _t, on in items if on), "-")))
+    for key, text, _on in items:
+        m.add_radiobutton(label=text, variable=var, value=key, command=lambda k=key: choose(app, k))
+    cur = current(app)
+    if cur is not None and not cur.get("fresh"):
+        m.add_separator()
+        m.add_command(label=_("Sessão parcial: a captura começou com o jogo já aberto."), state="disabled")
+        m.add_command(label=_("Para a XP ser conferida, entre de novo com o personagem."), state="disabled")
+    m.add_separator()
+    m.add_command(label=_("Parar a leitura pela rede"), command=lambda: stop(app))
+    return m
+
+
+def who_hint(app):
+    """O texto do rodapé com o mouse em cima dele: quem a captura está mostrando e que o clique troca."""
+    cur = current(app)
+    if cur is None:
+        return _("Rede: clique para escolher o personagem") if sessions(app) else None
+    name = cur.get("name") or _("(sem nome ainda)")
+    if not cur.get("fresh"):
+        return _("Rede · %s (sessão parcial) · clique para trocar") % name
+    return _("Rede · %s · clique para trocar de personagem") % name
+
+
+def status_line(app, now):
+    """A linha do rodapé quando a captura manda: (texto, cor, ao vivo?) ou None para a linha de sempre."""
+    n = getattr(app, "net", None)
+    if not n:
+        return None
+    t = app.t
+    w = app.watcher
+    if n["starting"]:
+        return _("Rede: ligando a captura…"), t["muted"], False
+    if n["stopping"]:
+        return _("Rede: parando a captura…"), t["muted"], False
+    if n["st"] is None:
+        if n["msg"] and app.cfg.get("net_on"):
+            return _("Rede: %s") % n["msg"], t["live"], False
+        return None
+    if w.pinned:
+        return None
+    st = n["st"]
+    s = current(app)
+    f = w.file
+    # a sessão que acabou de nascer aparece na pasta antes de o estado da captura (escrito a cada segundo) falar dela
+    fresh = (s is None and f is not None and w.net_dir and w.recording(now)
+             and os.path.normcase(os.path.dirname(f.path)) == os.path.normcase(w.net_dir))
+    if (s is not None and not s.get("ended")) or fresh:
+        name = (s or {}).get("name") or (f.session.player if f is not None and f.ready else "") \
+            or os.path.basename(f.path)
+        if s is not None and s.get("moving"):
+            return _("Rede · %s · trocando de servidor…") % name, t["live"], True
+        return _("Rede · %s") % name, t["live"], True
+    if not st.get("sources"):
+        return _("Rede: %s") % ("; ".join(st.get("errors") or []) or _("nenhuma placa de rede aberta")), t["live"], False
+    if not st.get("game"):
+        return _("Rede ligada · abra o jogo"), t["muted"], False
+    if st.get("waiting"):
+        return _("Rede: use um item ou uma skill (ou troque de mapa) para o programa achar o personagem"), \
+            t["live"], True
+    if s is not None:
+        if s.get("why") == WHY_RESTART:           # o jogo que o widget segue está escolhendo outro personagem
+            return _("Rede · %s · na tela de personagens") % (s.get("name") or _("(sem nome ainda)")), t["muted"], False
+        return _("Rede · sessão encerrada"), t["muted"], False
+    return _("Rede ligada · entre com um personagem"), t["muted"], False
+
+
+def menu(app, parent):
+    m = app.new_menu(parent)
+    n = app.net
+    st = n["st"]
+    on = app.keep(tk.BooleanVar(app.root, running(app)))
+    m.add_checkbutton(label=_("Ler o jogo pela rede, sem gravar replay"), variable=on, command=lambda: toggle(app))
+    if st is not None:
+        live = [s for s in st.get("sessions") or () if not s.get("ended")]
+        m.add_command(label="  " + _("Ligada · %d jogo(s) · %d sessão(ões)") % (st.get("game") or 0, len(live)),
+                      state="disabled")
+        for e in (st.get("errors") or [])[-2:]:
+            m.add_command(label="  " + str(e)[:90], state="disabled")
+        if st.get("dropped"):
+            m.add_command(label="  " + _("%d pacotes perdidos pela placa") % st["dropped"], state="disabled")
+        if live:
+            m.add_cascade(label=_("Personagem"), menu=pick_menu(app, m))
+    elif n["starting"]:
+        m.add_command(label="  " + _("Ligando…"), state="disabled")
+    elif n["msg"]:
+        m.add_command(label="  " + str(n["msg"])[:90], state="disabled")
+    elif netrun.needs_admin():
+        m.add_command(label="  " + _("O Windows vai pedir permissão de administrador"), state="disabled")
+    state = npcap_state()
+    if state == "falta":                          # sem o Npcap não há captura: a janela que leva à página dele
+        m.add_command(label=_("Instalar o Npcap…"), command=lambda: npcap_help(app))
+    elif state == "restrito" and netrun.needs_admin():
+        m.add_command(label=_("Tirar o pedido de administrador…"), command=lambda: npcap_help(app))
+    m.add_separator()
+    m.add_command(label=_("Relatório completo desta sessão…"), command=lambda: report(app))
+    m.add_command(label=_("Salvar cópia para compartilhar…"), command=lambda: export(app, False))
+    m.add_command(label=_("Salvar cópia como o jogo grava (para tentar abrir no jogo)…"),
+                  command=lambda: export(app, True))
+    m.add_command(label=_("Converter captura do Wireshark (.pcapng)…"), command=lambda: convert(app))
+    m.add_separator()
+    m.add_command(label=_("Relatório de teste (XP) desta sessão agora"), command=lambda: test_now(app))
+    m.add_command(label=_("Abrir a pasta dos relatórios de teste"), command=lambda: open_tests(app))
+    m.add_separator()
+    m.add_cascade(label=_("Sessões gravadas"), menu=recent_menu(app, m))
+    cm = app.new_menu(m)
+    cvar = app.keep(tk.StringVar(app.root, app.cfg.get("net_clean") or "padrao"))
+    for key, text in CLEAN:
+        cm.add_radiobutton(label=_(text), variable=cvar, value=key, command=lambda k=key: set_clean(app, k))
+    m.add_cascade(label=_("Sessões antigas"), menu=cm)
+    return m
+
+
+def set_clean(app, policy):
+    """A regra das sessões antigas (netclean): o processo de captura lê na próxima limpeza (uma por hora)."""
+    app.cfg["net_clean"] = policy
+    app.save()
+
+
+def test_now(app):
+    """Grava agora o relatório de teste (nettest) da sessão da rede que o widget está mostrando e abre a pasta."""
+    import nettest
+    from version import VERSION
+    f = app.watcher.file
+    if f is None or not f.ready or not getattr(f.combat, "net", False):
+        messagebox.showinfo(_("Relatório de teste"), _("Abra uma sessão da captura de rede primeiro."),
+                            parent=app.root)
+        return
+    try:
+        nettest.write(f.combat, app.cfg, os.path.dirname(f.path), VERSION, secret=nettest.secret_of(app.net["dir"]))
+        app.dirty = True
+        os.startfile(nettest.out_dir(os.path.dirname(f.path)))
+    except Exception:  # noqa: BLE001
+        import sys
+        app.log_error(*sys.exc_info())
+
+
+def open_tests(app):
+    import nettest
+    folder = nettest.out_dir(netrun.out_dir(app.net["dir"]))
+    try:
+        os.makedirs(folder, exist_ok=True)
+        os.startfile(folder)
+    except OSError:
+        pass
+
+
+def open_packed(app):
+    """Abre de novo uma sessão que a limpeza compactou: extrai para a subpasta "abertas" e mostra no widget."""
+    import netclean
+    path = filedialog.askopenfilename(parent=app.root, title=_("Abrir sessão compactada (.zip)…"),
+                                      initialdir=netrun.out_dir(app.net["dir"]),
+                                      filetypes=[(_("Sessão compactada"), "*.zip")])
+    if not path:
+        return
+    rrf_path = netclean.unpack(path)
+    if rrf_path is None:
+        messagebox.showerror(_("Abrir sessão compactada (.zip)…"), _("Não consegui abrir esse arquivo."),
+                             parent=app.root)
+        return
+    app.watcher.open(rrf_path)
+    app.dirty = True
+
+
+def find_session(app, name, check=None):
+    """O arquivo de uma sessão da captura pelo nome dela, esteja solta na pasta das sessões, já aberta de novo (a
+    subpasta "abertas"), convertida de uma captura, ou compactada pela limpeza (o .zip: extrai para "abertas").
+    `check(caminho)`: é a mesma gravação? None se não achou."""
+    import netclean
+    folder = netrun.out_dir(app.net["dir"])
+    for d in (folder, os.path.join(folder, netclean.OPEN_DIR), os.path.join(folder, "convertidas")):
+        p = os.path.join(d, name)
+        if os.path.isfile(p) and (check is None or check(p)):
+            return p
+    packed = os.path.join(folder, os.path.splitext(name)[0] + ".zip")
+    if os.path.isfile(packed):
+        p = netclean.unpack(packed)
+        if p is not None and (check is None or check(p)):
+            return p
+    return None
+
+
+def session_places(app, name):
+    """Onde o arquivo de uma sessão da captura pode estar, sem abrir nada: solta na pasta das sessões, nas
+    subpastas, ou no .zip dela (quem lê tira de dentro)."""
+    import netclean
+    folder = netrun.out_dir(app.net["dir"])
+    return [os.path.join(folder, name), os.path.join(folder, netclean.OPEN_DIR, name),
+            os.path.join(folder, "convertidas", name), os.path.join(folder, os.path.splitext(name)[0] + ".zip")]
+
+
+RECENT = 15                   # sessões listadas no menu "Sessões gravadas"
+
+
+def recent(app, limit=RECENT):
+    """As últimas sessões que a captura gravou, a mais nova primeiro (o usuário, 2026-12-07: "Quando eu esqueço de
+    salvar uma sessão de rede em replay como eu a vejo novamente?"): [dict(name (o .rrf), when (do nome do arquivo:
+    "07/12 00:26"), who (o personagem, do nome do arquivo), packed, live, farm (o resumo dela no Histórico, se
+    houver))]. Só o nome dos arquivos é lido."""
+    folder = netrun.out_dir(app.net["dir"])
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    live = {os.path.normcase(os.path.basename(p)) for p in app.watcher.net_live}
+    store = getattr(app, "farm_history", None)
+    farm = {r.get("file"): r for r in (store.records if store is not None else []) if r.get("file")}
+    seen, rows = set(), []
+    for n in sorted(names, reverse=True):
+        stem, ext = os.path.splitext(n)
+        parts = stem.split("_", 3)
+        if ext.lower() not in (".rrf", ".zip") or len(parts) < 4 or parts[0] != "Rede" or stem in seen:
+            continue
+        seen.add(stem)
+        day, clock = parts[1].split("-"), parts[2].split("-")
+        if len(day) != 3 or len(clock) != 3:
+            continue
+        rows.append(dict(name=stem + ".rrf", when="%s/%s %s:%s" % (day[2], day[1], clock[0], clock[1]),
+                         who=parts[3], packed=ext.lower() == ".zip",
+                         live=os.path.normcase(stem + ".rrf") in live, farm=farm.get(stem + ".rrf")))
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def open_session(app, name):
+    path = find_session(app, name)
+    if path is None:
+        messagebox.showerror(_("Sessões gravadas"), _("Não consegui abrir esse arquivo."), parent=app.root)
+        return
+    app.open_recording(path)
+
+
+def recent_menu(app, parent):
+    """O menu das sessões gravadas: um clique abre a sessão no widget (a compactada é extraída sozinha)."""
+    import meter
+    from fmt import dur, full
+    m = app.new_menu(parent)
+    rows = recent(app)
+    for r in rows:
+        text = r["when"] if meter.HIDE_NAMES else "%s · %s" % (r["when"], r["who"])
+        f = r["farm"]
+        if f:
+            text += " · %s · %s" % (dur(f.get("dur") or 0), _("%s abates") % full(f.get("kills") or 0))
+        if r["live"]:
+            text += " · " + _("aberta agora")
+        elif r["packed"]:
+            text += " · " + _("compactada")
+        m.add_command(label=text, command=lambda n=r["name"]: open_session(app, n))
+    if not rows:
+        m.add_command(label=_("Nenhuma sessão gravada ainda."), state="disabled")
+    m.add_separator()
+    m.add_command(label=_("Abrir a pasta das sessões"), command=lambda: open_folder(app))
+    m.add_command(label=_("Abrir sessão compactada (.zip)…"), command=lambda: open_packed(app))
+    return m
+
+
+def npcap_state():
+    """Como está o Npcap neste computador: "ok", "restrito" (instalado com "só administradores": a captura liga, mas
+    o Windows pergunta toda vez) ou "falta" (sem ele não há captura). Só olha os arquivos e o registro."""
+    if not netcap.npcap_installed():
+        return "falta"
+    return "restrito" if netcap.npcap_admin_only() else "ok"
+
+
+def npcap_texts(state):
+    """O que a janela do Npcap diz em cada estado: (título, texto)."""
+    if state == "ok":
+        return _("Npcap instalado"), _("Pronto: a captura de rede já pode ser ligada.")
+    if state == "restrito":
+        return (_("O Npcap está restrito a administradores"),
+                _("Ele foi instalado com a opção “Restrict Npcap driver's access to Administrators only” marcada. "
+                  "Por isso o Windows pede permissão de administrador toda vez que a captura liga.\n\n"
+                  "Para ela ligar sem perguntar nada, instale o Npcap de novo sem marcar essa opção."))
+    return (_("A captura de rede precisa do Npcap"),
+            _("O Npcap é um driver gratuito que deixa o programa ler a rede. Não precisa do Wireshark.\n\n"
+              "Como instalar: em npcap.com, baixe o instalador do Npcap (o primeiro da lista) e avance com as "
+              "opções que já vêm marcadas. Esta janela avisa quando ele estiver instalado.\n\n"
+              "Sem instalar nada, o Replay Master continua funcionando com os replays do jogo. A rede só "
+              "acrescenta conveniência (não precisa gravar replay) e uma medição de XP mais precisa."))
+
+
+def open_page(url):
+    """Abre uma página no navegador da pessoa (o programa em si não acessa a internet). True se o Windows aceitou."""
+    try:
+        os.startfile(url)
+        return True
+    except (AttributeError, OSError):
+        return False
+
+
+def npcap_help(app, go=False):
+    """A janela do Npcap: diz que ele falta (ou que está restrito a administradores), abre a página dele e nota
+    sozinha quando a instalação acaba. `go`: a pessoa mandou ligar a captura, e a janela liga assim que der.
+    Devolve as partes da janela (para os testes)."""
+    n = app.net
+    old = n.get("npcap")
+    if old is not None:
+        go = go or old["go"]
+        old["close"]()
+    th, s = app.t, app.s
+    win = tk.Toplevel(app.root)
+    win.title("Npcap")
+    win.configure(bg=th["bg"])
+    win.resizable(False, False)
+    try:
+        win.attributes("-topmost", True)
+    except tk.TclError:
+        pass
+    wrap = int(340 * s)
+    box = tk.Frame(win, bg=th["bg"], padx=int(16 * s), pady=int(12 * s))
+    box.pack(fill="both", expand=True)
+    head = tk.Label(box, bg=th["bg"], fg=th["fg"], font=app.fonts["title"], justify="left", wraplength=wrap)
+    head.pack(anchor="w")
+    body = tk.Label(box, bg=th["bg"], fg=th["fg"], font=app.fonts["text"], justify="left", wraplength=wrap)
+    body.pack(anchor="w", pady=(int(8 * s), 0))
+    note = tk.Label(box, bg=th["bg"], fg=th["muted"], font=app.fonts["small"], justify="left", wraplength=wrap)
+    btns = tk.Frame(box, bg=th["bg"])
+    btns.pack(fill="x", pady=(int(12 * s), 0))
+    p = n["npcap"] = dict(win=win, go=go, state=None, seen=None, head=head, body=body, note=note, buttons={})
+
+    def close(_e=None):
+        if n.get("npcap") is p:
+            n["npcap"] = None
+        try:
+            win.destroy()
+        except tk.TclError:
+            pass
+
+    def page():
+        ok = open_page(NPCAP_URL)
+        note.configure(text=_("Esperando a instalação…") if ok
+                       else _("Não consegui abrir o navegador. O endereço é npcap.com"))
+        note.pack(anchor="w", before=btns, pady=(int(8 * s), 0))
+
+    def launch():
+        close()
+        if netrun.status(n["dir"]) is None:       # (se já ligaram por outro caminho, não há o que fazer)
+            n["heals"] = 0
+            _launch(app)
+
+    def show(state):
+        p["state"] = state
+        title, text = npcap_texts(state)
+        head.configure(text=title, fg=app.readable("#22c55e") if state == "ok" else th["fg"])
+        body.configure(text=text)
+        for b in p["buttons"].values():
+            b.destroy()
+        p["buttons"].clear()
+        spec = []
+        if state != "ok":
+            spec.append(("page", _("Abrir npcap.com"), page))
+        else:
+            note.pack_forget()
+            if n["msg"] == _("falta o Npcap (clique em ▶)"):    # o recado do rodapé já não vale
+                n["msg"] = ""
+                app.dirty = True
+        if p["go"] and state != "falta":
+            spec.append(("go", _("Ligar a captura"), launch))
+        spec.append(("close", _("Cancelar") if p["go"] and state == "falta" else _("Fechar"), close))
+        for i, (key, label, cmd) in enumerate(spec):   # o primeiro é o principal: fica na ponta direita, na cor do tema
+            b = tk.Button(btns, text=label, command=cmd, font=app.fonts["small"], relief="flat", cursor="hand2",
+                          padx=int(12 * s), bg=th["btn"] if i else th["accent"], fg=th["fg"] if i else th["bg"],
+                          activebackground=th["btn"] if i else th["accent"])
+            b.pack(side="right", padx=(int(6 * s), 0))
+            p["buttons"][key] = b
+
+    def poll():
+        if n.get("npcap") is not p:
+            return
+        state = npcap_state()
+        # a instalação escreve os arquivos e depois o driver: só vale o estado que se repetiu em duas leituras
+        if state != p["state"] and state == p["seen"]:
+            show(state)
+            try:
+                win.lift()
+            except tk.TclError:
+                pass
+        p["seen"] = state
+        win.after(NPCAP_POLL_MS, poll)
+
+    p.update(close=close, page=page, launch=launch, show=show, poll=poll)
+    show(npcap_state())
+    p["seen"] = p["state"]
+    win.bind("<Escape>", close)
+    win.protocol("WM_DELETE_WINDOW", close)
+    win.update_idletasks()
+    # ao lado do widget (do lado que couber na tela)
+    x = app.root.winfo_x() + app.root.winfo_width() + 8
+    if x + win.winfo_width() > app.root.winfo_screenwidth():
+        x = max(0, app.root.winfo_x() - win.winfo_width() - 8)
+    win.geometry("+%d+%d" % (x, max(0, app.root.winfo_y())))
+    win.after(NPCAP_POLL_MS, poll)
+    return p
+
+
+def open_folder(app):
+    folder = netrun.out_dir(app.net["dir"])
+    try:
+        os.makedirs(folder, exist_ok=True)
+        os.startfile(folder)
+    except OSError:
+        pass
+
+
+def _colors(app):
+    t = app.t
+    return dict(panel=t["bg"], tile=t["track"], fg=t["fg"], muted=t["muted"])
+
+
+def report(app):
+    """Janela com o relatório completo da sessão que o widget está mostrando (netreport), para ler, copiar ou
+    salvar. Serve para qualquer replay; com a captura de rede traz também a parte da captura."""
+    import netreport
+    from version import VERSION
+    f = app.watcher.file
+    if f is None or not f.ready:
+        messagebox.showinfo(_("Relatório da sessão"), _("Nenhuma sessão aberta ainda."), parent=app.root)
+        return
+    c = _colors(app)
+    win = tk.Toplevel(app.root)
+    win.title(_("Relatório da sessão"))
+    win.configure(bg=c["panel"])
+    win.geometry("1000x680")
+    win.minsize(560, 320)
+    top = tk.Frame(win, bg=c["panel"], padx=12, pady=10)
+    top.pack(fill="x")
+    tk.Label(top, text=_("Tudo o que o programa leu desta sessão. Nada é enviado: copie ou salve e mande para quem "
+                         "quiser. Sem a caixa marcada, os jogadores aparecem pela classe."),
+             bg=c["panel"], fg=c["muted"], justify="left", anchor="w", wraplength=960,
+             font=app.fonts["small"]).pack(fill="x")
+    names = tk.BooleanVar(win, False)
+    box = tk.Frame(win, bg=c["panel"], padx=12)
+    box.pack(fill="both", expand=True)
+    txt = tk.Text(box, wrap="none", bg=c["tile"], fg=c["fg"], insertbackground=c["fg"], relief="flat",
+                  font=("Consolas", 10), padx=8, pady=6)
+    ys = ttk.Scrollbar(box, orient="vertical", command=txt.yview)
+    xs = ttk.Scrollbar(box, orient="horizontal", command=txt.xview)
+    txt.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+    txt.grid(row=0, column=0, sticky="nsew")
+    ys.grid(row=0, column=1, sticky="ns")
+    xs.grid(row=1, column=0, sticky="ew")
+    box.rowconfigure(0, weight=1)
+    box.columnconfigure(0, weight=1)
+    bar = tk.Frame(win, bg=c["panel"], padx=12, pady=10)
+    bar.pack(fill="x")
+    status = tk.Label(bar, text="", bg=c["panel"], fg=c["muted"], font=app.fonts["small"])
+
+    def fill():
+        try:
+            body = netreport.text(f.combat, app.cfg, VERSION, f.path, names=names.get(), reader=f.reader)
+        except Exception as exc:  # noqa: BLE001 - o relatório é um extra: o erro aparece nele mesmo
+            app.log_error(*__import__("sys").exc_info())
+            body = "%s: %s" % (type(exc).__name__, exc)
+        txt.configure(state="normal")
+        txt.delete("1.0", "end")
+        txt.insert("1.0", body)
+        txt.configure(state="disabled")
+
+    def copy():
+        win.clipboard_clear()
+        win.clipboard_append(txt.get("1.0", "end-1c"))
+        status.configure(text=_("Copiado!"))
+        win.after(2000, lambda: status.configure(text=""))
+
+    def save():
+        path = filedialog.asksaveasfilename(
+            parent=win, title=_("Salvar relatório"), defaultextension=".txt",
+            initialfile="replay-master-sessao-%s.txt" % time.strftime("%Y-%m-%d-%Hh%M"),
+            filetypes=[(_("Texto"), "*.txt")])
+        if path:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(txt.get("1.0", "end-1c") + "\n")
+            status.configure(text=_("Salvo."))
+            win.after(2000, lambda: status.configure(text=""))
+    tk.Checkbutton(bar, text=_("Mostrar os nomes dos jogadores"), variable=names, command=fill, bg=c["panel"],
+                   fg=c["fg"], selectcolor=c["tile"], activebackground=c["panel"], activeforeground=c["fg"],
+                   font=app.fonts["small"]).pack(side="left")
+    status.pack(side="left", padx=10)
+    ttk.Button(bar, text=_("Fechar"), command=win.destroy).pack(side="right")
+    ttk.Button(bar, text=_("Salvar como…"), command=save).pack(side="right", padx=6)
+    ttk.Button(bar, text=_("Copiar tudo"), command=copy).pack(side="right")
+    ttk.Button(bar, text=_("Atualizar"), command=fill).pack(side="right", padx=6)
+    fill()
+    return win
+
+
+def export(app, like_game):
+    """Salva uma cópia da sessão aberta. `like_game`: só com os pacotes que o gravador do jogo escreve (sem os que
+    só a rede traz), para tentar abrir no jogo; senão, a cópia inteira (Replay Master, Ragna Recap)."""
+    import rrfwrite
+    f = app.watcher.file
+    if f is None or not f.ready:
+        messagebox.showinfo(_("Salvar cópia"), _("Nenhuma sessão aberta ainda."), parent=app.root)
+        return
+    base = os.path.splitext(os.path.basename(f.path))[0] + ("_jogo" if like_game else "")
+    path = filedialog.asksaveasfilename(parent=app.root, title=_("Salvar cópia"), defaultextension=".rrf",
+                                        initialfile=base + ".rrf",
+                                        filetypes=[(_("Replay do Ragnarok"), "*.rrf")])
+    if not path or os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(f.path)):
+        return
+    try:
+        if like_game:
+            import netcap
+            kept, dropped = rrfwrite.export_like_game(f.path, path, netcap.PacketTable().recorded)
+            messagebox.showinfo(_("Salvar cópia"), _("Cópia salva com %d pacotes; %d que só a rede traz ficaram de "
+                                                     "fora.\n\nAbrir no jogo é uma tentativa: ponha o arquivo na "
+                                                     "pasta Replay do jogo e conte se abriu.") % (kept, dropped),
+                                parent=app.root)
+        else:
+            shutil.copyfile(f.path, path)
+    except (OSError, ValueError) as exc:
+        messagebox.showerror(_("Salvar cópia"), str(exc), parent=app.root)
+
+
+def convert(app):
+    """Converte uma captura do Wireshark (.pcapng/.pcap) nas sessões que ela tem e abre a primeira."""
+    src = filedialog.askopenfilename(parent=app.root, title=_("Captura do Wireshark"),
+                                     filetypes=[(_("Captura de rede"), "*.pcapng *.pcap"), (_("Todos"), "*.*")])
+    if not src:
+        return
+    out = os.path.join(netrun.out_dir(app.net["dir"]), "convertidas")
+    n = app.net
+    n["busy"] = _("Convertendo %s…") % os.path.basename(src)
+    done = {}
+
+    def work():
+        try:
+            done["sessions"] = [s.path for s in netrun.convert(src, out) if s.path]
+        except Exception as exc:  # noqa: BLE001
+            done["error"] = "%s: %s" % (type(exc).__name__, exc)
+
+    def poll():
+        if th.is_alive():
+            app.root.after(300, poll)
+            return
+        n["busy"] = ""
+        if done.get("error") or not done.get("sessions"):
+            messagebox.showinfo(_("Captura do Wireshark"),
+                                done.get("error") or _("Nenhuma sessão de jogo encontrada nessa captura."),
+                                parent=app.root)
+            return
+        paths = done["sessions"]
+        best = max(paths, key=lambda p: os.path.getsize(p) if os.path.exists(p) else 0)
+        app.watcher.gap_ms = app.gap_ms()
+        app.watcher.open(best)
+        app.follow_offer = None
+        app.enc_back = 0
+        app.dirty = True
+        if len(paths) > 1:
+            messagebox.showinfo(_("Captura do Wireshark"),
+                                _("%d sessões criadas em %s. A maior foi aberta.") % (len(paths), out),
+                                parent=app.root)
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    app.root.after(300, poll)
