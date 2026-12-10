@@ -45,6 +45,15 @@ ITEM_FILES = {"en": "System\\english\\iteminfo_new.lub", "es": "System\\spanish\
               "pt": "System\\iteminfo_new.lub"}
 
 
+def _file_stamp(path):
+    """[caminho, tamanho, data] de um arquivo do jogo, ou None se ele não existir."""
+    try:
+        st = os.stat(path)
+        return [path, st.st_size, int(st.st_mtime)]
+    except OSError:
+        return None
+
+
 def cache_path():
     return os.path.join(os.path.dirname(i18n.config_path()), "nomes_do_jogo.json")
 
@@ -279,6 +288,7 @@ class ClientNames:
         self._extra_running = False
         self._lock = threading.Lock()
         self._stamp = None            # o data.grf de onde os nomes vieram (caminho, tamanho, data)
+        self._info = None             # a lista de itens de onde os nomes dos itens vieram (idem), ou None
 
     def use_folder(self, folder):
         """Anota o data.grf da instalação dona da pasta Replay, de um replay ou da pasta do jogo."""
@@ -312,6 +322,8 @@ class ClientNames:
             self.loaded_from = self.grf
             st = os.stat(self.grf)
             stamp = self._stamp = [self.grf, st.st_size, int(st.st_mtime)]
+            # os nomes dos itens vêm de um arquivo fora do .grf: um patch só de texto muda ele e não o .grf
+            info = self._info = _file_stamp(os.path.join(os.path.dirname(self.grf), ITEM_FILES[lang]))
             try:
                 with open(extra_path(), encoding="utf-8") as f:
                     saved = json.load(f)
@@ -328,20 +340,24 @@ class ClientNames:
                     cached = {}
             except (OSError, ValueError):
                 cached = {}
-            if cached.get("names") is not None and lang in cached.get("game", {}):
+            infos = cached.get("info") if isinstance(cached.get("info"), dict) else {}
+            if cached.get("names") is not None and lang in cached.get("game", {}) and infos.get(lang) == info:
                 self.names, self.game = cached["names"], cached["game"][lang]
                 return
             by_pt = {}
             names = read_names(self.grf, by_pt)
             game = read_game_names(self.grf, lang, by_pt, self.pt_monsters)
             self.names, self.game = names, game
+            if self.stale():                        # o jogo mudou durante a leitura (patch gravando): não guarda
+                return
             try:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                games = dict(cached.get("game", {}), **{lang: game})
+                games = {k: v for k, v in cached.get("game", {}).items() if k in infos}
+                games[lang] = game
                 tmp = path + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump({"v": CACHE_VERSION, "grf": stamp, "names": names, "game": games}, f,
-                              ensure_ascii=False)
+                    json.dump({"v": CACHE_VERSION, "grf": stamp, "info": dict(infos, **{lang: info}), "names": names,
+                               "game": games}, f, ensure_ascii=False)
                 os.replace(tmp, path)
             except OSError:
                 pass
@@ -357,6 +373,32 @@ class ClientNames:
             self._load()
         else:
             self.wait()
+
+    @property
+    def loading(self):
+        """Os nomes estão sendo lidos (ou relidos) agora?"""
+        return self._thread is not None
+
+    def stale(self):
+        """O jogo mudou depois que os nomes foram lidos (atualizou com o programa aberto)?"""
+        if not self.loaded_from or self._stamp is None:
+            return False
+        if _file_stamp(self.loaded_from) != self._stamp:
+            return True
+        return self._info is not None and _file_stamp(self._info[0]) != self._info
+
+    def reload(self):
+        """Lê os nomes de novo em segundo plano (os de antes seguem valendo até os novos ficarem prontos)."""
+        if self._thread is None and self.loaded_from:
+            self.extra = {}                         # as chaves longas também são procuradas de novo
+            self._thread = threading.Thread(target=self._reload, daemon=True)
+            self._thread.start()
+
+    def _reload(self):
+        try:
+            self._load()
+        finally:
+            self._thread = None
 
     def game_name(self, kind, ident):
         if not self.game:

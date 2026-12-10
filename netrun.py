@@ -38,6 +38,9 @@ LEARNED = "rede_pacotes.json"
 CHARS = "rede_personagens.json"
 LOG = "rede.log"
 ALIVE_S = 5.0                         # estado mexido há menos que isso: o processo está rodando
+READ_TRIES, READ_RETRY_S = 3, 0.02    # o estado é regravado a cada segundo: a leitura que cai bem na troca falha (o
+                                      # Windows nega o acesso por um instante), então tenta de novo
+STATUS_ROWS = 12                      # sessões encerradas que seguem no estado (as abertas vão todas)
 SOURCES_S = 5.0                       # de quanto em quanto tempo confere as placas (VPN ligada ou desligada)
 RECENT_DAYS = 45
 TEST_MIN_PACKETS = 200                # sessão menor que isto não vale um relatório de teste
@@ -58,27 +61,41 @@ def _write(path, obj):
     os.replace(tmp, path)
 
 
+def _read_status(path, max_age=None, now=None):
+    """O arquivo de estado (um dict), ou None: não existe, não deu para ler, ou (com `max_age`) está parado há mais
+    que isso. Uma leitura que falha é tentada de novo (READ_TRIES): o processo de captura regrava o arquivo a cada
+    segundo, e quem lê bem na hora da troca recebe "acesso negado"."""
+    for k in range(READ_TRIES):
+        try:
+            if max_age is not None and (now or time.time()) - os.path.getmtime(path) > max_age:
+                return None
+            with open(path, encoding="utf-8") as f:
+                st = json.load(f)
+            return st if isinstance(st, dict) else None
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            if k + 1 < READ_TRIES:
+                time.sleep(READ_RETRY_S)
+    return None
+
+
 def status(cfg_dir, now=None):
     """O estado que o processo de captura escreveu, ou None se não há um rodando."""
-    path = os.path.join(cfg_dir, STATUS)
-    try:
-        if (now or time.time()) - os.path.getmtime(path) > ALIVE_S:
-            return None
-        with open(path, encoding="utf-8") as f:
-            st = json.load(f)
-        return st if isinstance(st, dict) and not st.get("stopped") else None
-    except (OSError, ValueError):
-        return None
+    st = _read_status(os.path.join(cfg_dir, STATUS), ALIVE_S, now)
+    return st if st is not None and not st.get("stopped") else None
 
 
 def last_status(cfg_dir):
     """O último estado escrito, mesmo de um processo que já parou (para dizer por que parou)."""
-    try:
-        with open(os.path.join(cfg_dir, STATUS), encoding="utf-8") as f:
-            st = json.load(f)
-        return st if isinstance(st, dict) else None
-    except (OSError, ValueError):
-        return None
+    return _read_status(os.path.join(cfg_dir, STATUS))
+
+
+def status_sessions(sessions, keep=STATUS_ROWS):
+    """As sessões que vão no estado, na ordem em que começaram: as `keep` mais novas e, das mais antigas, todas as
+    que seguem abertas. O widget dá por acabada a sessão que não está no estado: com um jogo aberto há horas e os
+    outros trocando de personagem, a mais antiga saía da lista ainda aberta."""
+    return [s for s in sessions[:-keep] if s.ended is None] + list(sessions[-keep:])
 
 
 def stopping(cfg_dir):
@@ -191,17 +208,23 @@ def _pid_alive(pid):
         return True
     try:
         import ctypes
-        k = ctypes.windll.kernel32
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.OpenProcess.restype = ctypes.c_void_p
         h = k.OpenProcess(0x1000, False, int(pid))        # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
-            return False
+            return ctypes.get_last_error() == 5           # acesso negado: existe (roda como administrador)
         code = ctypes.c_ulong(0)
         ok = k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
         k.CloseHandle(ctypes.c_void_p(h))
         return bool(ok) and code.value == 259             # STILL_ACTIVE
     except Exception:  # noqa: BLE001
         return True
+
+
+def pid_alive(pid):
+    """O processo `pid` segue rodando? (o widget pergunta pelo processo de captura que escreveu o estado.) Sem dar
+    para saber, True."""
+    return _pid_alive(pid)
 
 
 class KnownChars:
@@ -416,7 +439,7 @@ class Runner:
     def write_status(self, now, stopped=False, resume=None):
         self._next_status = now + 1.0
         rows = []
-        for s in self.sessions.sessions[-12:]:
+        for s in status_sessions(self.sessions.sessions):
             st = s.state
             prev = self._rates.get(id(s), (now, s.packets))
             rate = (s.packets - prev[1]) / max(0.5, now - prev[0]) if now > prev[0] else 0.0
@@ -497,8 +520,11 @@ class Runner:
             pass
         busy = [s.path for s in self.sessions.sessions if s.ended is None and s.path] + [p for p, _l in self._tests]
         try:
+            # (o estado segue sendo escrito entre uma sessão compactada e outra: com muitas para compactar, o
+            # widget via o estado parado e dava a captura por parada)
             netclean.sweep(out_dir(self.cfg_dir), policy, busy, now,
-                           lambda p: os.path.exists(nettest.report_path(p, self.secret)), self.log)
+                           lambda p: os.path.exists(nettest.report_path(p, self.secret)), self.log,
+                           tick=lambda: self.write_status(time.time()))
         except Exception as exc:  # noqa: BLE001 - a limpeza nunca derruba a captura
             self.log("limpeza: %s" % exc)
 

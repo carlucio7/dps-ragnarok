@@ -4,13 +4,17 @@
 Duas listas:
   * os cartões do programa (resumo da morte, avisos do chefe, resumo da luta, item marcado, Milagre e os avisos do
     rodapé): continuam ligados por padrão, e cada um tem a sua caixa para desligar;
-  * os efeitos que a pessoa escolheu acompanhar (qualquer buff, debuff ou efeito de chão): enquanto um deles está
-    ativo, o widget mostra um contador no pé das linhas, com o tempo que falta quando o jogo manda a duração (os
-    debuffs no chefe vêm com ela: Garra Sombria 20 s, Cometa 20 s, Pólen 30 s...) ou há quanto tempo está ativo
-    quando não manda. Quando acaba, o contador pisca "acabou" por alguns segundos.
+  * os efeitos que a pessoa escolheu acompanhar (qualquer buff, debuff, efeito de chão ou consumível): enquanto
+    um deles está ativo, o widget mostra um contador no pé das linhas, com o tempo que falta quando o jogo manda a
+    duração (os debuffs no chefe vêm com ela: Garra Sombria 20 s, Cometa 20 s, Pólen 30 s...) ou há quanto tempo
+    está ativo quando não manda. Quando acaba, o contador pisca "acabou" por alguns segundos. Um consumível é
+    acompanhado pelo item (o nome que a pessoa conhece): o contador começa quando ela usa e segue os efeitos que o
+    item ligou.
 
 Só acompanha o que foi escolhido: sem nada na lista, nada é olhado a cada leitura.
 """
+
+import re
 
 import clientdata
 import i18n
@@ -82,6 +86,36 @@ DEFAULT_TONE = "agudo"                          # os tons são os do aviso de it
 TIMER_CHOICES = (5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600)
 MAX_TIMER_S = 3600
 SOUND_GAP_S = 0.6             # dois sons seguidos ficam pelo menos isso separados (vários efeitos ao mesmo tempo)
+# Consumíveis. O jogo avisa "alguém usou o item X" (rrf.P_ITEM_USE) e manda, no mesmo instante, os efeitos que o item
+# ligou em quem usou (medido em 2026-12-10 em 98 gravações da captura: 0 ms entre os dois em todos os consumíveis; nos
+# pergaminhos que conjuram uma skill o efeito chega ~50 ms depois). Então um item acompanhado segue os efeitos que
+# ligaram quando ele foi usado: o nome é o do item (o que a pessoa conhece: "Palitos de FOR", e não "Comida de FOR"),
+# o tempo é o do efeito.
+ITEM_NEAR_MS = 40             # "no mesmo instante" do uso
+ITEM_CAST_MS = 250            # o efeito de um pergaminho que conjura uma skill chega até isto depois do uso
+ITEM_SETTLE_MS = 400          # um uso mais velho que isto não é olhado de novo (o efeito dele já chegou)
+ITEM_SAME_MS = 200            # dois efeitos postos com menos que isto de diferença vieram do mesmo uso (dois itens
+#                               usados em seguida ficam a ~450 ms ou mais um do outro)
+ITEM_RESENT_MS = 1500         # um efeito que chega com a duração maior que o que falta (por mais que isto) já vinha
+#                               correndo: o jogo mandou de novo depois de uma morte ou de uma troca de mapa
+ITEM_FX_FILE = "efeitos_dos_itens.json"       # o que este PC já viu: item -> os efeitos que ele liga
+# A semente: item -> efeitos, vistos nas mesmas gravações (para o efeito que já estava ativo quando a gravação começa
+# ser reconhecido antes do primeiro uso). O que o programa vê depois vale por cima.
+ITEM_FX = {
+    657: (39,), 22543: (39,), 22544: (38,), 12684: (647,), 12427: (481,), 12424: (480,), 9908: (298,),
+    23899: (271, 272, 273, 274, 275, 276, 685), 23898: (867,), 100333: (1065,), 23012: (995,), 22979: (250, 252),
+    23549: (248,), 23550: (1031,), 23551: (1033,), 23552: (1032,), 12429: (491,), 12430: (492,), 12431: (493,),
+    12432: (494,), 14534: (293,), 14535: (294,), 103272: (42, 1510), 103273: (1509,), 100232: (1170,), 12710: (41,),
+    12596: (611,), 23204: (996,), 100061: (664,), 12792: (662,), 14616: (150, 271), 14621: (249, 276),
+    12404: (579,), 14586: (305,), 22701: (247,), 12115: (64,), 12020: (64,), 14588: (10,), 14589: (12,),
+    14590: (1121,), 14540: (302,),
+}
+_TAGS = re.compile(r"^(?:\s*\[[^\]]*\]\s*)+")
+# caixa de consumíveis ("Cx Palitos de Laranja[20]", "Bolinho Divino(10)"): a descrição fala da duração do que vem
+# dentro, mas abrir a caixa não liga efeito nenhum
+_BOX = re.compile(r"(?i)^(cx\b|caixa\b|pacote\b)|[\(\[]\s*\d+\s*[\)\]]\s*$")
+_FX = {"items": None, "rev": 0, "users": None}
+_LINK = {}
 
 
 # ------------------------------------------------------------------ cartões do programa
@@ -134,10 +168,106 @@ def boss_card_key(info):
 _CAT = {}
 
 
+def _gear():
+    """A lista de itens do jogo (xp.GEAR), ou None."""
+    try:
+        import xp
+        return xp.GEAR
+    except ImportError:
+        return None
+
+
+def item_base(name):
+    """"[Evento] Bolinho Divino" -> "Bolinho Divino": as versões de evento, de promoção... são o mesmo consumível."""
+    base = _TAGS.sub("", name or "").strip()
+    return base or (name or "").strip()
+
+
+def item_fx():
+    """{item: (efeitos que ele liga)}: a semente e, por cima, o que este PC já viu nas gravações."""
+    fx = _FX["items"]
+    if fx is None:
+        fx = dict(ITEM_FX)
+        try:
+            import gamecache
+            raw = gamecache.read_json(ITEM_FX_FILE)
+            for k, v in ((raw or {}).get("items") or {}).items():
+                ids = tuple(sorted({int(x) for x in v}))
+                if ids:
+                    fx[int(k)] = ids
+        except (ValueError, TypeError, AttributeError):
+            pass
+        _FX["items"] = fx
+    return fx
+
+
+def _save_fx(fx):
+    """Guarda o que foi visto e não está na semente (ao lado da configuração)."""
+    import gamecache
+    gamecache.write_json(ITEM_FX_FILE, {"v": 1, "items": {str(i): list(v) for i, v in sorted(fx.items())
+                                                         if ITEM_FX.get(i) != v}})
+
+
+def _learn(found):
+    """Os efeitos que os usos acabaram de mostrar ({item: [efeitos]}) valem no lugar do que se sabia de cada item
+    (o uso seguinte conserta uma coincidência). True se algo mudou."""
+    fx = item_fx()
+    changed = new = False
+    for item, ids in found.items():
+        ids = tuple(sorted(set(ids)))
+        if ids and fx.get(item) != ids:
+            new = new or item not in fx
+            fx[item] = ids
+            changed = True
+    if changed:
+        _FX["users"] = None
+        _save_fx(fx)
+        if new:
+            _FX["rev"] += 1                # um item novo entra na busca entre os que têm efeito
+    return changed
+
+
+def _item_rows(g):
+    """Os consumíveis da busca: uma linha por nome (as versões "[Evento] ...", "[Promo] ..." juntas), com os itens
+    de usar do jogo. `rank` 0: os que têm efeito que dura (a descrição fala de uma duração) ou cujo efeito este PC
+    já viu; 1: os outros (só servem com um temporizador escolhido)."""
+    display = getattr(g, "display", None) or {}
+    plain = getattr(g, "plain", None) or ()
+    timed = getattr(g, "timed", None) or ()
+    known = item_fx()
+    rows = {}
+    for item in sorted(set(plain) | set(known)):
+        name = display.get(item)
+        if not name:
+            name = meter.item_name(item) if item in known else None
+            if not name or name == "Item %d" % item:
+                continue
+        base = item_base(name)
+        norm = itemping.norm(base)
+        if not norm:
+            continue
+        hot = item in known or (item in timed and not _BOX.search(base))
+        row = rows.get(norm)
+        if row is None:
+            rows[norm] = dict(kind="item", id=item, ids=[item], name=base, group="Consumível", norm=norm,
+                              rank=0 if hot else 1, tagged=name != base)
+        else:
+            row["ids"].append(item)
+            if hot:
+                row["rank"] = 0
+            if row["tagged"] and name == base:     # o item de nome sem etiqueta representa os outros
+                row.update(id=item, tagged=False)
+    return list(rows.values())
+
+
 def catalog():
-    """Tudo que dá para acompanhar: [dict(kind "status" | "area", id, ids, name, group, norm)], sem os status de
-    sistema e de serviço. Status diferentes com o mesmo nome (níveis, versões) viram uma entrada só."""
-    key = (i18n.LANG, clientdata.NAMES.version)
+    """Tudo que dá para acompanhar: [dict(kind "status" | "area" | "ring" | "item", id, ids, name, group, norm)], sem
+    os status de sistema e de serviço. Status diferentes com o mesmo nome (níveis, versões) viram uma entrada só, e
+    os itens de mesmo nome também. O efeito de consumível que tem o nome de um item ("Poção de Ouro") fica só como
+    item na busca (quem já o acompanhava continua acompanhando)."""
+    g = _gear()
+    key = (i18n.LANG, clientdata.NAMES.version, id(getattr(g, "display", None)), id(getattr(g, "plain", None)),
+           _FX["rev"])
     if _CAT.get("key") == key:
         return _CAT["rows"]
     merged = {}
@@ -169,12 +299,27 @@ def catalog():
     rings = [dict(kind="ring", id=n, ids=[n], name=meter.ring_name(n), group="Buff de grupo",
                   norm=itemping.norm(" ".join((meter.ring_name(n), RING_WORDS, RING_EXTRA.get(n, "")))))
              for n in sorted(meter.RING_EFFECTS)]
-    rows = sorted(list(merged.values()) + rings, key=lambda r: (GROUPS.index(r["group"]), r["norm"]))
+    effects = list(merged.values())
+    items = _item_rows(g)
+    taken = {r["norm"] for r in items}
+    guess = {}                    # nome do efeito de consumível -> os status dele (o palpite para o item de mesmo nome)
+    shown = []
+    for r in effects:
+        plain = itemping.norm(r["name"])
+        if r["group"] == "Consumível":
+            guess.setdefault(plain, []).extend(r["ids"])
+            if plain in taken:
+                continue
+        shown.append(r)
+    rows = sorted(shown + rings + items, key=lambda r: (GROUPS.index(r["group"]), r.get("rank", 0), r["norm"]))
+    areas = []
     for skill in sorted(set(meter.AREA_SKILLS.values())):
         name = meter.skill_name(skill)
-        rows.append(dict(kind="area", id=skill, ids=[skill], name=name, group="Efeito de chão",
-                         norm=itemping.norm(name)))
-    _CAT.update(key=key, rows=rows, by={(r["kind"], i): r for r in rows for i in r["ids"]})
+        areas.append(dict(kind="area", id=skill, ids=[skill], name=name, group="Efeito de chão",
+                          norm=itemping.norm(name)))
+    rows += areas
+    _CAT.update(key=key, rows=rows, guess=guess,
+                by={(r["kind"], i): r for r in effects + rings + items + areas for i in r["ids"]})
     return rows
 
 
@@ -198,17 +343,19 @@ def entry(kind, ident):
 
 
 def search(query, group=None, limit=200):
-    """Efeitos cujo nome contém todas as palavras digitadas (sem acento, maiúsculas ou ordem)."""
+    """Efeitos cujo nome contém todas as palavras digitadas (sem acento, maiúsculas ou ordem); na frente, os que
+    começam com o que foi digitado ("palitos" acha "Palitos de FOR" antes de "Cx Palitos de Laranja[20]")."""
     words = itemping.norm(query).split()
-    out = []
+    head = " ".join(words)
+    first, rest = [], []
     for r in catalog():
         if group and r["group"] != group:
             continue
         if all(w in r["norm"] for w in words):
-            out.append(r)
-            if len(out) >= limit:
+            (first if head and r["norm"].startswith(head) else rest).append(r)
+            if not head and len(rest) >= limit:
                 break
-    return out
+    return (first + rest)[:limit]
 
 
 def default_where(kind, ident):
@@ -218,8 +365,8 @@ def default_where(kind, ident):
 
 def where_choices(kind):
     """Onde dá para olhar um efeito: área no chão, de qualquer um ou só as suas; bônus do Anel, em você ou em qualquer
-    um do grupo; o resto, em você ou no alvo."""
-    return {"area": ("any", "me"), "ring": ("me", "any")}.get(kind, ("me", "target"))
+    um do grupo; consumível, em você (é você quem usa); o resto, em você ou no alvo."""
+    return {"area": ("any", "me"), "ring": ("me", "any"), "item": ("me",)}.get(kind, ("me", "target"))
 
 
 def _int(v, lo, hi, default):
@@ -242,13 +389,15 @@ def tracked(cfg):
             kind, ident = t["kind"], int(t["id"])
         except (KeyError, TypeError, ValueError):
             continue
-        if kind not in ("status", "area", "ring") or (kind, ident) in seen:
+        if kind not in ("status", "area", "ring", "item") or (kind, ident) in seen:
             continue
         if kind == "ring" and ident not in meter.RING_EFFECTS:
             continue
+        if kind == "item" and ident <= 0:
+            continue
         seen.add((kind, ident))
         where = t.get("where") if t.get("where") in ("me", "target", "any") else default_where(kind, ident)
-        if kind == "ring" and where not in where_choices(kind):
+        if kind in ("ring", "item") and where not in where_choices(kind):
             where = default_where(kind, ident)
         out.append(dict(kind=kind, id=ident, where=where, show="card" if t.get("show") == "card" else "counter",
                         sound=t.get("sound") if t.get("sound") in SOUNDS else None,
@@ -341,6 +490,8 @@ def name_of(t):
     e = entry(t["kind"], t["id"])
     if e:
         return e["name"]
+    if t["kind"] == "item":
+        return item_base(meter.item_name(t["id"]))
     return meter.skill_name(t["id"]) if t["kind"] == "area" else meter.status_name(t["id"])
 
 
@@ -359,7 +510,10 @@ def live(c, trackers):
     want = {}
     areas = {}
     rings = {}                    # bônus do Anel dos Nibelungos acompanhados um a um (1 a 11)
+    items = [t for t in trackers if t["kind"] == "item"]         # consumíveis: pelo uso do item
     for t in trackers:
+        if t["kind"] == "item":
+            continue
         e = entry(t["kind"], t["id"])
         ids = e["ids"] if e else [t["id"]]
         for i in ids:
@@ -397,7 +551,179 @@ def live(c, trackers):
                                  left=max(0, secs * 1000 - (c.now - a["t"])) if secs else None,
                                  total=secs * 1000 if secs else None,
                                  since=c.now - a["t"], boss=False, mob=None)
+    if items:
+        _item_live(c, items, best)
     return sorted(best.values(), key=lambda r: (r["left"] is None, r["left"] if r["left"] is not None else -r["since"]))
+
+
+def _linkable(efst):
+    """Este status pode ser o efeito de um item? (Os de sistema não: recarga do item, peso, pós-conjuração...)"""
+    ok = _LINK.get(efst)
+    if ok is None:
+        ok = _LINK[efst] = meter.status_kind(efst) != "Sistema"
+    return ok
+
+
+def _by_skill(efst):
+    """Uma skill põe este status (Bênção, Aspersio...)? Então ele pode vir de outra pessoa, e não só de um item."""
+    return bool((meter.EFST.get(str(efst)) or {}).get("s"))
+
+
+def item_scan(c):
+    """Liga cada item que quem grava usou aos efeitos que ligaram nele no mesmo instante (ou logo depois, quando o
+    item conjura uma skill: só se nada ligou no instante, e só em item que promete um efeito, pela descrição ou
+    pelo que já se viu dele; uma poção de cura não fica com o buff que caiu 0,2 s depois). Devolve o que fica
+    guardado na gravação: dict(owner={status: (item, começo do status)}, last={item: quando foi usado por último}).
+    Só os usos novos são olhados a cada leitura; o que eles mostram fica guardado para as próximas gravações
+    (ITEM_FX_FILE)."""
+    uses = getattr(c, "item_uses", None) or ()
+    st = getattr(c, "_item_fx", None)
+    if st is None or st["pos"] > len(uses):
+        st = dict(pos=0, owner={}, last={})
+        try:
+            c._item_fx = st
+        except AttributeError:
+            pass
+    pos, n = st["pos"], len(uses)
+    if pos >= n:
+        return st
+    me, now = c.me, c.now
+    mine, found, settled = None, {}, True
+    promised = getattr(_gear(), "timed", None) or ()
+    fx = item_fx()
+    for k in range(pos, n):
+        t, who, item = uses[k]
+        done = now - t >= ITEM_SETTLE_MS
+        if settled and done:
+            st["pos"] = k + 1
+        else:
+            settled = False                # os mais novos são olhados de novo: o efeito pode chegar na próxima leitura
+        if who != me:
+            continue
+        st["last"][item] = t
+        if mine is None:
+            seen = getattr(c, "status_seen", {})
+            mine = [(efst, v[0], seen.get((aid, efst), v[0])) for (aid, efst), v in c.status_on.items() if aid == me]
+        near = [(efst, start) for efst, start, at in mine if abs(at - t) <= ITEM_NEAR_MS and _linkable(efst)]
+        if not near and (item in promised or item in fx):
+            near = [(efst, start) for efst, start, at in mine if 0 < at - t <= ITEM_CAST_MS and _linkable(efst)]
+        # um buff de skill que caiu no mesmo instante não é do item quando o item tem efeito próprio
+        near = [x for x in near if not _by_skill(x[0])] or near
+        for efst, start in near:
+            st["owner"][efst] = (item, start)
+        if done and near:
+            found[item] = [efst for efst, _start in near]
+    if found:
+        _learn(found)
+    return st
+
+
+def _item_known(e, ids):
+    """Os efeitos que um consumível costuma ligar: o que já foi visto de cada versão dele (ou a semente) e, sem
+    isso, o efeito de consumível que tem o mesmo nome."""
+    fx = item_fx()
+    out = set()
+    for i in ids:
+        out.update(fx.get(i, ()))
+    if not out and e is not None:
+        out.update(_CAT.get("guess", {}).get(e["norm"], ()))
+    return out
+
+
+def _fx_users():
+    """{efeito: os itens que o ligam}, do que se sabe de cada item."""
+    fx = item_fx()
+    got = _FX["users"]
+    if got is None or got[0] is not fx:
+        users = {}
+        for item, ids in fx.items():
+            for efst in ids:
+                users.setdefault(efst, []).append(item)
+        got = _FX["users"] = (fx, users)
+    return got[1]
+
+
+def _of_another(efst, known, ids, begins):
+    """Sem o uso à vista, um efeito que dois consumíveis ligam (a FOR do Bolinho Divino e a dos Palitos de FOR) é do
+    item que tem outro efeito posto no mesmo instante. True quando este item não tem nenhum e outro item tem (na
+    dúvida, o efeito vale para os dois)."""
+    others = [i for i in _fx_users().get(efst, ()) if i not in ids]
+    if not others:
+        return False
+    t0 = begins[efst]
+    for e in known:
+        if e != efst and e in begins and abs(begins[e] - t0) <= ITEM_SAME_MS:
+            return False
+    fx = item_fx()
+    for i in others:
+        for e in fx.get(i, ()):
+            if e not in known and e in begins and abs(begins[e] - t0) <= ITEM_SAME_MS:
+                return True
+    return False
+
+
+def _item_live(c, trackers, best):
+    """As linhas dos consumíveis acompanhados, em quem grava. Um efeito ativo é do item quando ligou no uso dele
+    (item_scan). Sem o uso à vista, quando é um dos que o item costuma ligar e já vinha correndo (ativo no começo da
+    gravação, ou mandado de novo pelo jogo depois de uma morte ou de uma troca de mapa), a não ser que tenha vindo
+    junto com os efeitos de outro item (_of_another); ligado do zero sem o item ter sido usado, veio de outro lugar.
+    O tempo é o do efeito que dura mais. Com um temporizador escolhido, ele conta do uso (ou, sem o uso à vista, de
+    quando o efeito foi posto) e a linha some quando ele acaba; é assim que se acompanha um item sem efeito."""
+    g = _gear()
+    if g is not None and g.table is None:
+        try:
+            import xp
+            g.start(xp._iteminfo_path())           # os nomes e as versões de cada consumível
+        except Exception:  # noqa: BLE001 - sem a lista do jogo, cada item vale por si
+            pass
+    st = item_scan(c)
+    owner, last = st["owner"], st["last"]
+    me, now = c.me, c.now
+    seen_at = getattr(c, "status_seen", {})
+    since0 = getattr(c, "net_buffs_at", None) or 0       # até aqui o que estava ativo veio da lista do começo
+    mine = [(efst, v[0], v[1], v[2]) for (aid, efst), v in c.status_on.items() if aid == me]
+    begins = {}                   # quando cada efeito foi posto, pela duração e pelo que falta (ms da gravação)
+    for efst, start, tot, left in mine:
+        at = seen_at.get((me, efst), start)
+        begins[efst] = at - (tot - left) if tot and left and tot >= left and left not in NO_TIMER else at
+    art = getattr(g, "art", None) or {}
+    for t in trackers:
+        e = entry("item", t["id"])
+        ids = e["ids"] if e else [t["id"]]
+        known = _item_known(e, ids)
+        secs = t.get("secs") or 0
+        on = []                                # (quando ligou, quanto falta em ms ou None, duração)
+        for efst, start, tot, left in mine:
+            own = owner.get(efst)
+            if own is not None and own[1] == start:
+                if own[0] not in ids:
+                    continue                   # este efeito veio de outro item
+            elif efst not in known or (start > since0 and begins[efst] > start - ITEM_RESENT_MS):
+                continue                       # sem o uso à vista: só o que o item costuma ligar e já vinha correndo
+            elif _of_another(efst, known, ids, begins):
+                continue                       # (e não o que veio junto com os efeitos de outro item)
+            if left and left not in NO_TIMER:
+                rem = left - (now - seen_at.get((me, efst), start))
+                if rem >= -OVERDUE_MS:         # (vencido sem o fim ter chegado: não conta)
+                    on.append((begins[efst], max(0, rem), tot or left))
+            else:
+                on.append((start, None, None))
+        began = max([b for b, _rem, _tot in on] + [last[i] for i in ids if i in last and secs], default=None)
+        if began is None:
+            continue
+        if secs:                               # o temporizador escolhido, contado do uso
+            total = secs * 1000
+            rem = total - (now - began)
+            if rem <= 0:
+                continue                       # acabou
+        else:
+            timed = [(rem, tot) for _b, rem, tot in on if rem is not None]
+            rem, total = max(timed) if timed else (None, None)
+        key = "item:%d" % t["id"]
+        pic = next((i for i in ids if art.get(i)), None)
+        best[key] = dict(key=key, name=name_of(t), via=None, where="me", target=None, left=rem, total=total,
+                         since=now - began, boss=False, mob=None,
+                         sprite=("item", pic, art[pic]) if pic is not None else None)
 
 
 def _status_row(c, t, aid, efst, start, total, left, seen_at, ring=None):

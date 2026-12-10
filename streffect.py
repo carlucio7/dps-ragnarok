@@ -11,6 +11,7 @@ a transparência dele, o que dá o mesmo efeito por cima do personagem.
 import base64
 import math
 import struct
+import zlib
 
 import gdip
 import lub
@@ -433,3 +434,263 @@ class HatEffects:
             return None
         return dict(frames=frames, w=size, h=size, cx=half, cy=half, ms=1000.0 * step / s["fps"],
                     behind=entry["behind"], name=entry["name"])
+
+
+# ------------------------------------------------------------------ pegadas
+
+# As "Pedras de Pegada": a cada passo o jogo deixa uma marca no chão (um .str desenhado deitado, que toca uma vez e
+# some) e, em algumas, um efeito que sobe dela (outro .str, de pé). A tabela do jogo (FootPrintEffectTable) diz os
+# arquivos de cada pé, o tamanho (Scale), a distância entre as marcas (Stride), o afastamento de cada pé da linha do
+# caminho (Gap) e se a marca gira para onde a pessoa anda (IsAdjustAngle). Como ler esses números (o tamanho vale
+# para o maior lado da arte; marca deitada, tocada uma vez) veio do simulador do LATAM Tools
+# (github.com/adsonpleal/latamvisuais, licença MIT), que calibrou o tamanho com imagens oficiais do jogo.
+# Medido aqui nos arquivos do jogo (2026-12-10): toda marca é desenhada em volta do ponto 320,240 do arquivo (o
+# centro de qualquer .str), então é ele que cai em cima do passo.
+FOOT_TABLE = "footprinteffectinfo.lub"
+FOOT_KEY = "pegada:"          # como uma pegada aparece na lista de efeitos do look ("pegada:dumpling")
+FOOT_ANCHOR = ORIGIN          # o ponto do arquivo da marca que cai em cima do passo
+FOOT_UNIT = 1400.0            # pixels do maior lado da arte com Scale 1 (40 células de 35 px)
+FOOT_SCALE = 0.05             # o Scale de quem não diz
+FOOT_STRIDE, FOOT_GAP = 50.0, 2.0     # idem para a distância entre as marcas e o afastamento dos pés (pixels)
+FOOT_MAX_FRAMES = 40          # quadros guardados por animação de pegada (as longas pulam mais quadros)
+FOOT_KEEP = 3                 # pegadas prontas guardadas ao mesmo tempo
+FOOT_LIVE = 24                # marcas vivas ao mesmo tempo, no máximo
+CELL = 35.0                   # largura de uma célula do jogo em pixels (o passo de quem anda)
+# para onde anda quem olha em cada direção (0 = de frente, para baixo na tela; depois no sentido horário visto de
+# cima: ↙ ← ↖ ↑ ↗ → ↘), no plano do chão: (x, y) com y para baixo
+_R2 = math.sqrt(0.5)
+HEADING = ((0.0, 1.0), (-_R2, _R2), (-1.0, 0.0), (-_R2, -_R2), (0.0, -1.0), (_R2, -_R2), (1.0, 0.0), (_R2, _R2))
+
+
+def bounds(s):
+    """O retângulo (x0, y0, x1, y1), nas medidas do arquivo, de tudo que o efeito desenha: cada quadro-chave de
+    base dá a posição e os cantos; o canto mais distante vale como raio (cobre o retângulo em qualquer giro)."""
+    box = None
+    for layer in s["layers"]:
+        for k in layer["keys"]:
+            if k["type"] != 0:
+                continue
+            r = max(math.hypot(k["xy"][i], k["xy"][i + 4]) for i in range(4))
+            x, y = k["pos"]
+            if r != r or x != x or y != y or r > 4000:
+                continue
+            b = (x - r, y - r, x + r, y + r)
+            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    return box or (160.0, 80.0, 480.0, 400.0)
+
+
+def unpng(b64):
+    """(w, h, bytes BGRA) de um PNG feito aqui (sprites.png_rgba: RGBA de 8 bits, linhas sem filtro)."""
+    data = base64.b64decode(b64)
+    w, h, depth, kind = struct.unpack_from(">IIBB", data, 16)
+    if depth != 8 or kind != 6:
+        raise ValueError("png de outro tipo")
+    p, packed = 8, b""
+    while p < len(data):
+        n, tag = struct.unpack_from(">I4s", data, p)
+        if tag == b"IDAT":
+            packed += data[p + 8:p + 8 + n]
+        p += 12 + n
+    raw = zlib.decompress(packed)
+    stride = w * 4 + 1
+    return w, h, gdip.swap_rb(b"".join(raw[y * stride + 1:(y + 1) * stride] for y in range(h)))
+
+
+class Footprints:
+    """As pegadas do jogo cujos arquivos vêm no data.grf, e as já montadas."""
+
+    def __init__(self, effects):
+        self.fx = effects             # HatEffects: o mesmo índice do data.grf e o mesmo leitor de texturas
+        self.table = {}               # nome (sem "FOOTPRINT_EF_", minúsculas) -> o que a tabela do jogo diz
+        grf = effects.grf
+        try:
+            raw = lub.run(grf.read(HAT + FOOT_TABLE) or b"", "cp949").get("FootPrintEffectTable") or {}
+        except (ValueError, struct.error, IndexError, KeyError):
+            raw = {}
+        for k, v in raw.items():
+            if not isinstance(v, dict) or v.get("Type") != 4:
+                continue                           # (o tipo 3, duas imagens soltas, nenhuma pedra usa)
+            name = str(k[1] if isinstance(k, tuple) else k)
+            name = name[13:] if name.upper().startswith("FOOTPRINT_EF_") else name
+            files = []
+            for f in ("StrFile_Bottom_Left", "StrFile_Bottom_Right", "StrFile_Top_Left", "StrFile_Top_Right"):
+                f = v.get(f)
+                files.append(f if isinstance(f, str) and f and grf.has(EFF + f) else None)
+            if not any(files):
+                continue                           # pegada de outro servidor: os arquivos não vêm
+
+            def num(key, default):
+                x = v.get(key)
+                return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else default
+            self.table[name.lower()] = dict(
+                name=name, bottom=(files[0], files[1]), top=(files[2], files[3]),
+                scale_bottom=num("Scale_Bottom", FOOT_SCALE), scale_top=num("Scale_Top", FOOT_SCALE),
+                height=num("Height_Top", 0.0), stride=max(8.0, num("Stride", FOOT_STRIDE)),
+                gap=num("Gap", FOOT_GAP), turn=bool(v.get("IsAdjustAngle")))
+        self._ready = {}
+
+    def find(self, key):
+        """O nome na tabela a partir do que está no look ("pegada:dumpling" ou "dumpling"), ou None."""
+        key = (key or "").lower()
+        key = key[len(FOOT_KEY):] if key.startswith(FOOT_KEY) else key
+        return key if key in self.table else None
+
+    def _anim(self, file, lin, anchor):
+        """Os quadros de um .str com uma transformação própria: o ponto p do arquivo vai para lin·(p − anchor),
+        com lin = (a, b, c, d): x' = a·x + b·y, y' = c·x + d·y. dict(frames, cx, cy, ms, life) ou None."""
+        data = self.fx.grf.read(EFF + file)
+        if not data:
+            return None
+        s = parse(data)
+        folder = (EFF + file).rsplit("\\", 1)[0] + "\\"
+        step = STEP
+        while s["frames"] // step > FOOT_MAX_FRAMES:
+            step += 1
+        a, b, c, d = lin
+        plan, textures, half = [], {}, 8.0
+        for f in range(0, max(1, s["frames"]), step):
+            draws = []
+            for li, layer in enumerate(s["layers"]):
+                st = state(layer, f)
+                if st is None or st["tex"] is None or st["color"][3] <= 0.5:
+                    continue
+                additive = st["dst"] != NORMAL_DST
+                tkey = (li, st["tex"], additive)
+                if tkey not in textures:
+                    textures[tkey] = self.fx.texture(folder + layer["tex"][st["tex"]], additive)
+                if textures[tkey] is None:
+                    continue
+                draws.append((tkey, st))
+                px, py = st["pos"][0] - anchor[0], st["pos"][1] - anchor[1]
+                reach = max(math.hypot(st["xy"][i], st["xy"][i + 4]) for i in range(4))
+                grow = max(math.hypot(a, c), math.hypot(b, d))
+                half = max(half, abs(a * px + b * py) + reach * grow, abs(c * px + d * py) + reach * grow)
+            plan.append(draws)
+        while len(plan) > 1 and not plan[-1]:
+            plan.pop()                             # o trecho vazio do fim
+        half = int(min(MAX_HALF, math.ceil(half)))
+        size = half * 2
+        images, frames = {}, []
+        try:
+            for draws in plan:
+                ops = []
+                for tkey, st in draws:
+                    tw, th, bgra = textures[tkey]
+                    color = tuple(max(0, min(255, int(round(v / 8.0)) * 8)) for v in st["color"][:3]) + (
+                        max(0, min(255, int(round(st["color"][3] / 4.0)) * 4)),)
+                    ikey = (tkey, color)
+                    if ikey not in images:
+                        images[ikey] = gdip.Image(tw, th, tint(bgra, color))
+                    xs, ys = st["xy"][:4], st["xy"][4:]
+                    m11, m12 = (xs[1] - xs[0]) / tw, (ys[1] - ys[0]) / tw
+                    m21, m22 = (xs[3] - xs[0]) / th, (ys[3] - ys[0]) / th
+                    if abs(m11 * m22 - m12 * m21) < 1e-7 or any(v != v for v in (m11, m12, m21, m22)):
+                        continue
+                    ang = -math.radians(st["angle"] * 360.0 / 1024.0)
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    # os dois eixos da textura e o centro do retângulo, girados como no arquivo
+                    ux, uy = m11 * ca - m12 * sa, m11 * sa + m12 * ca
+                    vx, vy = m21 * ca - m22 * sa, m21 * sa + m22 * ca
+                    cx, cy = (xs[1] + xs[3]) / 2.0, (ys[1] + ys[3]) / 2.0
+                    qx = cx * ca - cy * sa + st["pos"][0] - anchor[0]
+                    qy = cx * sa + cy * ca + st["pos"][1] - anchor[1]
+                    ops.append((images[ikey], a * ux + b * uy, c * ux + d * uy, a * vx + b * vy, c * vx + d * vy,
+                                a * qx + b * qy + half, c * qx + d * qy + half, True))
+                frames.append(_cropped(size, ops))
+                if frames[-1] is None:
+                    return None
+        finally:
+            for im in images.values():
+                im.close()
+        if not frames:
+            return None
+        ms = 1000.0 * step / s["fps"]
+        return dict(frames=frames, cx=half, cy=half, ms=ms, life=ms * len(frames))
+
+    def _scale(self, file, scale):
+        """Quanto ampliar o arquivo para o maior lado da arte dele medir Scale x FOOT_UNIT pixels."""
+        if not scale > 0:
+            return 1.0
+        try:
+            box = bounds(parse(self.fx.grf.read(EFF + file) or b""))
+        except (ValueError, struct.error, IndexError):
+            return 1.0
+        longest = max(box[2] - box[0], box[3] - box[1])
+        return scale * FOOT_UNIT / longest if longest > 0 else 1.0
+
+    def trail(self, name, direction=0):
+        """A pegada pronta para quem anda na direção `direction`: dict(bottom=(esquerda, direita), top=(...),
+        stride, gap, height, life), cada lado uma animação (ou None). None se não der para desenhar."""
+        name = self.find(name)
+        if name is None or not gdip.ready():
+            return None
+        e = self.table[name]
+        key = (name, direction % 8 if e["turn"] else 0)
+        if key not in self._ready:
+            while len(self._ready) >= FOOT_KEEP:
+                self._ready.pop(next(iter(self._ready)))
+            try:
+                self._ready[key] = self._build(e, key[1])
+            except (ValueError, struct.error, IndexError, KeyError, ZeroDivisionError):
+                self._ready[key] = None
+        return self._ready[key]
+
+    def _build(self, e, direction):
+        # a marca fica deitada no chão e achatada na vertical como ele. A que gira acompanha o corpo: de frente
+        # para a câmera (direção 0) sai como foi desenhada, e roda junto a cada direção (o lado de baixo da arte
+        # aponta para onde a pessoa anda). O sentido não está escrito no jogo: é o que deixa a marca em pé para
+        # quem vê o personagem vindo, como nas imagens de divulgação
+        hx, hy = HEADING[direction] if e["turn"] else HEADING[0]
+        made = {}
+
+        def anim(file, flat):
+            if not file:
+                return None
+            if (file, flat) not in made:
+                if flat:
+                    k = self._scale(file, e["scale_bottom"])
+                    # o "para baixo" da arte (0, 1) vai para o rumo (hx, hy): giro de matriz [[hy, hx], [-hx, hy]]
+                    lin = (hy * k, hx * k, SQUASH * -hx * k, SQUASH * hy * k)
+                    made[(file, flat)] = self._anim(file, lin, FOOT_ANCHOR)
+                else:
+                    k = self._scale(file, e["scale_top"])
+                    made[(file, flat)] = self._anim(file, (k, 0.0, 0.0, SQUASH * k), ORIGIN)
+            return made[(file, flat)]
+        bottom = (anim(e["bottom"][0], True), anim(e["bottom"][1], True))
+        top = (anim(e["top"][0], False), anim(e["top"][1], False))
+        lives = [x["life"] for x in bottom + top if x]
+        if not lives:
+            return None
+        return dict(bottom=bottom, top=top, stride=e["stride"], gap=e["gap"], height=e["height"] * SQUASH,
+                    life=max(lives), heading=HEADING[direction % 8])
+
+
+def stride_ms(trail, speed):
+    """De quantos em quantos ms nasce uma marca para quem anda a `speed` ms por célula."""
+    return trail["stride"] * max(40.0, float(speed or 150.0)) / CELL
+
+
+def footsteps(trail, t_ms, speed, direction):
+    """As marcas vivas no instante `t_ms` de quem anda sem sair do lugar na direção `direction`, a `speed` ms por
+    célula: [(x, y, lado, idade em ms)] da mais antiga para a mais nova, com (x, y) = onde a marca está em relação
+    aos pés, em pixels do jogo na tela (o chão já achatado). Cada marca nasce debaixo dos pés e fica para trás; a
+    pessoa já vinha andando (no instante 0 a trilha está completa)."""
+    if not trail:
+        return []
+    v = CELL / max(40.0, float(speed or 150.0))            # pixels por ms
+    period = trail["stride"] / v                             # ms entre uma marca e a próxima
+    hx, hy = HEADING[direction % 8]
+    newest = int(t_ms // period)
+    out = []
+    for i in range(newest, newest - FOOT_LIVE, -1):
+        age = t_ms - i * period
+        if age >= trail["life"]:
+            break
+        side = i % 2
+        dist = v * age
+        off = (-0.5 if side == 0 else 0.5) * trail["gap"]
+        # para trás do caminho e para o lado do pé (a perpendicular do rumo)
+        gx, gy = -hx * dist + -hy * off, -hy * dist + hx * off
+        out.append((gx, gy * SQUASH, side, age))
+    out.reverse()
+    return out

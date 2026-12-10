@@ -4188,6 +4188,8 @@ class _Gear:
         self.display = {}             # item -> nome que o jogo mostra (a lista para a busca do aviso de item)
         self.art = {}                 # item -> nome do arquivo da ilustração dele no data.grf
         self.heals = set()            # itens que recuperam HP ou SP (poções, elixires)
+        self.plain = frozenset()      # itens de usar (sem a linha "Tipo:" na descrição)
+        self.timed = frozenset()      # os de usar com efeito que dura (os consumíveis dos efeitos acompanhados)
 
     def start(self, path):
         if self.table is not None or self._thread is not None or not path:
@@ -4199,12 +4201,35 @@ class _Gear:
                 # o iteminfo inteiro leva mais de 1 s de processamento, e a janela fica lenta enquanto isso
                 import gamecache
                 d = gamecache.items(path)
+                self.plain, self.timed = d["plain"], d["timed"]      # antes dos nomes: quem olha os nomes já os acha
                 self.names, self.display, self.art, self.kinds = d["names"], d["display"], d["art"], d["kinds"]
                 self.heals = d["heals"]
                 self.fam = families(d["table"])
                 self.table = d["table"]
             except (OSError, ValueError, IndexError, KeyError):
                 self.table = {}
+            finally:
+                self._thread = None
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+
+    def reload(self, path):
+        """O jogo atualizou com o programa aberto: lê a lista de novo. O que já estava segue valendo até a nova
+        ficar pronta (e continua valendo se ela não abrir)."""
+        if self.table is None or self._thread is not None or not path:
+            return
+
+        def run():
+            try:
+                import gamecache
+                d = gamecache.items(path)
+                self.plain, self.timed = d["plain"], d["timed"]      # antes dos nomes: quem olha os nomes já os acha
+                self.names, self.display, self.art, self.kinds = d["names"], d["display"], d["art"], d["kinds"]
+                self.heals = d["heals"]
+                self.fam = families(d["table"])
+                self.table = d["table"]
+            except (OSError, ValueError, IndexError, KeyError):
+                pass
             finally:
                 self._thread = None
         self._thread = threading.Thread(target=run, daemon=True)

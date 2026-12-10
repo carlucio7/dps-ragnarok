@@ -25,6 +25,8 @@ STOP_WAIT_S = 8.0             # depois de mandar parar: quanto esperar o process
 TOGGLE_S = 0.8                # dois cliques seguidos no botão do rodapé (um clique duplo) valem um só
 HEAL_MAX = 3                  # vezes que o widget religa sozinho uma captura que parou sem ninguém pedir
 GONE_TICKS = 3                # leituras seguidas sem o jogo escolhido na lista de processos para dá-lo como fechado
+LOST_S = 20.0                 # o estado da captura sumido por menos que isto, com o processo dela de pé: ela só está
+                              # ocupada (ou a leitura caiu na hora em que o arquivo era regravado); não parou
 NPCAP_URL = "https://npcap.com/#download"      # a página do Npcap, na parte do instalador
 NPCAP_POLL_MS = 1500          # com a janela do Npcap aberta: de quanto em quanto tempo olhar se ele foi instalado
 CLEAN = (("padrao", "Compactar depois de 2 dias; apagar depois de 30 dias ou acima de 2 GB"),
@@ -102,6 +104,20 @@ def follow(n, want, st, live):
     return (cur or max(live.values(), key=_rate))["path"]
 
 
+def _lost(n, now):
+    """O estado da captura não veio nesta leitura: ela parou mesmo? Sim se ela mesma escreveu que parou, se o
+    processo dela acabou, ou se o estado está sumido há LOST_S. Uma leitura só sem o estado não basta (o arquivo é
+    regravado a cada segundo e a leitura pode cair bem na troca; a captura pode passar uns segundos ocupada): o
+    widget dava as sessões por acabadas e o resumo da sessão aparecia no meio do jogo (o usuário, 2026-12-08, numa
+    sessão de produção de 1 h 30)."""
+    last = netrun.last_status(n["dir"])
+    if last is not None and last.get("stopped"):
+        return True
+    if now - n.get("ok_at", 0.0) >= LOST_S:
+        return True
+    return not netrun.pid_alive((n["st"] or {}).get("pid"))
+
+
 def tick(app, now):
     """Lê o estado que o processo de captura escreveu e diz ao Watcher o que seguir."""
     n = app.net
@@ -109,6 +125,7 @@ def tick(app, now):
         return
     n["at"] = now
     st = netrun.status(n["dir"], now)
+    asked = bool(n["stopping"])                   # mandaram parar: aí o estado sumir é a parada mesmo
     if n["stopping"]:
         # mandou parar: até o processo dizer que parou, o widget não mexe em nada (os últimos pacotes ainda entram
         # nos arquivos). Se pediram para ligar de novo nesse meio, liga assim que ele acabar
@@ -121,6 +138,10 @@ def tick(app, now):
             st = None
         n["again"] = False
         app.dirty = True
+    if st is not None:
+        n["ok_at"] = now
+    elif n["st"] is not None and not asked and not _lost(n, now):
+        return                                    # uma leitura sem o estado não é a captura parando
     was, n["st"] = n["st"], st
     w = app.watcher
     if st is None:

@@ -98,10 +98,11 @@ def folder_size(folder):
     return total
 
 
-def sweep(folder, policy="padrao", busy=(), now=None, has_report=None, log=None):
+def sweep(folder, policy="padrao", busy=(), now=None, has_report=None, log=None, tick=None):
     """Uma passada da limpeza na pasta das sessões. `busy`: sessões que estão sendo escritas ou mostradas (não se
-    mexe nelas). `has_report(caminho da sessão)`: a sessão já tem relatório de teste? Devolve dict(packed, deleted,
-    freed [bytes])."""
+    mexe nelas). `has_report(caminho da sessão)`: a sessão já tem relatório de teste? `tick()`: chamado depois de
+    cada sessão compactada (quem chama segue dando sinal de vida no meio de uma limpeza longa). Devolve dict(packed,
+    deleted, freed [bytes])."""
     res = dict(packed=0, deleted=0, freed=0)
     if policy not in POLICIES or policy == "nada" or not os.path.isdir(folder):
         return res
@@ -127,6 +128,8 @@ def sweep(folder, policy="padrao", busy=(), now=None, has_report=None, log=None)
         if z:
             res["packed"] += 1
             res["freed"] += max(0, before - _size(z))
+        if tick is not None:
+            tick()
     # as sessões abertas de novo (abertas\): cópias, saem depois de um dia
     again = os.path.join(folder, OPEN_DIR)
     try:

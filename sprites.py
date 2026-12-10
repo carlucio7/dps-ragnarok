@@ -33,7 +33,8 @@ ROBE = "data\\sprite\\로브\\"
 SHIELD = "data\\sprite\\방패\\"
 PAL = "data\\palette\\"
 LUA = "data\\luafiles514\\lua files\\datainfo\\"
-PREFIXES = (HUMAN, DORAM, ACC, ROBE, SHIELD, PAL, LUA)
+SPREDIT = "data\\luafiles514\\lua files\\spreditinfo\\"    # em que quadros a capa fica atrás do corpo
+PREFIXES = (HUMAN, DORAM, ACC, ROBE, SHIELD, PAL, LUA, SPREDIT)
 MONSTER = "data\\sprite\\몬스터\\"
 EFFECT_SPR = "data\\sprite\\이팩트\\"   # sprites de efeito (os números de dano: 숫자)
 SEX = {0: "여", 1: "남"}
@@ -44,7 +45,19 @@ FAST_WALK = "Andando (rápido)"   # pose: anda com acréscimo de velocidade (com
 ACTIONS = [(IDLE, "Parado"), (WALK, "Andando"), (WALK, FAST_WALK), (SIT, "Sentado"), (READY, "Em guarda"),
            (ATTACK, "Atacando"), (CAST, "Conjurando"), (HURT, "Levando dano"), (DEAD, "Caído")]
 HEAD_DIRS = [(0, "Frente"), (1, "Esquerda"), (2, "Direita")]
-BACK_DIRS = {3, 4, 5}                 # de costas: capa e escudo por cima do corpo
+BACK_DIRS = {3, 4, 5}                 # de costas: o escudo por cima do corpo (e a capa, num jogo sem as tabelas)
+FRONT_DIRS = {0, 1, 7}                # de frente: a capa atrás do corpo (classe que a tabela do jogo não traz)
+# A camada de cada chapéu, como o jogo (datainfo\tb_layer_priority.lub): número maior = desenhado depois (por cima);
+# negativo = atrás do corpo. O padrão é o da posição; a tabela dá o de cada visual e, em alguns, o de cada direção
+# (a Auréola fica atrás de quem olha para a câmera e na frente de quem está de costas). A capa vale 400: um
+# bichinho de ombro (401 a 404) passa por cima dela. Como o ragassets do LATAM Tools (licença MIT) lê a mesma tabela.
+SLOT_PRIORITY = {"mid": 100, "top": 200, "low": 300, "robe": 400}
+ROBE_PRIORITY = 400
+# Visuais que tiram a cabeça do personagem. O "[Visual] Capacete de Dullahan" é um sprite vazio (1 x 1) e nenhuma
+# tabela do jogo diz o que ele faz: o cliente esconde a cabeça por conta própria ("Dullahans não têm cabeça!!").
+HEADLESS = {"_c_dullahan_mask"}
+# Um "desenho" daqui para cima não é sprite: é um visual só de efeito sem desenho próprio (visuals.FX_VIEW + item).
+FX_VIEW = 10000000
 DIRECTIONS = ["↓", "↙", "←", "↖", "↑", "↗", "→", "↘"]   # para onde o boneco olha (↓ = de frente)
 
 # nome do sprite do corpo por classe (o cliente guarda isso no executável)
@@ -569,10 +582,13 @@ class Part:
 
 def put_at(x, y, w, h):
     """Canto de cima à esquerda de uma imagem w x h com o centro na posição (x, y) da camada, como o jogo faz:
-    metade da largura em divisão inteira. Com round() (que no Python leva o .5 para o número par) uma imagem de
-    tamanho ímpar caía 1 pixel para um lado ou para o outro conforme o quadro: era o Olho do Necromante saltando
-    a cada passo (37 de altura, e a âncora do corpo sobe e desce)."""
-    return int(x) - int(w) // 2, int(y) - int(h) // 2
+    metade do tamanho arredondada PARA CIMA ((w + 1) // 2). Medido em 2026-12-10 nos 238 chapéus animados do jogo:
+    com essa conta os quadros seguidos de um chapéu ficam pixel a pixel no mesmo lugar (o Elmo de Vesper: os 96
+    pares de quadros); com a metade para baixo, que era o que se fazia aqui, as imagens de tamanho ímpar caíam
+    1 pixel para o lado ou para cima e o chapéu saltava (só 28 dos 96 pares do Vesper coincidiam) e ficava 1 pixel
+    fora da cabeça. Antes ainda era round() (que no Python leva o .5 para o número par): o Olho do Necromante
+    saltava a cada passo."""
+    return int(x) - (int(w) + 1) // 2, int(y) - (int(h) + 1) // 2
 
 
 def frame_of(action, count, frame, head_dir=0):
@@ -649,7 +665,7 @@ def smooth_frames(part, frames, cache=None, with_origin=False):
             rot = getattr(ly, "rot", 0) % 360
             flip = -1.0 if ly.mirror else 1.0
             if rot == 0 and abs(sx - 1.0) < 0.005 and abs(sy - 1.0) < 0.005:
-                left, top = ly.x - sw // 2, ly.y - sh // 2         # como o jogo (veja put_at)
+                left, top = put_at(ly.x, ly.y, sw, sh)             # como o jogo
                 m = (flip, 0.0, 0.0, 1.0, left + sw / 2.0, top + sh / 2.0, False)
                 box = (left, top, left + sw, top + sh)
             else:
@@ -967,23 +983,53 @@ class Wardrobe:
         self._parts = {}
         self._pal = {}
         self._gdi = {}                # imagens do GDI+ já montadas (compose_gdi)
+        self._robes = None            # as pastas de capa do .grf (has_art)
 
-        def table(name, glob):
-            data = self.grf.read(LUA + name)
+        def table(name, glob, folder=LUA):
+            data = self.grf.read(folder + name)
             if not data:
                 return {}
             try:
                 return lub.run(data, "cp949").get(glob) or {}
             except (ValueError, struct.error, IndexError, KeyError):
                 return {}
+
+        def whole(v):
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and v == int(v)
+
+        def layer(name, glob):
+            """{classe: {ação*8+direção: [quadros em que a capa fica ATRÁS do corpo]}} de uma tabela de camadas."""
+            out = {}
+            for job, acts in table(name, glob, SPREDIT).items():
+                if whole(job) and isinstance(acts, dict):
+                    out[str(int(job))] = {str(int(a)): sorted(int(f) for f in fr.values() if whole(f))
+                                          for a, fr in acts.items() if whole(a) and isinstance(fr, dict)}
+            return out
         # as tabelas de nomes (acessórios, capas, armas) ficam guardadas enquanto o data.grf não mudar
-        mark = gamecache.stamp(grf_path)
+        mark = self.mark = gamecache.stamp(grf_path)
         saved = gamecache.load(WARDROBE_FILE, mark)
-        if saved is None:
+        if saved is None or "prio" not in saved:
             ids = table("accessoryid.lub", "ACCESSORY_IDs")
             names = table("accname.lub", "AccNameTable")
             acc = {ids[k[1]]: v for k, v in names.items()
                    if isinstance(k, lub.Symbol) and len(k) > 1 and k[1] in ids and isinstance(v, str)}
+            prio = {}
+            for k, v in (table("tb_layer_priority.lub", "TB_Layer_Priority").get("Items_List") or {}).items():
+                view = ids.get(k[1]) if isinstance(k, lub.Symbol) and len(k) > 1 else None
+                if view and isinstance(v, dict):
+                    turn = v.get("Direction")
+                    prio[str(view)] = [int(v["Default"]) if whole(v.get("Default")) else None,
+                                       {str(int(a)): int(b) for a, b in turn.items() if whole(a) and whole(b)}
+                                       if isinstance(turn, dict) else {}]
+            jobs = table("jobidentity.lub", "JTtbl")
+            inherit = {}
+            for k, v in table("_new_2dlayerdir_f.lub", "LAYER_ALL_TABLE_LIST", SPREDIT).items():
+                a = jobs.get(k[1]) if isinstance(k, lub.Symbol) and len(k) > 1 else k
+                b = jobs.get(v[1]) if isinstance(v, lub.Symbol) and len(v) > 1 else v
+                if whole(a) and whole(b):
+                    inherit[str(int(a))] = int(b)
+            robe_back = {"0": layer("_new_biglayerdir_female.lub", "_New_BigLayerDir_F"),
+                         "1": layer("_new_biglayerdir_male.lub", "_New_BigLayerDir_M")}
             ids = table("spriterobeid.lub", "SPRITE_ROBE_IDs")
             names = table("spriterobename.lub", "RobeNameTable")
             robe = {ids[k[1]]: v for k, v in names.items()
@@ -993,9 +1039,16 @@ class Wardrobe:
             base = {k: v for k, v in table("weapontable.lub", "Expansion_Weapon_IDs").items()
                     if isinstance(k, int) and isinstance(v, int)}
             saved = dict(acc={str(k): v for k, v in acc.items()}, robe={str(k): v for k, v in robe.items()},
-                         weapon={str(k): v for k, v in weapon.items()}, weapon_base={str(k): v for k, v in base.items()})
-            if acc or robe or weapon:
+                         weapon={str(k): v for k, v in weapon.items()}, weapon_base={str(k): v for k, v in base.items()},
+                         prio=prio, robe_back=robe_back, inherit=inherit)
+            if (acc or robe or weapon) and not gamecache.stale(grf_path, mark):
                 gamecache.save(WARDROBE_FILE, mark, saved)
+        # a camada de cada chapéu: {desenho: (padrão ou None, {direção: camada})}
+        self.prio = {int(k): (v[0], {int(a): b for a, b in v[1].items()}) for k, v in saved["prio"].items()}
+        # {sexo: {classe: {ação*8+direção: quadros em que a capa fica atrás}}} e de quem cada classe herda a linha
+        self.robe_back = {int(s): {int(j): {int(a): frozenset(f) for a, f in acts.items()} for j, acts in t.items()}
+                          for s, t in (saved.get("robe_back") or {}).items()}
+        self.inherit = {int(k): v for k, v in (saved.get("inherit") or {}).items()}
         self.acc = {int(k): v for k, v in saved["acc"].items()}
         self.robe = {int(k): v for k, v in saved["robe"].items()}
         self.weapon = {int(k): v for k, v in saved["weapon"].items()}
@@ -1025,8 +1078,34 @@ class Wardrobe:
                 self._parts[key] = None
         return self._parts[key]
 
-    def parts(self, look, direction):
-        """Partes na ordem de desenho, o corpo e o que faltou: ([Part], Part, [nome que não achou])."""
+    def hat_priority(self, view, key, direction):
+        """A camada de um chapéu nesta direção (veja SLOT_PRIORITY): a da direção, senão a do visual, senão a da
+        posição."""
+        got = self.prio.get(view)
+        if got:
+            p = got[1].get(direction, got[0])
+            if p is not None:
+                return p
+        return SLOT_PRIORITY.get(key, 200)
+
+    def robe_on_top(self, look, action, direction, frame):
+        """A capa vai por cima do corpo neste quadro? Como o jogo decide (_New_DrawOnTop): a tabela traz, por classe
+        e por ação, os quadros em que ela fica ATRÁS; no resto fica por cima. Na maioria das classes fica atrás só
+        de frente (direções 0, 1 e 7); o programa usava "por cima só de costas" (3, 4 e 5) para todas, e de lado a
+        capa sumia atrás do corpo. Sem as tabelas (outro cliente), vale a regra antiga."""
+        tbl = self.robe_back.get(1 if look.get("sex", 1) else 0)
+        if not tbl:
+            return direction in BACK_DIRS
+        job = look.get("job", 0)
+        acts = tbl.get(self.inherit.get(job, job))
+        if acts is None:
+            return direction not in FRONT_DIRS
+        frames = acts.get(action * 8 + direction)
+        return frames is None or frame not in frames
+
+    def parts(self, look, direction, action=IDLE, frame=0):
+        """Partes na ordem de desenho, o corpo e o que faltou: ([Part], Part, [nome que não achou]). `action` e
+        `frame` (o passo do corpo) entram na conta de a capa ficar por cima ou atrás."""
         sex = SEX.get(look.get("sex", 1), "남")
         job = job_sprite(look.get("job", 0), look.get("option", 0))
         race = DORAM if look.get("job") in DORAM_JOBS else HUMAN
@@ -1052,40 +1131,72 @@ class Wardrobe:
                          "%s머리\\머리%d_%s_%d.pal" % (PAL, hair, sex, hcol) if hcol else None)
         if head is None:
             missing.append("cabeça")
-        hats = []
+        hats = []                         # (camada, parte), da camada menor para a maior
         seen = set()
-        for key in ("low", "mid", "top"):
-            view = look.get(key) or 0
+        # número negativo: o desenho do visual mora na tabela do outro tipo (visuals.Catalog): uma "Capa" desenhada
+        # como chapéu entra na lista dos chapéus; um "Baixo" desenhado como capa vira a capa (se não houver outra)
+        worn = [(key, view if view < FX_VIEW else 0)           # visual só de efeito: nada a desenhar aqui
+                for key, view in ((k, look.get(k) or 0) for k in ("mid", "top", "low"))]
+        robe_view, robe_key = look.get("robe") or 0, "robe"
+        if robe_view >= FX_VIEW:
+            robe_view = 0
+        if robe_view < 0:
+            worn.append(("robe", -robe_view))
+            robe_view = 0
+        for key, view in worn:
+            if view < 0:
+                if not robe_view:
+                    robe_view, robe_key = -view, key
+                continue
             if not view or view in seen:
                 continue
             seen.add(view)
+            if (self.acc.get(view) or "").lower() in HEADLESS:
+                head = None               # o visual tira a cabeça (e não é falta de sprite)
             p = self.accessory(view, look, key)
             if p:
-                hats.append(p)
+                hats.append((self.hat_priority(view, key, direction), p))
             else:
                 missing.append(key)
-        robe = self.robe_part(look.get("robe") or 0, job, sex, race)
-        if look.get("robe") and robe is None:
-            missing.append("robe")
+        hats.sort(key=lambda h: h[0])
+        robe = self.robe_part(robe_view, job, sex, race)
+        if robe_view and robe is None:
+            missing.append(robe_key)
         weapon = self.weapon_part(look, gear, sex)
         shield = self.shield_part(look, gear, sex)
         back = direction in BACK_DIRS
+        over = bool(robe) and self.robe_on_top(look, action, direction, frame)
         order = []
-        if robe and not back:
-            order.append(robe)            # de frente e de lado a capa fica atrás do corpo
+        if robe and not over:
+            order.append(robe)            # a capa atrás do corpo
+        order += [p for layer, p in hats if layer < 0]       # chapéus que ficam atrás do corpo nesta direção
         if shield and back:
             order.append(shield)
         order.append(body)
         if head:
             order.append(head)
-        order += hats                     # baixo, meio e topo
+        order += [p for layer, p in hats if 0 <= layer <= ROBE_PRIORITY]
         if weapon:
             order.append(weapon)
         if shield and not back:
             order.append(shield)
-        if robe and back:
+        if robe and over:
             order.append(robe)
+        order += [p for layer, p in hats if layer > ROBE_PRIORITY]     # o que o jogo desenha por cima da capa
         return order, body, missing
+
+    def has_art(self, key, view):
+        """O desenho deste visual existe no data.grf (em algum dos sexos)? `view` negativo: da tabela do outro tipo."""
+        if (view < 0) == (key == "robe"):          # um chapéu: o arquivo do sprite na pasta de um dos sexos
+            name = self.acc.get(abs(view))
+            return bool(name) and any(self.grf.has("%s%s\\%s%s.spr" % (ACC, s, s, name)) for s in SEX.values())
+        name = self.robe.get(abs(view))
+        if not name:
+            return False
+        if self._robes is None:                    # as pastas de capa que o .grf traz (uma passada pelo índice)
+            pre = _key(ROBE)
+            self._robes = {k[len(pre):].split(b"\\", 1)[0] for k in self.grf.index if k.startswith(pre)}
+        return _key(name) in self._robes
 
     def accessory(self, view, look, key="top", light=False):
         """O sprite de um chapéu (topo, meio ou baixo) no sexo e na raça do look, ou None. `light`: só a ação 0
@@ -1218,7 +1329,7 @@ class Wardrobe:
     def render(self, look, action, direction, frame=0, head_dir=0, t_ms=0.0):
         """Quadro montado: (w, h, pixels, x da origem, y da origem, delay em ms, nº de quadros, faltou) ou None.
         `frame`: o passo do corpo; `t_ms`: o relógio dos chapéus e capas que animam no próprio ritmo (clock)."""
-        order, body, missing = self.parts(look, direction)
+        order, body, missing = self.parts(look, direction, action, frame)
         if body is None:
             return None
         res = compose(order, body, action, direction, frame, head_dir, t_ms)
@@ -1232,7 +1343,7 @@ class Wardrobe:
         """O quadro pronto para o Tk: (w, h, PNG em base64, x da origem, y da origem, delay em ms, nº de quadros,
         faltou, PNG da sombra ou None). Pelo GDI+ quando dá (compose_gdi), senão pixel a pixel. `pale`/`shadow`:
         as pedras Palidez e Sombra."""
-        order, body, missing = self.parts(look, direction)
+        order, body, missing = self.parts(look, direction, action, frame)
         if body is None:
             return None
         if len(self._gdi) > 600:                  # as imagens do GDI+ de looks que já passaram
@@ -1250,6 +1361,41 @@ class Wardrobe:
         delay = body.act.delays[act_i] if act_i < len(body.act.delays) else 150.0
         return w, h, data, ox, oy, delay, max(1, len(body.act.frames(act_i))), missing, dark
 
+    def frame_raw(self, look, action, direction, frame=0, head_dir=0, t_ms=0.0):
+        """O mesmo quadro de render_png em bytes crus: (w, h, RGBA, x da origem, y da origem), ou None."""
+        order, body, _missing = self.parts(look, direction, action, frame)
+        if body is None:
+            return None
+        if len(self._gdi) > 600:
+            self._gdi = {}
+        res = compose_gdi(order, body, action, direction, frame, head_dir, t_ms, self._gdi)
+        if res is None:
+            slow = compose(order, body, action, direction, frame, head_dir, t_ms)
+            if slow is None:
+                return None
+            res = slow[:2] + (b"".join(bytes(p) for p in slow[2]),) + slow[3:5]
+        return res[:5]
+
+    def loop_ms(self, look, action, direction, head_dir=0, speed=WALK_SPEED):
+        """Quanto dura uma volta da animação, em ms: (a do corpo, a mais longa entre os chapéus e capas que animam
+        no próprio ritmo); 0 para o que não anima. As mesmas contas de `clock`."""
+        order, body, _missing = self.parts(look, direction, action)
+        if body is None:
+            return 0.0, 0.0
+        act_i = action * 8 + direction
+        bn = max(1, len(body.act.frames(act_i)))
+        bdelay = part_delay(body, act_i)
+        if action == WALK:
+            bdelay *= max(40, min(400, speed or WALK_SPEED)) / float(WALK_SPEED)
+        bdelay = max(20.0, bdelay)
+        own = 0.0
+        for p in order:
+            n = len(p.act.frames(act_i))
+            if p is not body and own_clock(n, action, bn):
+                k = n // 3 if action in (IDLE, SIT) and n % 3 == 0 else n
+                own = max(own, k * max(20.0, part_delay(p, act_i)))
+        return (bn * bdelay if action not in (IDLE, SIT) and bn > 1 else 0.0), own
+
     def clock(self, look, action, direction, head_dir, t_ms, speed=WALK_SPEED):
         """O instante `t_ms` da animação: (passo do corpo, quadro de cada parte, ms até o próximo quadro mudar ou
         None se nada anima). Andando, o passo segue a velocidade do personagem (`speed`, ms por célula: com 112 o
@@ -1266,6 +1412,7 @@ class Wardrobe:
         bdelay = max(20.0, bdelay)
         step = int(t_ms // bdelay) % bn if moving else 0
         waits = [bdelay - t_ms % bdelay] if moving and bn > 1 else []
+        order = self.parts(look, direction, action, step)[0]      # a capa muda de camada conforme o passo
         idx = []
         for p in order:
             n = len(p.act.frames(act_i))
@@ -1273,11 +1420,13 @@ class Wardrobe:
             if p is not body and own_clock(n, action, bn):
                 d = max(20.0, part_delay(p, act_i))
                 waits.append(d - t_ms % d)
+        # com a posição da capa na ordem: o mesmo quadro de cada parte com a capa em outra camada é outro desenho
+        idx.append(next((i for i, p in enumerate(order) if p.name == "robe"), -1))
         return step, tuple(idx), (min(waits) if waits else None)
 
     def extent(self, look, action, direction, head_dir=0):
         """O retângulo de todos os quadros da animação (veja `extent`), ou None."""
-        order, body, _missing = self.parts(look, direction)
+        order, body, _missing = self.parts(look, direction, action)
         return extent(order, body, action, direction, head_dir) if body is not None else None
 
 
@@ -1312,6 +1461,18 @@ class Loader:
     @property
     def loading(self):
         return self._thread is not None
+
+    def stale(self):
+        """O data.grf mudou depois que o guarda-roupa foi aberto (o jogo atualizou com o programa aberto)?"""
+        w = self.wardrobe
+        return w is not None and gamecache.stale(w.grf.path, w.mark)
+
+    def reload(self):
+        """Abre o guarda-roupa de novo (depois de uma atualização do jogo)."""
+        path = self.path
+        if path and self._thread is None and self.wardrobe is not None:
+            self.path = None
+            self.start(path)
 
 
 LOADER = Loader()
@@ -1458,14 +1619,14 @@ class Bestiary:
                 return lub.run(data, "cp949").get(glob) or {}
             except (ValueError, struct.error, IndexError, KeyError):
                 return {}
-        mark = gamecache.stamp(grf_path)
+        mark = self.mark = gamecache.stamp(grf_path)
         saved = gamecache.load(BESTIARY_FILE, mark)
         if saved is None:
             ids = table("npcidentity.lub", "jobtbl")
             names = table("jobname.lub", "JobNameTable")
             saved = {str(ids[k[1]]): v for k, v in names.items()
                      if isinstance(k, lub.Symbol) and len(k) > 1 and k[1] in ids and isinstance(v, str)}
-            if saved:
+            if saved and not gamecache.stale(grf_path, mark):
                 gamecache.save(BESTIARY_FILE, mark, saved)
         self.names = {int(k): v for k, v in saved.items()}
         self.cache = {}
@@ -1658,6 +1819,18 @@ class MonsterLoader:
                 self._thread = None
         self._thread = threading.Thread(target=run, daemon=True)
         self._thread.start()
+
+    def stale(self):
+        """O data.grf mudou depois que o bestiário foi aberto?"""
+        book = self.book
+        return book is not None and gamecache.stale(book.grf.path, book.mark)
+
+    def reload(self):
+        """Abre o bestiário de novo (depois de uma atualização do jogo); os desenhos prontos são refeitos."""
+        path = self.path
+        if path and self._thread is None and self.book is not None:
+            self.path, self.cache = None, {}
+            self.start(path)
 
     def expected(self, spec):
         """Vale reservar espaço: o desenho existe ou ainda está carregando (e não falhou antes)."""

@@ -58,6 +58,8 @@ UI_CRAFT, UI_QTY, UI_DEAL, UI_BUY = 0x5E, 0x0F, 0x19, 0x17   # item escolhido no
                                                              # janela Comprar/Vender, Comprar da loja
 UI_DEAL_BUY = 225                     # na janela Comprar/Vender: o Comprar (outro valor: fechou sem comprar)
 P_DEAL = 0x00C4                       # ZC_SELECT_DEALTYPE: a janela Comprar/Vender do NPC abriu
+P_PET_FEED = 0x01A3                   # ZC_FEED_PET: o mascote comeu (resultado, item). A ração sai da bolsa com o
+PET_FEED_MS = 500                     # mesmo 0x07fa do material gasto, no mesmo instante, e não é material
 RESP_MAX_MS = 5000                    # clique sem resposta em 5 s: não conta
 LAG_SPIKE_MS = 300                    # resposta acima disto com o jogo rodando normal: pico de lag
 LAG_TYPICAL_N = 200                   # a resposta típica: a mediana das últimas
@@ -117,6 +119,7 @@ class Tracker:
         self._shop_t = None
         self._use = (None, None, 0)   # (t, skill, nível) do último uso
         self._outs = []               # [t, qtd, origem] saídas do carrinho/armazém ainda sem a entrada na bolsa
+        self._pet_fed = None          # (t, item): o mascote comeu e o 0x07fa da ração ainda não veio
         self._cache = {}
 
     # ------------------------------------------------------------ leitura
@@ -179,6 +182,12 @@ class Tracker:
                                    "cart" if pid == rrf.P_CART_OUT else "storage"])
                 self.move_t.append(t)
         elif pid in rrf.SHOP_PACKETS:
+            # a loja do NPC abriu: o menu de criação fechou, e o que entra na bolsa daqui em diante é compra (cada
+            # criação tem o seu menu logo antes). Sem isto, com o menu de há pouco e um item que saiu da bolsa por
+            # outro motivo, a compra dos ingredientes entrava como criação (o usuário, 2026-12-08: 340 Xarope
+            # Amarelo "criados" com a ração que o mascote tinha acabado de comer, e o Xarope Branco de extra)
+            self._list_t = None
+            self._pend = []
             self._shop_t = t
             self.shop_t.append(t)
             if pid == P_DEAL:
@@ -186,6 +195,8 @@ class Tracker:
             if pid == rrf.P_SHOP_LIST:
                 for item, price, disc in shop_list(d):
                     self.prices[item] = (price, disc)
+        elif pid == P_PET_FEED:
+            self._pet_feed(t, d)
         elif pid == rrf.P_LONGPARAM:
             if len(d) >= 8:
                 typ, val = struct.unpack_from("<Hi", d, 2)
@@ -247,6 +258,22 @@ class Tracker:
             m[i] += q
         return tuple(sorted(m.items()))
 
+    def _pet_feed(self, t, d):
+        """O mascote comeu: a ração que saiu da bolsa não é material de criação (com o menu de criação aberto, ela
+        entrava na receita da criação seguinte, ou fazia de "criação" o próximo item que entrasse na bolsa). O aviso
+        vem junto do 0x07fa dela, depois ou antes."""
+        if len(d) < 7 or not d[2]:
+            return
+        item = struct.unpack_from("<I", d, 3)[0]
+        for k in range(len(self._pend) - 1, -1, -1):
+            pt, pi, pq = self._pend[k]
+            if t - pt > PET_FEED_MS:
+                break
+            if pq == 1 and pi in (item, 0):
+                del self._pend[k]
+                return
+        self._pet_fed = (t, item)
+
     def _item_del(self, t, d):
         if len(d) < 8:
             return
@@ -259,6 +286,10 @@ class Tracker:
             if cell[1] <= 0:
                 del self.bag[slot]
         if reason == REASON_SPENT:
+            fed = self._pet_fed
+            if fed is not None and qty == 1 and item in (fed[1], 0) and 0 <= t - fed[0] <= PET_FEED_MS:
+                self._pet_fed = None          # a ração do mascote (o aviso da alimentação veio antes)
+                return
             if self._pend and t - self._pend[-1][0] > MAT_MS:
                 self._pend = []
             self._pend.append((t, item, qty))

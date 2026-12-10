@@ -6,8 +6,11 @@ Replay Master {VERSION} — créditos / credits / créditos
   https://github.com/adsonpleal/rrfparser
   https://github.com/adsonpleal/ragreplaystats
 
-- Qual efeito cada Pedra Gráfica liga (aba Visuais) / which effect each Graphic
-  Stone turns on / qué efecto activa cada Piedra Gráfica:
+- Qual efeito cada Pedra Gráfica liga, qual pegada cada Pedra de Pegada mostra
+  e o tamanho das pegadas (aba Visuais) / which effect each Graphic Stone turns
+  on, which footprint each Footprint Stone shows and the size of the footprints /
+  qué efecto activa cada Piedra Gráfica, qué huella muestra cada Piedra de Huella
+  y el tamaño de las huellas:
   latamvisuais, de Adson Leal (licença MIT / MIT license).
   https://github.com/adsonpleal/latamvisuais
 

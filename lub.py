@@ -69,7 +69,8 @@ class _Reader:
                 raise ValueError("constante de tipo %d" % t)
         f["k"] = consts
         f["protos"] = [self.function() for _ in range(self.int())]
-        self.p += self.int_size * self.int()            # linhas
+        lines = self.int()                              # linhas (a conta antes de somar: `p += n * int()` perdia
+        self.p += self.int_size * lines                 # os 4 bytes da contagem e o arquivo com funções não abria)
         for _ in range(self.int()):                     # variáveis locais
             self.string()
             self.int(), self.int()
@@ -82,8 +83,10 @@ def _key(v):
     return int(v) if isinstance(v, float) and v.is_integer() else v
 
 
-def run(data, encoding="utf-8"):
-    """Executa o trecho principal e devolve os globais definidos {nome: valor}."""
+def run(data, encoding="utf-8", calls=None):
+    """Executa o trecho principal e devolve os globais definidos {nome: valor}. `calls`: uma lista que recebe as
+    chamadas a funções que o arquivo não define, na ordem: (nome, [argumentos]). Há tabelas que são montadas assim
+    (OffsetItemPos: AddOffsetForDoram(...) uma vez por linha)."""
     f = _Reader(data).function()
     k = [(_key(c) if not isinstance(c, bytes) else _text(c, encoding)) for c in f["k"]]
     code = f["code"]
@@ -151,11 +154,17 @@ def run(data, encoding="utf-8"):
             if isinstance(t, dict) and b:
                 for j in range(1, b + 1):
                     t[(c - 1) * 50 + j] = reg.get(a + j)
+        elif op == 28:                                  # CALL: só anota (nada do jogo é executado)
+            fn = reg.get(a)
+            if calls is not None and isinstance(fn, Symbol) and b:
+                calls.append((fn[0] if len(fn) == 1 else tuple(fn), [reg.get(a + 1 + j) for j in range(b - 1)]))
+            for r in range(a, a + max(1, c - 1)):
+                reg[r] = None
         elif op == 36:                                  # CLOSURE (funções do arquivo: ignoradas)
             reg[a] = None
         elif op == 30:                                  # RETURN
             break
-        # o resto (laços, chamadas) não aparece nas tabelas de dados
+        # o resto (laços, desvios) não aparece nas tabelas de dados
     return env
 
 

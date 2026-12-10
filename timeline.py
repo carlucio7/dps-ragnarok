@@ -59,14 +59,17 @@ SIZE_PT = {"S": _("pequeno"), "M": _("médio"), "L": _("grande")}
 # quebra equipamento de quem o chefe está atacando) que quebrou alguma coisa ganham o nome escrito mesmo com a faixa
 # cheia. A Quebra que não quebrou fica só na lista ("a quebra só deve aparece se de fato conseguir quebrar algum
 # equipamento"); a Remover Equipamento Sombrio (NPC_STRIP_SHADOW) é skill comum da faixa, sem destaque ("A remoção
-# sombria polui"), com o que tirou no detalhe. Os dois efeitos chegam para todos à vista: o aviso de equipamento
-# quebrado (0x02bb) e o status de sem equipamento sombrio (1330–1336) no alvo.
+# sombria polui"), com o que tirou no detalhe. O status de sem equipamento sombrio (1330–1336) chega para todos à
+# vista; o aviso de equipamento quebrado (0x02bb) não veio para um membro do grupo à vista (ebf.rrf, 2026-12-07): de
+# outro jogador o que se vê é a peça sair do visual (0x01d7) no mesmo instante da Quebra.
 GANBANTEIN, RANDOM_BREAK, STRIP_SHADOW = 483, 777, 778
 GANB_COLOR = "#fb7185"
 FURY_BOSSES = {20994}         # Betelgeuse: a sala anuncia quando ele sai da área selada (meter.FURY_KEY)
 EFFECT_MS = 500               # o efeito chega junto com o uso da skill (no mesmo instante nos replays)
 REVESTIR = (54, 55, 56, 57)   # Revestir Arma, Escudo, Armadura e Capacete (a proteção química): nada quebra
 NO_SHADOW = range(1330, 1337)  # sem equipamento sombrio (um status por peça)
+SHADOW_PIECE = {1330: "Arma", 1331: "Armadura", 1332: "Escudo", 1333: "Sapato", 1334: "Colar", 1335: "Brinco"}
+SHADOW_ALL = 1336              # todas as peças de uma vez
 SHADOW_GUARD = 1247           # Proteção Shadow: nada é tirado
 
 
@@ -178,10 +181,16 @@ def phase_windows(c, x, hp_points=None):
 
 
 def broken_parts(c, aid, t):
-    """As peças de `aid` que o jogo avisou que quebraram perto de t (o aviso chega para todos à vista)."""
-    parts = [label for t2, a, pos in getattr(c, "broken", ()) if a == aid and abs(t2 - t) <= EFFECT_MS
-             for bit, label in meter.EQUIP_SLOTS if pos & bit]
-    return [_(p) for p in dict.fromkeys(parts)]
+    """As peças de `aid` que quebraram perto de t: as do aviso do jogo (0x02bb) e as que saíram do visual dele no
+    mesmo instante (arma, escudo e chapéus: o que se vê de outro jogador, para quem o aviso não veio no ebf.rrf)."""
+    bits = 0
+    for t2, a, pos in getattr(c, "broken", ()):
+        if a == aid and abs(t2 - t) <= EFFECT_MS:
+            bits |= pos
+    for t2, a, bit in getattr(c, "look_lost", ()):
+        if a == aid and abs(t2 - t) <= EFFECT_MS:
+            bits |= bit
+    return [_(label) for bit, label in meter.EQUIP_SLOTS if bits & bit]
 
 
 def _has(c, aid, ids, t):
@@ -194,12 +203,21 @@ def boss_effect(c, u, tgt):
         parts = broken_parts(c, tgt, u[0])
         if parts:
             return True, _("quebrou: %s") % ", ".join(parts)
-        return False, _("nada quebrou (com Revestir)") if _has(c, tgt, REVESTIR, u[0]) else _("nada quebrou")
+        if _has(c, tgt, REVESTIR, u[0]):
+            return False, _("nada quebrou (com Revestir)")
+        # de outro jogador só se vê o que muda o visual (arma, escudo, chapéus): a armadura pode ter quebrado
+        return False, _("nada quebrou") if tgt == c.me else _("nada quebrou à vista")
     # a duração que o jogo mandou (15 s nos replays): o trecho visto acaba antes se o alvo morre
-    lens = [c.status_len.get((tgt, ef, s)) or (e - s) for _a, ef, s, e in c.statuses(tgt)
-            if ef in NO_SHADOW and abs(s - u[0]) <= EFFECT_MS]
-    if lens:
-        return True, _("tirou equipamento sombrio por %s") % dd._secs(max(lens))
+    got = [(ef, c.status_len.get((tgt, ef, s)) or (e - s)) for _a, ef, s, e in c.statuses(tgt)
+           if ef in NO_SHADOW and abs(s - u[0]) <= EFFECT_MS]
+    if got:
+        secs = dd._secs(max(ln for _ef, ln in got))
+        pieces = sorted({ef for ef, _ln in got if ef in SHADOW_PIECE})
+        if any(ef == SHADOW_ALL for ef, _ln in got) or len(pieces) == len(SHADOW_PIECE):
+            return True, _("tirou todo o equipamento sombrio por %s") % secs
+        if not pieces:
+            return True, _("tirou equipamento sombrio por %s") % secs
+        return True, _("tirou equipamento sombrio (%s) por %s") % (", ".join(_(SHADOW_PIECE[ef]) for ef in pieces), secs)
     return False, (_("nada tirou (com Proteção Shadow)") if _has(c, tgt, (SHADOW_GUARD,), u[0])
                    else _("nada tirou"))
 

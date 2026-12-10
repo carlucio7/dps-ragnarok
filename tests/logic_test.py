@@ -1047,6 +1047,7 @@ ev += [(500 + i * 500, fr.skill_damage(ME, QB, 1000000, hits=1)) for i in range(
 ev += [(5000, fr.skill_use(QB, QA, 777, 5)), (5000, struct.pack("<HHI", rrf.P_EQUIP_DAMAGED, 0x12, QA)),
        (8000, fr.skill_use(QB, QR, 777, 5)),
        (11000, fr.skill_use(QB, QA, 778, 6)), (11000, fr.status(QA, 1335, True, total=15000, left=15000)),
+       (11000, fr.status(QA, 1330, True, total=15000, left=15000)),
        (14000, fr.skill_use(QB, QR, 778, 6)), (17000, fr.broadcast(meter.FURY_KEY)), (17500, fr.broadcast(meter.FURY_KEY))]
 cq = combat_of(fr.build(ME, sorted(ev, key=lambda e: e[0]))[0])
 dq = tl.build(cq, QB)
@@ -1054,16 +1055,52 @@ bq = [(e["what"], e["detail"], bool(e.get("prio"))) for e in dq["events"] if e["
 mq = [(e["what"], e["detail"]) for e in dq["events"] if e["lane"] == "mobskills"]
 check(cq.boss_fury == [17000]
       and bq == [("Quebra Aleatória", "em Sem · quebrou: Armadura, Arma", True),
-                 ("Remover Equipamento Sombrio", "em Sem · tirou equipamento sombrio por %s" % dd._secs(15000), False),
+                 ("Remover Equipamento Sombrio",
+                  "em Sem · tirou equipamento sombrio (Arma, Brinco) por %s" % dd._secs(15000), False),
                  ("Remover Equipamento Sombrio", "em Com · nada tirou (com Proteção Shadow)", False),
                  ("Fúria", "saiu de cima da área selada e liberou todo o poder por um breve período", True)]
       and mq == [("usou Quebra Aleatória", "em Sem · quebrou: Armadura, Arma"),
                  ("usou Quebra Aleatória", "em Com · nada quebrou (com Revestir)"),
-                 ("usou Remover Equipamento Sombrio", "em Sem · tirou equipamento sombrio por %s" % dd._secs(15000)),
+                 ("usou Remover Equipamento Sombrio",
+                  "em Sem · tirou equipamento sombrio (Arma, Brinco) por %s" % dd._secs(15000)),
                  ("usou Remover Equipamento Sombrio", "em Com · nada tirou (com Proteção Shadow)")],
       "linha do tempo: a Quebra que quebrou vai para a faixa do chefe com destaque e a que não quebrou (Revestir) fica "
       "só na lista; a Remover Equipamento Sombrio é skill comum da faixa, com o que tirou ou por que não tirou; a "
       "fúria do Betel com destaque -> %s / %s" % (bq, mq))
+cq_all = combat_of(fr.build(ME, [(0, fr.spawn(QB, "mob", BETEL, "Betelgeuse", boss=2)), (0, fr.spawn(QA, "pc", 4261, "Sem")),
+                                 (11000, fr.skill_use(QB, QA, 778, 6)),
+                                 (11000, fr.status(QA, 1336, True, total=15000, left=15000)),
+                                 (12000, fr.skill_damage(ME, QB, 1000, hits=1))])[0])
+_korean_left = [e for e in meter.STATUSES if meter._korean(meter.status_name_pt(int(e)))]
+check(tl.boss_effect(cq_all, (11000, 0, 0, 0, 778), QA) == (True, "tirou todo o equipamento sombrio por %s"
+                                                             % dd._secs(15000))
+      and not _korean_left and meter.status_name_pt(1330) == "Remoção Sombria Total"
+      and meter.status_name_pt(1688) == "Punição" and meter._pt_has_name(1337),
+      "Remover Equipamento Sombrio: o detalhe diz a peça (ou \"todo\" quando são todas), e nenhum efeito fica com o "
+      "nome em coreano da base -> %s" % _korean_left)
+# a Quebra num outro jogador (ebf.rrf, 2026-12-07): o aviso de equipamento quebrado não veio para um membro do grupo à
+# vista; o escudo saiu do visual dele (0x01d7) no mesmo instante. A peça que sai do visual conta como quebrada, e sem
+# nada à vista o texto não afirma que nada quebrou (a armadura de outro jogador não aparece)
+QV, QN = 2503, 2504
+evl = [(0, fr.spawn(QB, "mob", BETEL, "Betelgeuse", boss=2)), (0, fr.spawn(QV, "pc", 4261, "Visto")),
+       (0, fr.spawn(QN, "pc", 4261, "Nada")), (100, fr.party_hp(QV, 50000, 50000)), (100, fr.party_hp(QN, 50000, 50000)),
+       (150, struct.pack("<HIBii", rrf.P_LOOK, QV, 2, 550046, 28945)),
+       (150, struct.pack("<HIBii", rrf.P_LOOK, QN, 2, 550046, 28945))]
+evl += [(500 + i * 500, fr.skill_damage(ME, QB, 1000000, hits=1)) for i in range(30)]
+evl += [(3000, struct.pack("<HIBii", rrf.P_LOOK, QN, 2, 0, 28945)),      # tirou a arma longe da Quebra: não conta
+        (5000, fr.skill_use(QB, QV, 777, 5)), (5000, struct.pack("<HIBii", rrf.P_LOOK, QV, 2, 550046, 0)),
+        (9000, fr.skill_use(QB, QN, 777, 5))]
+cl = combat_of(fr.build(ME, sorted(evl, key=lambda e: e[0]))[0])
+dl = tl.build(cl, QB)
+bl = [(e["what"], e["detail"], bool(e.get("prio"))) for e in dl["events"] if e["lane"] == "boss"]
+ml = [(e["what"], e["detail"]) for e in dl["events"] if e["lane"] == "mobskills"]
+check(cl.look_lost == [(3000, QN, 2), (5000, QV, 32)] and cl.looks[QV]["shield"] == 0
+      and cl.looks[QV]["weapon"] == 550046
+      and bl == [("Quebra Aleatória", "em Visto · quebrou: Escudo", True)]
+      and ml == [("usou Quebra Aleatória", "em Visto · quebrou: Escudo"),
+                 ("usou Quebra Aleatória", "em Nada · nada quebrou à vista")],
+      "linha do tempo: a Quebra num outro jogador conta a peça que saiu do visual no mesmo instante; sem nada à "
+      "vista, não afirma que nada quebrou -> %s / %s / %s" % (cl.look_lost, bl, ml))
 import timeline_ui as tlu  # noqa: E402
 _li = [dict(what="Ganbantein", prio=True), dict(what="Ganbantein", prio=True), dict(what="Quebra Aleatória", prio=True),
        dict(what="Chuva de Meteoros"), dict(what="Invencibilidade"), dict(what="Dor Máxima")]
@@ -1286,11 +1323,13 @@ for _b in _blocks:
     sprites._des_block_bits(_y, 0)
     _same += _x == _y
 check(_same == len(_blocks), "grf: a cifra com tabelas é igual à bit a bit em %d de %d blocos" % (_same, len(_blocks)))
-# imagem no lugar como o jogo (metade do tamanho em divisão inteira): com round() o .5 ia para o par e um quadro
-# de tamanho ímpar pulava 1 pixel (o Olho do Necromante, 37 de altura, saltava a cada passo)
-check([sprites.put_at(11, y, 53, 37)[1] - y for y in (-65, -64, -63, -62)] == [-18] * 4
-      and sprites.put_at(0, 0, 4, 4) == (-2, -2) and sprites.put_at(-3, 5, 5, 3) == (-5, 4),
-      "sprites: a imagem fica no mesmo lugar em relação à camada em todo quadro (sem o arredondamento para o par)")
+# imagem no lugar como o jogo (metade do tamanho arredondada PARA CIMA): com round() o .5 ia para o par e um quadro
+# de tamanho ímpar pulava 1 pixel (o Olho do Necromante, 37 de altura, saltava a cada passo); com a metade para
+# baixo, quadros de tamanhos diferentes do mesmo chapéu ficavam 1 pixel fora um do outro (o Elmo de Vesper, medido
+# em 2026-12-10 nos 238 chapéus animados do jogo)
+check([sprites.put_at(11, y, 53, 37)[1] - y for y in (-65, -64, -63, -62)] == [-19] * 4
+      and sprites.put_at(0, 0, 4, 4) == (-2, -2) and sprites.put_at(-3, 5, 5, 3) == (-6, 3),
+      "sprites: a imagem fica no mesmo lugar em relação à camada em todo quadro (metade arredondada para cima)")
 _E, _A, _B = bytes(4), bytes([1, 2, 3, 255]), bytes([4, 5, 6, 9])
 _im = _E + _A + _E + _E + _E + _E + _B + _E + _E * 4            # 4 x 3: um pixel em (1, 0), outro em (2, 1)
 check(sprites.alpha_box(4, 3, _im) == (1, 0, 3, 2) and sprites.alpha_box(2, 2, bytes(16)) is None
@@ -1646,8 +1685,8 @@ vslots = vis.slots_of(vtbl)
 vnames = {5035: "Chapéu de Poring", 2201: "Óculos Escuros", 20504: "[Visual] Asas de Cupido", 9001: "Sem Sprite"}
 vcat = vis.Catalog(vslots, {i: v["ClassNum"] for i, v in vtbl.items() if "ClassNum" in v}, {120: "a", 12: "b"},
                    {14: "c"}, vnames.get)
-check(vslots == {5035: "t", 2201: "ml", 20504: "r", 9001: "t"}
-      and vcat.search("top", "chapeu PORING") == [("Chapéu de Poring", 5035, 120)]
+check(vslots == {5035: "t", 2201: "ml", 20504: "r", 607: "t", 9001: "t"}      # o 607, sem ClassNum, entra na lista
+      and vcat.search("top", "chapeu PORING") == [("Chapéu de Poring", 5035, 120)]   # e sai no catálogo (sem desenho)
       and vcat.search("mid") == vcat.search("low") == [("Óculos Escuros", 2201, 12)]
       and vcat.search("robe", "cupido") == [("[Visual] Asas de Cupido", 20504, 14)] and vcat.count("top") == 1
       and vcat.name_of_view("top", 120) == "Chapéu de Poring" and vcat.name_of_view("top", 7) is None,
@@ -1725,9 +1764,179 @@ check(vis.fx_key("C_Snow_Powder") == vis.fx_key("HAT_EF_SNOW_POWDER") == "snowpo
       and vis.RESOURCE_FX["C홍염의폭렬파동"] == "red_wave" and set(sfx.EXTRA) == {"red_wave", "blue_wave"},
       "visuais: o nome interno de um visual só de efeito casa com o do efeito; Raios Vermelhos e a Fúria dos Shuras "
       "usam a onda vermelha, Raios Azuis a azul")
+check(vis.STONES[1002293] == "c_fh_lostwing", "visuais: a pedra Ventania é o efeito C_FH_Lostwing")
 check(vis.STONES[1002585] == "digital_space" and sfx.SPRITES["digital_space"][0] == "digital_space\\digital_space"
       and sfx.SPRITES["digital_space"][2] is True and vis.fx_key("C_Digital_Space") == vis.fx_key("digital_space"),
       "visuais: Espaço Digital (a pedra e o Holograma Futurista) é um sprite de efeito, atrás do personagem")
+# visuais novos (2026-12-10): o de ClassNum 0 acha o desenho pelo nome do recurso; o desenho que só existe na tabela
+# do outro tipo vai com o número negativo; sem arte no data.grf fica de fora; e a ordem de chegada
+_vacc = {120: "_Poring_Hat", 300: "_New_Hat", 310: "_Cape_Hat"}
+_vrobe = {14: "Cupid_Wings", 20: "New_Wing", 21: "Bouquet"}
+_vsl = {5035: "t", 7001: "t", 7002: "r", 7003: "r", 7004: "l", 7005: "t", 7006: "m", 31922: "t"}
+_vart = {7001: "New_Hat", 7002: "new_wing", 7003: "Cape_Hat", 7004: "Bouquet", 7005: "No_Table", 7006: "New_Hat",
+         31922: "poring_hat"}
+_vcat = vis.Catalog(_vsl, {5035: 120}, _vacc, _vrobe, lambda i: "Item %d" % i, _vart, lambda key, view: key != "mid")
+_vrows = {k: sorted((r[2], r[3]) for r in rows) for k, rows in _vcat.rows.items()}
+check(_vrows == {"top": [(5035, 120), (7001, 300), (31922, 120)], "mid": [], "low": [(7004, -21)],
+                 "robe": [(7002, 20), (7003, -310)]} and _vcat.no_art == [7006]
+      and _vcat.items() == {5035, 7001, 7002, 7003, 7004, 31922},
+      "visuais: ClassNum 0 acha o desenho pelo nome do recurso, o da tabela do outro tipo vai negativo, sem arte "
+      "fica de fora -> %s %s" % (_vrows, _vcat.no_art))
+_arr, _ch = vis.arrivals(_vcat.items(), None, "2026-12-17")
+_arr2, _ch2 = vis.arrivals(_vcat.items() | {7009}, {"items": {str(k): v for k, v in _arr.items()}}, "2026-12-17")
+_arr3, _ch3 = vis.arrivals(_vcat.items(), {"items": {str(k): v for k, v in _arr2.items()}}, "2026-12-24")
+_vcat.set_arrived(_arr)
+check(_ch and _arr[31922] == "2026-12-10" and _arr[5035] == "" and _ch2 and _arr2[7009] == "2026-12-17"
+      and _arr2[5035] == "" and not _ch3 and _arr3 == _arr2 and _vcat.latest == "2026-12-10"
+      and _vcat.is_new(31922) and not _vcat.is_new(5035)
+      and [i for _n, i, _v in _vcat.search("top", newest=True)] == [31922, 7001, 5035]
+      and [i for _n, i, _v in _vcat.search("top")] == [31922, 5035, 7001],
+      "visuais: ordem de chegada (a semente na primeira vez, a data do jogo para o que aparece depois, os sem data "
+      "do número maior para o menor) e a marca de novo só na última leva")
+# visuais só de efeito: o efeito pelo nome interno (o do efeito, o do arquivo, o da pasta ou a lista dos coreanos); o
+# que não tem sprite entra na grade com o "desenho" FX_VIEW + item, e o guarda-roupa não procura sprite para ele
+_ftab = {"glow_of_new_year": {"file": "efst_Glow_Of_New_Year\\sun.str"}, "gearwheel": {"file": "C_Rotating_Gears\\gearwheel.str"},
+         "c_ghost_effect": {"file": "efst_C_Ghost_Effect\\C_Ghost_Effect.str"}, "red_wave": {"file": "red_wave\\x.str"}}
+_fart = {1: "새해의빛", 2: "C_Rotating_Gears", 3: "C_Ghost_Effect", 4: "C홍염의폭렬파동", 5: "Sem_Efeito", 6: None,
+         7: "gearwheel"}
+_flk = vis.fx_links([1, 2, 3, 4, 5, 6, 7], _fart, _ftab)
+_fcat = vis.Catalog({1: "m", 2: "r", 3: "t", 5: "t", 5035: "t"}, {3: 300, 5035: 120}, {120: "_Poring_Hat", 300: "_Dummy"},
+                    {}, lambda i: "Item %d" % i, _fart, lambda key, view: view != 300, _flk)
+with tempfile.TemporaryDirectory() as tmp:
+    gp = os.path.join(tmp, "data.grf")
+    base = sprites.HUMAN + "몸통\\남\\sky_emperor_남"
+    fr.build_grf(gp, {base + ".spr": spr_bytes(2, 2, [1] * 4, {1: RED}), base + ".act": act_bytes((0, -1), (0, -10)),
+                      sprites.HUMAN + "머리통\\남\\22_남.spr": spr_bytes(2, 2, [1] * 4, {1: GREEN}),
+                      sprites.HUMAN + "머리통\\남\\22_남.act": act_bytes((0, 0), (0, 2))})
+    _fmiss = sprites.Wardrobe(gp).parts(dict(job=4302, sex=1, hair=22, mid=vis.FX_VIEW + 1, robe=vis.FX_VIEW + 2,
+                                             top=1677), 0)[2]
+check(_flk == {1: "glow_of_new_year", 2: "gearwheel", 3: "c_ghost_effect", 4: "red_wave", 7: "gearwheel"}
+      and {k: [(r[2], r[3]) for r in rows] for k, rows in _fcat.rows.items()} == {
+          "top": [(3, vis.FX_VIEW + 3), (5035, 120)], "mid": [(1, vis.FX_VIEW + 1)], "low": [],
+          "robe": [(2, vis.FX_VIEW + 2)]}
+      and _fcat.effect_of("mid", vis.FX_VIEW + 1) == "glow_of_new_year" and _fcat.effect_of("top", 120) is None
+      and _fcat.effect_of("mid", 0) is None and _fcat.no_art == [] and _fcat.name_of_view("mid", vis.FX_VIEW + 1) == "Item 1"
+      and sprites.FX_VIEW == vis.FX_VIEW and _fmiss == ["top"],
+      "visuais só de efeito: o efeito pelo nome interno, a grade com o que não tem sprite, e o guarda-roupa sem "
+      "procurar desenho para ele -> %s" % (_flk,))
+# camadas como o jogo: a prioridade do chapéu (a da direção, a do visual, a da posição) e a capa por cima ou atrás
+# pela tabela da classe (herdada), por ação, direção e passo
+_wl = sprites.Wardrobe.__new__(sprites.Wardrobe)
+_wl.prio = {50: (304, {0: -100, 1: -100, 7: -100}), 51: (401, {}), 52: (None, {2: 53})}
+_wl.robe_back = {1: {4252: {0: frozenset((0,)), 1: frozenset((0,)), 7: frozenset((0,)), 10: frozenset((0, 1))}},
+                 0: {}}
+_wl.inherit = {4255: 4252}
+_lm, _lf = dict(job=4255, sex=1), dict(job=4255, sex=0)
+check([_wl.hat_priority(50, "top", 0), _wl.hat_priority(50, "top", 4), _wl.hat_priority(51, "mid", 3),
+       _wl.hat_priority(52, "low", 2), _wl.hat_priority(52, "low", 0), _wl.hat_priority(99, "mid", 0),
+       _wl.hat_priority(99, "robe", 5)] == [-100, 304, 401, 53, 300, 100, 400]
+      and [_wl.robe_on_top(_lm, sprites.IDLE, d, 0) for d in range(8)] == [False, False, True, True, True, True,
+                                                                           True, False]
+      and not _wl.robe_on_top(_lm, sprites.WALK, 2, 1) and _wl.robe_on_top(_lm, sprites.WALK, 2, 3)
+      and [_wl.robe_on_top(dict(job=7, sex=1), sprites.IDLE, d, 0) for d in (0, 2, 4)] == [False, True, True]
+      and [_wl.robe_on_top(_lf, sprites.IDLE, d, 0) for d in (0, 2, 4)] == [False, False, True]
+      and "_c_dullahan_mask" in sprites.HEADLESS,
+      "visuais: a camada do chapéu pela tabela do jogo (atrás do corpo quando negativa) e a capa por cima de lado "
+      "e de costas, pela tabela da classe; o Capacete de Dullahan esconde a cabeça")
+# pegadas: onde cai cada marca de quem anda sem sair do lugar, o retângulo da arte e o PNG de volta
+_tr = dict(stride=50.0, gap=2.0, life=500.0)
+_fs = sfx.footsteps(_tr, 1600.0, 150.0, 2)
+_f0 = sfx.footsteps(_tr, 0.0, 150.0, 0)
+_bx = sfx.bounds(dict(layers=[dict(keys=[dict(type=0, pos=(320.0, 240.0), xy=(-30, 30, 30, -30, -40, -40, 40, 40)),
+                                         dict(type=1, pos=(900.0, 0.0), xy=(0,) * 8)])]))
+check(abs(sfx.stride_ms(_tr, 150.0) - 50 * 150 / 35.0) < 1e-6 and len(_fs) == 2
+      and [s for _x, _y, s, _a in _fs] == [0, 1] and abs(_fs[1][0] - 35 * 100 / 150.0) < 0.01 and _fs[0][0] > 70
+      and abs(_fs[1][3] - 100.0) < 0.01 and _fs[0][1] > 0 > _fs[1][1]
+      and len(_f0) == 3 and all(y <= 0 for _x, y, _s, _a in _f0) and abs(_f0[-1][1]) < 1e-9
+      and _bx == (270.0, 190.0, 370.0, 290.0)
+      and sfx.unpng(sfx.base64.b64encode(sprites.png_rgba(2, 1, bytes((1, 2, 3, 4, 5, 6, 7, 8))))) == (
+          2, 1, bytes((3, 2, 1, 4, 7, 6, 5, 8)))
+      and vis.FOOT_STONES[1001907] == "dumpling" and sfx.FOOT_ANCHOR == sfx.ORIGIN,
+      "pegadas: a marca nasce debaixo dos pés a cada 50 px andados, fica para trás (um pé de cada lado) e some "
+      "quando a animação acaba; a trilha já começa cheia -> %s" % ([tuple(round(v, 1) for v in f) for f in _fs],))
+# GIF: ida e volta exata com poucas cores (com zoom e um quadro repetido que só soma tempo), a tabela da compressão
+# enchendo, e muitas cores cabendo na paleta
+import gifout  # noqa: E402
+_rg7 = _rnd.Random(11)
+
+
+def _gif_frame(w, h, cols, pick):
+    px = [bytes((c[2], c[1], c[0], 255)) for c in cols]
+    return b"".join(px[pick(x, y)] for y in range(h) for x in range(w))
+
+
+def _gif_rgb(frame, w, h, zoom):
+    out = bytearray()
+    for y in range(h):
+        row = b"".join(bytes((frame[i + 2], frame[i + 1], frame[i])) * zoom for i in range(y * w * 4, (y + 1) * w * 4, 4))
+        out += row * zoom
+    return bytes(out)
+
+
+_gc = [(_rg7.randrange(256), _rg7.randrange(256), _rg7.randrange(256)) for _ in range(40)]
+_gf = [_gif_frame(20, 12, _gc, lambda x, y, k=k: (x // 3 + y // 2 + (k if 5 < x < 12 and 3 < y < 9 else 0)) % 40)
+       for k in range(4)]
+_gf.insert(2, _gf[1])
+_gd = gifout.encode(20, 12, _gf, [40, 50, 100, 30, 70], zoom=2)
+_gw, _gh, _gq, _gms = gifout.decode(_gd)
+_gnc = [(_rg7.randrange(256), _rg7.randrange(256), _rg7.randrange(256)) for _ in range(200)]
+_gn = [_gif_frame(96, 96, _gnc, lambda x, y: _rg7.randrange(200)) for _ in range(2)]
+_gq2 = gifout.decode(gifout.encode(96, 96, _gn, [50, 50]))[2]
+_gm = [_gif_frame(64, 48, [(r * 4, g * 5, (r + g) * 2) for r in range(64) for g in range(48)],
+                  lambda x, y, k=k: ((x + k) % 64) * 48 + y) for k in range(2)]
+_gi, _gp = gifout.quantize(_gm)
+_gerr = sum(abs(_gm[0][i * 4 + 2 - c] - _gp[_gi[0][i] * 3 + c]) for i in range(64 * 48) for c in range(3)) / (64 * 48 * 3.0)
+check((_gw, _gh, len(_gq), _gms) == (40, 24, 4, [40, 150, 30, 70])
+      and _gq == [_gif_rgb(f, 20, 12, 2) for f in (_gf[0], _gf[1], _gf[3], _gf[4])]
+      and _gq2 == [_gif_rgb(f, 96, 96, 1) for f in _gn] and max(_gi[0]) < gifout.COLORS and _gerr < 6
+      and gifout.changed_box(bytes(12), bytes(5) + b"\x01" + bytes(6), 4, 3) == (1, 1, 2, 2)
+      and gifout.delta(bytes((1, 2, 3, 4)), bytes((1, 9, 3, 7))) == bytes((255, 9, 255, 7)),
+      "GIF: ida e volta exata (zoom 2, quadro repetido só soma tempo: %s), a tabela da compressão enchendo, e 3072 "
+      "cores na paleta com erro médio de %.1f por canal" % (_gms, _gerr))
+# o jogo atualizou com o programa aberto: a data do arquivo muda, e a releitura só começa quando ele para de mudar
+import types as _types  # noqa: E402
+import gamecache as _gcache  # noqa: E402
+import gamewatch as _gwatch  # noqa: E402
+with tempfile.TemporaryDirectory() as tmp:
+    _gfile = os.path.join(tmp, "data.grf")
+    open(_gfile, "wb").write(b"x" * 10)
+    _gmark = _gcache.stamp(_gfile)
+    _fresh = _gcache.stale(_gfile, _gmark)
+    open(_gfile, "ab").write(b"y")
+    _old = _gcache.stale(_gfile, _gmark)
+    _calls = []
+
+    class _Fake:
+        loading = False
+        _thread = None
+        loaded_from = _gfile
+        old = True
+
+        def stale(self):
+            return self.old
+
+        def reload(self, *a):
+            _calls.append(1)
+    _fk = _Fake()
+    _keep = (_gwatch.clientdata, _gwatch.sprites, _gwatch.xp, _gwatch._seen[0], _gwatch.VERSION)
+    _gwatch.clientdata = _types.SimpleNamespace(NAMES=_fk)
+    _gwatch.sprites = _types.SimpleNamespace(LOADER=_fk, MONSTERS=_fk)
+    _gwatch.xp = _types.SimpleNamespace(GEAR=_fk)
+    _gwatch._seen[0] = None
+    try:
+        _p1 = _gwatch.poll()                           # primeira vez que vê: ainda não sabe se parou de mudar
+        open(_gfile, "ab").write(b"z")
+        _p2 = _gwatch.poll()                           # mudou de novo entre as duas: o patch ainda grava
+        _p3 = _gwatch.poll()                           # duas conferências iguais: relê tudo
+        _v3 = _gwatch.VERSION - _keep[4]
+        _fk.old = False
+        _p4 = _gwatch.poll()
+    finally:
+        _gwatch.clientdata, _gwatch.sprites, _gwatch.xp, _gwatch._seen[0], _gwatch.VERSION = _keep
+check(not _fresh and _old and not _gcache.stale(_gfile, None) and not _gcache.items_stale("nada.lub")
+      and (_p1, _p2, _p3, _p4) == (False, False, True, False) and _v3 == 1 and len(_calls) == 4,
+      "jogo atualizado com o programa aberto: o arquivo de outra data conta como mudado, e a releitura (nomes, itens, "
+      "sprites e monstros) só começa com duas conferências iguais -> %s" % ((_p1, _p2, _p3, _p4),))
 if gdip.ready():
     class _FakeGrf:
         def __init__(self, files):
@@ -2060,6 +2269,8 @@ check(rp == (60400, 660400) and xpmod.active_ms(cp, rp) == 330000 and abs(pace_p
 # resumo da sessão: as linhas escolhidas, com as contas do widget (subida de nível, abates, mortes, duração)
 import cards  # noqa: E402
 import session  # noqa: E402
+cards._FX["items"] = dict(cards.ITEM_FX)      # os testes não leem nem gravam o que este PC aprendeu dos consumíveis
+cards._save_fx = lambda fx: None
 cs_ = combat_of(fr.build(ME, ep + [(670000, fr.hp(241, rrf.SP_BASELEVEL))], xp=(7211, 0, 10 ** 9))[0])
 lines_s = [t for t, _col in session.lines(cs_, {"session_fields": ["duration", "levels", "kills", "deaths", "bosses",
                                                                     "favs"]})]
@@ -5925,6 +6136,44 @@ check(prodmod.summarize(_none) is None and not _none.prod.crafts and cardmod.ena
       "produção: sem o menu de criação e sem material gasto não há criação; o cartão \"Sessão de produção\" liga e "
       "desliga pela configuração prod_ask")
 
+# a compra de ingredientes não é criação (o usuário, 2026-12-08: com o menu de criação de há pouco e a ração que o
+# mascote tinha acabado de comer, os 340 Xarope Amarelo comprados entraram como "criados", com o Xarope Branco da
+# mesma compra de produto extra); e a ração do mascote não entra na receita da criação seguinte
+_racao, _branco = 537, 11623
+_pet_ok = struct.pack("<HBI", 0x01A3, 1, _racao)
+_pd0 = [(0, _skill_list([(2497, 10)])), (100, fr.pickup(10, _vazia, 60)), (101, fr.pickup(11, _garrafa, 30)),
+        (102, fr.pickup(12, _xarope, 90)), (103, fr.pickup(30, _racao, 5))]
+
+
+def _pd_craft(t):
+    return [(t, struct.pack("<HHHI", 0x025A, 10, 6, _azul)), (t, fr.skill_use(ME, ME, 2497, 10)),
+            (t + 100, fr.item_del(10, 10)), (t + 100, fr.item_del(11, 5)), (t + 100, fr.item_del(12, 15)),
+            (t + 110, fr.pickup(20, _azul, 12)), (t + 111, struct.pack("<HHI", rrf.P_MSG_SKILL, 2497, 1574))]
+
+
+def _pd_buy(fed):
+    return ([(6000, struct.pack("<HI", 0x00C4, 7001)), (6500, _shop_list([(_xarope, 7000, 5320), (_branco, 6000, 4560)])),
+             (7400, fr.item_del(30, 1))] + ([(7400, _pet_ok)] if fed else [])
+            + [(8200, fr.pickup(12, _xarope, 340)), (8200, fr.pickup(13, _branco, 340)),
+               (8200, struct.pack("<HB", 0x00CA, 0))])
+
+
+_rec = ((_vazia, 10), (_garrafa, 5), (_xarope, 15))
+_pb = [combat_of(fr.build(ME, _pd0 + _pd_craft(5000) + _pd_buy(fed))[0]).prod for fed in (True, False)]
+_pb1 = [([(x[1], x[2], x[6]) for x in p.crafts], [(b[1], b[2], b[3]) for b in p.buys]) for p in _pb]
+# o mascote comeu com o menu de criação aberto e, em seguida, entrou um item na bolsa (sem loja): não é criação
+_pf = combat_of(fr.build(ME, _pd0 + _pd_craft(5000) + [(5300, _pet_ok), (5300, fr.item_del(30, 1)),
+                                                     (5900, fr.pickup(40, 501, 3))])[0]).prod
+# o mascote comeu logo antes de uma criação: a ração não entra na receita
+_pr = combat_of(fr.build(ME, _pd0 + [(4950, fr.item_del(30, 1)), (4950, _pet_ok)] + _pd_craft(5000))[0]).prod
+check(_pb1 == [([(_azul, 12, _rec)], [(_xarope, 340, 5320), (_branco, 340, 4560)])] * 2
+      and [(x[1], x[2], x[6]) for x in _pf.crafts] == [(_azul, 12, _rec)] and _pf.entries[-1] == (5900, 501, 3, "other")
+      and [(x[1], x[2], x[6]) for x in _pr.crafts] == [(_azul, 12, _rec)] and _pr.bag_count(_racao) == 4
+      and 0x01A3 in rrf.PROD_PACKETS,
+      "produção: a compra no NPC depois do menu de criação é compra, não criação, mesmo com um item saindo da bolsa "
+      "logo antes (a ração do mascote ou outro); a ração que o mascote come não vira material nem faz de criação o "
+      "item seguinte -> %s" % ((_pb1, [x[6] for x in _pf.crafts], [x[6] for x in _pr.crafts]),))
+
 # teste35: falhas de criação. O usuário: "Em criar poção, farmacologia e culinária qualquer coisa a menos que o
 # máximo é falha. Em manipular poção da pra aceitar 12 ou 15 como acerto" (na Culinária nível 2, abaixo de 10: o 11 e
 # o 12 são o bônus)
@@ -7976,6 +8225,153 @@ check(set(live_ring2) == {"status:81", "ring:2", "ring:11"} and live_ring2["ring
       "Anel dos Nibelungos: o de dano físico aparece em quem grava enquanto dura (sem precisar bater em nada); "
       "número fora da lista e \"no alvo\" não valem para o Anel -> %s" % live_ring2)
 
+# --- consumíveis nos efeitos acompanhados (2026-12-10): o item usado e os efeitos que ele ligou ----------------
+import itemkind as _ik  # noqa: E402
+_ci_tbl = {
+    1: {"identifiedDisplayName": "Poção X",
+        "identifiedDescriptionName": {1: "Algo.", 2: "^777777Duração:^000000 30 minutos", 3: "Peso: 1"}},
+    2: {"identifiedDisplayName": "Palito", "identifiedDescriptionName": {1: "FOR +15 por 30 minutos."}},
+    3: {"identifiedDisplayName": "Pergaminho", "identifiedDescriptionName": {1: "Conjura [Bênção] nv.10 em todos."}},
+    4: {"identifiedDisplayName": "Jellopy", "identifiedDescriptionName": {1: "Um cristal.", 2: "Peso: 1"}},
+    5: {"identifiedDisplayName": "Espada",
+        "identifiedDescriptionName": {1: "Tipo: ^777777Espada^000000", 2: "Duração: 1 minuto"}},
+    6: {"identifiedDisplayName": "  ", "identifiedDescriptionName": {1: "Duração: 5 minutos"}},
+    7: {"identifiedDisplayName": "Poción", "identifiedDescriptionName": {1: "Duración: 5 minutos"}},
+    8: {"identifiedDisplayName": "Potion", "identifiedDescriptionName": {1: "ATK +5 for 30 seconds."}},
+}
+_ci_plain, _ci_timed = _ik.parse_usable(_ci_tbl)
+check(_ci_plain == {1, 2, 3, 4, 7, 8} and _ci_timed == {1, 2, 3, 7, 8},
+      "consumíveis: item de usar é o que tem nome e não tem a linha \"Tipo:\"; com efeito que dura, o que fala de "
+      "duração ou conjura uma skill (também em espanhol e inglês) -> %s %s" % (sorted(_ci_plain), sorted(_ci_timed)))
+_cg = xpmod.GEAR
+_cg_old = (_cg.display, _cg.plain, _cg.timed, _cg.art, _cg.table)
+_cfx_old, _csave_old = cardmod._FX["items"], cardmod._save_fx
+_ci_saved = []
+cardmod._save_fx = lambda fx: _ci_saved.append({i: v for i, v in fx.items() if cardmod.ITEM_FX.get(i) != v})
+cardmod._FX["items"] = dict(cardmod.ITEM_FX)
+try:
+    _cg.table = _cg.table if _cg.table is not None else {}     # (a lista do jogo não é lida no meio do teste)
+    _cg.plain = frozenset({23899, 12883, 14616, 77001, 77002, 12684, 601, 14588})
+    _cg.timed = frozenset({23899, 12883, 14616, 77002, 12684, 14588})
+    _cg.art = {12883: "bolinho"}
+    _cg.display = {23899: "[Evento] Bolinho Divino", 12883: "Bolinho Divino", 14616: "Palitos de FOR",
+                   77001: "Tônico de Teste", 77002: "Cx Palitos de FOR[20]", 12684: "Poção de Ouro",
+                   601: "Asa de Mosca", 14588: "Pergaminho Bênção em Grupo"}
+    _ci_rows = {r["name"]: r for r in cardmod.catalog() if r["kind"] == "item"}
+    _ci_pal = [(r["name"], r.get("rank")) for r in cardmod.search("palitos de for")]
+    _ci_gold = cardmod.search("pocao de ouro")
+    check(_ci_rows["Bolinho Divino"]["ids"] == [12883, 23899] and _ci_rows["Bolinho Divino"]["id"] == 12883
+          and cardmod.entry("item", 23899) is _ci_rows["Bolinho Divino"]
+          and all(r["group"] == "Consumível" for r in _ci_rows.values())
+          and _ci_pal == [("Palitos de FOR", 0), ("Cx Palitos de FOR[20]", 1)]
+          and (_ci_rows["Tônico de Teste"]["rank"], _ci_rows["Asa de Mosca"]["rank"]) == (1, 1)
+          and [r["kind"] for r in _ci_gold] == ["item"] and cardmod.entry("status", 647) is not None
+          and cardmod.item_base("[Evento] [Promo] Bolinho Divino") == "Bolinho Divino",
+          "consumíveis na busca: uma linha por nome (a versão de evento junto), a caixa depois do item, o que começa "
+          "com o que foi digitado na frente, e o efeito de mesmo nome fica só como item -> %s %s"
+          % (_ci_pal, [(r["kind"], r["name"]) for r in _ci_gold]))
+    _ci_cfg = {}
+    for _i in (23899, 14616, 77001, 14588, 12684, 77002):
+        cardmod.track(_ci_cfg, "item", _i)
+    cardmod.track(_ci_cfg, "item", 601, secs=30, sound="before", before=10)
+    _ci_t = cardmod.tracked(_ci_cfg)
+    check([t["id"] for t in _ci_t] == [12883, 14616, 77001, 14588, 12684, 77002, 601]
+          and all(t["where"] == "me" for t in _ci_t) and cardmod.where_choices("item") == ("me",)
+          and cardmod.name_of(_ci_t[0]) == "Bolinho Divino" and cardmod.is_tracked(_ci_cfg, "item", 23899)
+          and cardmod.tracked({"trackers": [dict(kind="item", id=0), dict(kind="item", id=601, where="target")]})
+          == [dict(kind="item", id=601, where="me", show="counter", sound=None, before=cardmod.DEFAULT_BEFORE,
+                   snd="sino", tone=cardmod.DEFAULT_TONE, secs=0)]
+          and cardmod.sound_text(_ci_cfg, _ci_t[-1]) == "10 s antes de acabar",
+          "consumíveis: entram na lista pelo item (a versão de evento vira o consumível), sempre em quem grava, com "
+          "som e temporizador como os outros -> %s" % [(t["id"], t["where"]) for t in _ci_t])
+    _ci_ev = [
+        (1000, fr.item_use(ME, 23899, 5)),                     # Bolinho Divino: FOR e o Bolinho, no mesmo instante
+        (1000, fr.status(ME, 271, True, 1800000, 1800000)),
+        (1000, fr.status(ME, 685, True, 1800000, 1800000)),
+        (1000, fr.status(ME, meter.POSTDELAY_EFST, True, 500, 500)),   # de sistema: não é efeito do item
+        (3000, fr.item_use(ME, 14616, 3)),                     # Palitos de FOR: só o ATQ (a FOR do Bolinho segue)
+        (3000, fr.status(ME, 150, True, 600000, 600000)),
+        (5000, fr.item_use(ME, 77001, 1)),                     # item que ninguém conhecia: aprende o efeito
+        (5010, fr.status(ME, 1509, True, 60000, 60000)),
+        (7000, fr.item_use(ME, 14588, 1)),                     # pergaminho: a Bênção chega 50 ms depois
+        (7050, fr.status(ME, 10, True, 240000, 240000)),
+        (9000, fr.item_use(ME, 601, 9)),                       # sem efeito nenhum: só o temporizador escolhido
+        (9100, fr.status(ME, 1065, True, 60000, 60000)),       # um buff que caiu logo depois: não é da Asa de Mosca
+        (9500, fr.item_use(SUP, 77002, 1)),                    # outro jogador usou: não é de quem grava
+        (20000, fr.hp(100)),
+    ]
+    _ci_c = combat_start(fr.build(ME, _ci_ev, buffs=[(647, 300000, 900000, 300000)])[0])
+    _ci_live = {r["key"]: r for r in cardmod.live(_ci_c, _ci_t)}
+    _ci_gold_left = _ci_c.status_on[(ME, 647)][2] - _ci_c.now
+    check(set(_ci_live) == {"item:12883", "item:14616", "item:77001", "item:14588", "item:12684", "item:601"}
+          and (_ci_live["item:12883"]["left"], _ci_live["item:12883"]["total"]) == (1781000, 1800000)
+          and _ci_live["item:12883"]["name"] == "Bolinho Divino" and _ci_live["item:12883"]["where"] == "me"
+          and _ci_live["item:12883"]["sprite"] == ("item", 12883, "bolinho")
+          and (_ci_live["item:14616"]["left"], _ci_live["item:14616"]["total"]) == (583000, 600000)
+          and _ci_live["item:77001"]["left"] == 45010 and _ci_live["item:14588"]["left"] == 227050
+          and (_ci_live["item:601"]["left"], _ci_live["item:601"]["total"]) == (19000, 30000)
+          and _ci_live["item:12684"]["left"] == _ci_gold_left and _ci_gold_left > 0
+          and _ci_c._item_fx["pos"] == len(_ci_c.item_uses)
+          and _ci_c._item_fx["owner"][271] == (23899, 1000) and meter.POSTDELAY_EFST not in _ci_c._item_fx["owner"]
+          and 1065 not in _ci_c._item_fx["owner"] and 601 not in cardmod.item_fx(),
+          "consumíveis: o contador de cada item segue os efeitos que ligaram no uso dele (o de sistema não; a FOR do "
+          "Bolinho não vira dos Palitos; a Bênção do pergaminho chega logo depois), o item sem efeito conta o "
+          "temporizador do uso, e o efeito que já estava ativo no começo é do item que costuma ligá-lo -> %s"
+          % {k: (r["left"], r["total"]) for k, r in _ci_live.items()})
+    check(_ci_saved and _ci_saved[-1].get(77001) == (1509,) and _ci_saved[-1].get(23899) == (271, 685)
+          and _ci_saved[-1].get(14616) == (150,) and 14588 not in _ci_saved[-1]
+          and cardmod.item_fx()[77001] == (1509,) and len(_ci_saved) == 1
+          and cardmod.live(_ci_c, _ci_t) and len(_ci_saved) == 1,
+          "consumíveis: o que os usos mostram fica guardado (uma gravação só, e só o que difere da semente) -> %s"
+          % _ci_saved[-1:])
+    cardmod.track(_ci_cfg, "item", 77001, secs=10)
+    cardmod._FX["items"][601] = (999,)        # (um efeito aprendido por coincidência não atrapalha o temporizador)
+    _ci_short = {r["key"] for r in cardmod.live(_ci_c, cardmod.tracked(_ci_cfg))}
+    cardmod.track(_ci_cfg, "item", 77001, secs=40)
+    _ci_long = {r["key"]: r for r in cardmod.live(_ci_c, cardmod.tracked(_ci_cfg))}
+    del cardmod._FX["items"][601]
+    check("item:77001" not in _ci_short and "item:601" in _ci_short
+          and (_ci_long["item:77001"]["left"], _ci_long["item:77001"]["total"]) == (25010, 40000),
+          "consumíveis: o temporizador escolhido conta do uso e, quando acaba, o contador some -> %s"
+          % ((_ci_long["item:77001"]["left"], _ci_long["item:77001"]["total"]),))
+    # sem o uso à vista: vale o efeito que já vinha correndo (o jogo mandou de novo, com menos tempo que a
+    # duração); o que ligou do zero sem o item ter sido usado (a Bênção de outra pessoa, um efeito de equipamento) não
+    _ci_c2 = combat_of(fr.build(ME, [(4000, fr.status(ME, 647, True, 900000, 500000)),
+                                     (4500, fr.status(ME, 150, True, 600000, 600000)),
+                                     (5000, fr.status(ME, 10, True, 240000, 240000)), (9000, fr.hp(100))])[0])
+    _ci_c3 = combat_start(fr.build(ME, [(9000, fr.hp(100))], buffs=[(10, 100000, 240000, 100000)])[0])
+    _ci_c4 = combat_of(fr.build(ME, [(1000, fr.item_use(ME, 77009, 1)), (1000, fr.status(ME, 1510, True, 60000, 60000)),
+                                     (1100, fr.hp(100))])[0])
+    # FOR do Bolinho Divino ou dos Palitos de FOR? Sem o uso à vista, de quem tem outro efeito posto junto
+    cardmod._FX["items"] = dict(cardmod.ITEM_FX)
+    _ci_c5 = combat_start(fr.build(ME, [(9000, fr.hp(100))],
+                                   buffs=[(271, 600000, 1800000, 600000), (685, 600000, 1800000, 600000)])[0])
+    _ci_c6 = combat_start(fr.build(ME, [(9000, fr.hp(100))],
+                                   buffs=[(271, 600500, 1800000, 600500), (685, 600000, 1800000, 600000)])[0])
+    _ci_c7 = combat_start(fr.build(ME, [(9000, fr.hp(100))],
+                                   buffs=[(271, 1500000, 1800000, 1500000), (150, 300000, 600000, 300000),
+                                          (685, 1499500, 1800000, 1499500)])[0])
+    _ci_k5, _ci_k6, _ci_k7 = [{r["key"]: r["left"] for r in cardmod.live(_c, _ci_t)}
+                              for _c in (_ci_c5, _ci_c6, _ci_c7)]
+    check(set(_ci_k5) == {"item:12883"} and set(_ci_k6) == {"item:12883", "item:14616"}
+          and (_ci_k6["item:12883"], _ci_k6["item:14616"]) == (591500, 591500)
+          and (_ci_k7["item:12883"], _ci_k7["item:14616"]) == (1490500, 1491000),
+          "consumíveis: a FOR que já estava ativa no começo é do Bolinho quando veio junto com o efeito dele, dos "
+          "Palitos quando veio junto com o ATQ deles, e dos dois na dúvida -> %s %s %s" % (_ci_k5, _ci_k6, _ci_k7))
+    _ci_t4 = cardmod.tracked({"trackers": [dict(kind="item", id=77009)]})
+    _ci_n = len(_ci_saved)
+    _ci_l4 = cardmod.live(_ci_c4, _ci_t4)
+    check({r["key"] for r in cardmod.live(_ci_c2, _ci_t)} == {"item:12684"}
+          and {r["key"] for r in cardmod.live(_ci_c3, _ci_t)} == {"item:14588"}
+          and [r["key"] for r in _ci_l4] == ["item:77009"] and _ci_c4._item_fx["pos"] == 0 and len(_ci_saved) == _ci_n
+          and cardmod.live(c17, _ci_t) == [],
+          "consumíveis: sem o uso à vista vale só o efeito que já vinha correndo (ativo no começo ou mandado de novo "
+          "pelo jogo); o uso que acabou de chegar já mostra o contador e só é guardado depois de assentar -> %s"
+          % [r["key"] for r in _ci_l4])
+finally:
+    _cg.display, _cg.plain, _cg.timed, _cg.art, _cg.table = _cg_old
+    cardmod._FX["items"], cardmod._save_fx = _cfx_old, _csave_old
+
 # o aviso "acabou" no rodapé: o Anel sorteado de novo (acabou e começou no mesmo instante) não acabou; o que não volta
 # avisa, no instante em que acabou
 _ev_end = [
@@ -8532,14 +8928,15 @@ _z40 = netclean.pack(_sess("Rede_40_com", 40))
 _z41 = netclean.pack(_sess("Rede_41_sem", 41))
 _z70 = netclean.pack(_sess("Rede_70_sem", 70))
 _none = netclean.sweep(_td, "nada", [_busy], _nowc)
-_only = netclean.sweep(_td, "compactar", [_busy], _nowc, lambda p: "com" in p)
+_ticks = []
+_only = netclean.sweep(_td, "compactar", [_busy], _nowc, lambda p: "com" in p, tick=lambda: _ticks.append(1))
 _names1 = sorted(os.listdir(_td))
 _res = netclean.sweep(_td, "padrao", [_busy], _nowc, lambda p: "com" in p)
 _names2 = sorted(os.listdir(_td))
 with _zip.ZipFile(os.path.join(_td, "Rede_velha.zip")) as _zf:
     _inside = sorted(_zf.namelist())
 _back = netclean.unpack(os.path.join(_td, "Rede_velha.zip"))
-check(_none == dict(packed=0, deleted=0, freed=0) and _only["packed"] == 1 and _only["deleted"] == 0
+check(_none == dict(packed=0, deleted=0, freed=0) and _only["packed"] == 1 and _only["deleted"] == 0 and _ticks == [1]
       and "Rede_velha.zip" in _names1 and "Rede_velha.rrf" not in _names1 and "Rede_40_com.zip" in _names1
       and _res["deleted"] == 2 and _names2 == ["Rede_41_sem.zip", "Rede_aberta.rede.jsonl", "Rede_aberta.rrf",
                                               "Rede_nova.rede.jsonl", "Rede_nova.rrf", "Rede_velha.zip"]
@@ -8678,6 +9075,9 @@ class _FakeRun:
     def last_status(self, cfg_dir):
         return {}
 
+    def pid_alive(self, pid):
+        return self.alive
+
     def needs_admin(self, backend="auto"):
         return False
 
@@ -8715,6 +9115,79 @@ check(_s1 == (1, True, False, False) and _s2 == (0, False) and _s3 == (0, True, 
       "rede: parar e ligar em seguida: o botão vira na hora, o 2º clique de um clique duplo não desfaz o 1º, a captura "
       "nova só abre quando a anterior acabou de fechar, e a que cai sozinha é religada -> %s"
       % ((_s1, _s2, _s3, _s4, _s5, _s6, _s7),))
+
+
+# uma leitura sem o estado da captura não é a captura parando (o usuário, 2026-12-08: o resumo da sessão apareceu
+# sozinho no meio de uma sessão de produção de 1 h 30). Só para quando a captura diz que parou, quando o processo
+# dela acaba ou quando o estado some por LOST_S
+class _FakeLive(_FakeRun):
+    proc, last = True, {}
+
+    def status(self, cfg_dir, now=None):
+        return dict(sessions=[dict(_r1)], out="o", pid=4321) if self.alive else None
+
+    def last_status(self, cfg_dir):
+        return self.last
+
+    def pid_alive(self, pid):
+        return self.proc
+
+
+ui_net.netrun = _fl = _FakeLive()                 # (o Npcap segue "ok", como no teste acima)
+_nl = _NetApp([])
+_nl.cfg["net_on"] = True
+_nl.net["st"] = None
+
+
+def _ltick(at, alive=True, proc=True, last=None):
+    _fl.alive, _fl.proc, _fl.last = alive, proc, last or {}
+    _nl.net["at"] = 0.0
+    ui_net.tick(_nl, 1000.0 + at)
+    return len(_nl.watcher.net_live), _fl.started, _nl.net["st"] is not None
+
+
+_l = [_ltick(0), _ltick(1, alive=False), _ltick(5, alive=False), _ltick(6),
+      _ltick(6 + ui_net.LOST_S - 0.5, alive=False), _ltick(6 + ui_net.LOST_S + 0.5, alive=False),
+      _ltick(100), _ltick(101, alive=False, proc=False),
+      _ltick(200), _ltick(201, alive=False, last=dict(stopped=True))]
+ui_net.netrun = _real_run
+check(_l == [(1, 0, True), (1, 0, True), (1, 0, True), (1, 0, True), (1, 0, True), (0, 1, False),
+             (1, 1, True), (0, 2, False), (1, 2, True), (0, 3, False)],
+      "rede: uma leitura sem o estado da captura (ou alguns segundos dele parado) com o processo de pé não encerra "
+      "as sessões nem religa nada; encerra quando o estado some por LOST_S, quando o processo acaba ou quando a "
+      "captura diz que parou -> %s" % (_l,))
+
+# a leitura do estado que cai bem na hora em que o arquivo é regravado: tenta de novo antes de desistir
+_tds = tempfile.mkdtemp(prefix="rmstat_")
+ui_net.netrun._write(os.path.join(_tds, ui_net.netrun.STATUS), dict(pid=1, sessions=[]))
+_deny = [0]
+
+
+def _open_busy(path, *a, **k):
+    if _deny[0] > 0 and str(path).endswith(ui_net.netrun.STATUS):
+        _deny[0] -= 1
+        raise PermissionError(13, "acesso negado")
+    return open(path, *a, **k)
+
+
+ui_net.netrun.open = _open_busy
+_real_wait, ui_net.netrun.READ_RETRY_S = ui_net.netrun.READ_RETRY_S, 0.0
+_rd = []
+for _k in (0, 1, ui_net.netrun.READ_TRIES - 1, ui_net.netrun.READ_TRIES):
+    _deny[0] = _k
+    _rd.append(ui_net.netrun.status(_tds) is not None)
+_deny[0] = 0
+_rd.append(ui_net.netrun.last_status(_tds) == dict(pid=1, sessions=[]))
+_rd.append(ui_net.netrun.status(os.path.join(_tds, "nada")) is None)
+del ui_net.netrun.open
+ui_net.netrun.READ_RETRY_S = _real_wait
+shutil.rmtree(_tds, ignore_errors=True)
+_o = [types.SimpleNamespace(k=k, ended=None if k in (0, 3, 19) else 5.0) for k in range(20)]
+_srows = [s.k for s in ui_net.netrun.status_sessions(_o)]
+check(_rd == [True, True, True, False, True, True] and _srows == [0, 3] + list(range(8, 20))
+      and [s.k for s in ui_net.netrun.status_sessions(_o[:5])] == [0, 1, 2, 3, 4],
+      "rede: a leitura do estado tenta de novo quando o arquivo está sendo regravado; e a sessão aberta há muito "
+      "tempo segue no estado mesmo com mais de 12 sessões depois dela -> %s" % ((_rd, _srows),))
 
 
 # sem o Npcap não há captura (o modo sem ele saiu em 2026-12-07: o firewall do Windows barrava o que o servidor

@@ -538,7 +538,9 @@ class CardsTab:
         win, c = self.win, self.win.c
         note2 = win.label(page, _("Enquanto um efeito da lista está ativo, o widget mostra o tempo que falta (ou há "
                                   "quanto tempo está ativo), só durante a gravação. Escolha um efeito em "
-                                  "Acompanhando para mudar como ele aparece, o temporizador e o som."),
+                                  "Acompanhando para mudar como ele aparece, o temporizador e o som.")
+                          + " " + _("Consumíveis: procure pelo nome do item. O contador começa quando você usa; "
+                                    "sem efeito com duração, escolha um temporizador."),
                           "small", "muted", "tile", anchor="w", justify="left")
         note2.pack(fill="x", padx=10, pady=(8, 6))
         ui_parts.follow_wrap(page, note2, 24, 200)
@@ -1243,6 +1245,8 @@ class CardsTab:
                 "rec": _("até voltar a gravar"), "follow": _("até você escolher")}.get(key, "")
 
     def fill_results(self):
+        if xp.GEAR.table is None:                  # os consumíveis da busca vêm da lista de itens do jogo
+            xp.GEAR.start(xp._iteminfo_path())
         group = next((g for g in cards.GROUPS if _(g) == self.group.get()), None)
         cfg = self.cfg()
         rows = [dict(key="%s:%d" % (r["kind"], r["id"]), kind=r["kind"], id=r["id"], name=r["name"],

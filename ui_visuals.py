@@ -8,18 +8,23 @@ imagem.
 """
 
 import copy
+import math
 import os
+import threading
 import time
 import tkinter as tk
-from tkinter import simpledialog, ttk
+from tkinter import filedialog, simpledialog, ttk
 
 import clientdata
 import gamecache
+import gamewatch
 import gdip
+import gifout
 import ground
 import meter
 import sprites
 import streffect
+import ui_parts
 import visuals
 from i18n import _
 
@@ -36,6 +41,15 @@ CATEGORIES = [("top", "Topo", (76, 76), False), ("mid", "Meio", (76, 76), False)
               ("hair_color", "Cor do cabelo", (76, 76), False), ("cloth_color", "Cor da roupa", (76, 104), True),
               ("effects", "Pedras e efeitos", (178, 50), False)]
 NO_GROUND, GRID = "Nenhum", "Grade de células"
+SORTS = ("A–Z", "Mais recentes")      # a ordem da grade de visuais (cfg "vis_sort": "name" ou "new")
+BACK_DIR = 4                  # a direção das miniaturas de capa vistas de costas
+GIF_MAX_MS = 6000.0           # o GIF grava no máximo isto de animação...
+GIF_MAX_FRAMES = 160          # ...e no máximo estes quadros
+GIF_ZOOM = 2                  # pixels do GIF por pixel do jogo
+GIF_STEP = 30.0               # ms: o quadro mais curto do GIF (abaixo de 20 os navegadores trocam o tempo por 100)
+FRAME_MS = 28                 # ms: espera mínima entre dois quadros da prévia (os efeitos pedem 60 por segundo; a
+#                               ~30 o olho não nota a diferença e a aba gasta a metade do processador)
+FOOT_PHOTOS = 160             # imagens de pegada guardadas (passou disso, recomeça)
 SHADOW_AT = (14, -26)         # onde a cópia da pedra Sombra fica em relação ao personagem (pixels do jogo)
 SLOT_KEYS = tuple(k for k, _n in visuals.SLOTS)
 WORK_S = 0.012                # quanto tempo por vez o programa gasta desenhando miniaturas (a janela segue leve)
@@ -139,6 +153,9 @@ class ThumbGrid:
                 if it.get("label"):
                     cv.create_text(x + 6, y + 5, text=it["label"], anchor="nw", fill=c["muted"],
                                    font=self.win.f["small"])
+                if it.get("badge"):               # chegou na última atualização do jogo
+                    cv.create_text(x + cw - 6, y + 4, text=it["badge"], anchor="ne", fill=c["accent"],
+                                   font=self.win.f["small"])
         self.queue = want
         if want and self.after is None:
             self.schedule()
@@ -195,6 +212,7 @@ class VisualsTab:
         self.scale = max(2, int(round(2 * win.dpi)))
         self.fx = None                # streffect.HatEffects, aberto quando alguém usa um efeito
         self.fx_names = {}            # efeito -> nome para mostrar
+        self.fx_link = {}             # visual só de efeito (item) -> o efeito dele
         self.t0 = time.monotonic()    # começo da animação (o quadro do personagem e o dos efeitos saem do relógio)
         self.delay = 100.0
         self.speed = None             # velocidade de andar do personagem do replay (a da pose "Andando (rápido)")
@@ -202,6 +220,12 @@ class VisualsTab:
         self.fx_photos = []           # as imagens dos efeitos à vista (o Tk precisa que alguém as segure)
         self.ground = None            # ground.Ground, aberto quando a prévia pede um terreno
         self.ground_img = (None, None)   # (o que foi pedido, a imagem do chão)
+        self.game_v = gamewatch.VERSION  # a atualização do jogo com que o catálogo foi montado
+        self.foot = None              # streffect.Footprints (as pegadas), aberto junto com os efeitos
+        self.foot_photos = {}         # (animação, quadro) -> imagem do Tk já ampliada, da pegada à vista
+        self.foot_trail = None        # a pegada dona dessas imagens
+        self.gif = None               # o GIF sendo gravado (dict), ou None
+        self.note = ("", 0.0)         # recado passageiro na linha de informações: (texto, até quando)
 
         bar = tk.Frame(tab, bg=c["panel"])
         bar.pack(fill="x", padx=10, pady=(8, 2))
@@ -256,6 +280,8 @@ class VisualsTab:
                                       style="An.TCombobox", font=win.f["text"], values=[_(NO_GROUND), _(GRID)])
         self.floor_box.pack(side="left", padx=(6, 0))
         self.floor_box.bind("<<ComboboxSelected>>", lambda e: self.floor_changed())
+        self.gif_btn = ttk.Button(row2, text=_("Salvar GIF…"), style="An.TButton", command=self.save_gif)
+        self.gif_btn.pack(side="right")
         self.canvas = tk.Canvas(left, width=CW * sc, height=CH * sc, bg=c["tile"], highlightthickness=0, bd=0,
                                 cursor="hand2")
         self.canvas.pack(padx=10, pady=(4, 8))
@@ -306,22 +332,37 @@ class VisualsTab:
         cats = tk.Frame(right, bg=c["panel"])
         cats.pack(fill="x", pady=(8, 2))
         self.category = tk.StringVar(win.top, "top")
-        for key, name, _cell, _body in CATEGORIES:
+        # em inglês e espanhol os nomes não cabem numa linha só: os que sobram descem para a linha de baixo
+        ui_parts.flow_row(cats, [
             tk.Radiobutton(cats, text=_(name), value=key, variable=self.category, indicatoron=0,
                            command=self.show_category, font=win.f["text"], bg=c["btn"], fg=c["fg"],
                            selectcolor=c["accent"], activebackground=c["btn"], activeforeground=c["fg"],
-                           relief="flat", bd=0, padx=9, pady=3, highlightthickness=0).pack(side="left", padx=(0, 4))
+                           relief="flat", bd=0, padx=9, pady=3, highlightthickness=0)
+            for key, name, _cell, _body in CATEGORIES])
         find = tk.Frame(right, bg=c["panel"])
         find.pack(fill="x", pady=(4, 4))
         self.find_lbl = win.label(find, _("Buscar:"), "small", "muted", "panel")
         self.find_lbl.pack(side="left")
         self.query = tk.StringVar(win.top, "")
-        self.find_ent = tk.Entry(find, textvariable=self.query, font=win.f["text"], bg=c["btn"], fg=c["fg"], width=28,
+        self.find_ent = tk.Entry(find, textvariable=self.query, font=win.f["text"], bg=c["btn"], fg=c["fg"], width=18,
                                  insertbackground=c["fg"], relief="flat", highlightthickness=1,
                                  highlightbackground=c["track"], highlightcolor=c["accent"],
                                  disabledbackground=c["panel"], disabledforeground=c["muted"])
         self.find_ent.pack(side="left", padx=(6, 10), ipady=2)
         self.win.trace(self.query, lambda *_a: self.search_soon())
+        # a ordem da grade (por nome ou do que chegou por último) e de que lado ver as capas
+        self.sort = tk.StringVar(win.top, _(SORTS[1 if win.app.cfg.get("vis_sort") == "new" else 0]))
+        box = ttk.Combobox(find, textvariable=self.sort, values=[_(s) for s in SORTS], width=14, state="readonly",
+                           style="An.TCombobox", font=win.f["text"])
+        box.pack(side="right", padx=(6, 2))
+        box.bind("<<ComboboxSelected>>", lambda e: self.sort_changed())
+        self.sort_box = box
+        # (só aparece na categoria Capa: de frente o corpo esconde quase todas)
+        self.back = tk.BooleanVar(win.top, win.app.cfg.get("vis_robe_back") is not False)
+        self.back_btn = tk.Checkbutton(find, text=_("De costas"), variable=self.back, command=self.back_changed,
+                                       font=win.f["small"], bg=c["panel"], fg=c["fg"], selectcolor=c["btn"],
+                                       activebackground=c["panel"], activeforeground=c["fg"], bd=0,
+                                       highlightthickness=0)
         self.count = win.label(find, "", "small", "muted", "panel", anchor="w")
         self.count.pack(side="left", fill="x", expand=True)
         self.count_text = ""
@@ -345,12 +386,27 @@ class VisualsTab:
     def ensure_catalog(self, w):
         if self.catalog is not None or w is None:
             return
+        if clientdata.NAMES.loading:               # os nomes do jogo estão sendo relidos: o catálogo espera por eles
+            return
+        path = os.path.join(os.path.dirname(w.grf.path), "System", "iteminfo_new.lub")
         try:
-            info = gamecache.items(os.path.join(os.path.dirname(w.grf.path), "System", "iteminfo_new.lub"))
-            slots = info.get("slots") or {}
+            info = gamecache.items(path)
+            slots, art = info.get("slots") or {}, info.get("art") or {}
         except (OSError, ValueError, KeyError, IndexError, AttributeError):
-            slots = {}
-        self.catalog = visuals.Catalog(slots, w.classnum, w.acc, w.robe, meter.item_name)
+            slots, art = {}, {}
+        self.effects()                             # os visuais só de efeito entram no catálogo com o efeito deles
+        self.catalog = visuals.Catalog(slots, w.classnum, w.acc, w.robe, meter.item_name, art, w.has_art,
+                                       self.fx_link)
+        # a ordem de chegada: o que o catálogo mostra pela primeira vez ganha a data do arquivo do jogo
+        try:
+            day = time.strftime("%Y-%m-%d", time.localtime(max(os.path.getmtime(path),
+                                                               os.path.getmtime(w.grf.path))))
+        except OSError:
+            day = time.strftime("%Y-%m-%d")
+        arrived, changed = visuals.arrivals(self.catalog.items(), gamecache.read_json(visuals.ARRIVALS_FILE), day)
+        if changed and arrived:
+            gamecache.write_json(visuals.ARRIVALS_FILE, {"v": 1, "items": {str(i): d for i, d in arrived.items()}})
+        self.catalog.set_arrived(arrived)
         names = {}
         for job in sorted(sprites.JOB_SPRITE):
             name = meter.job_name(job)
@@ -360,8 +416,32 @@ class VisualsTab:
         self.job_box["values"] = sorted(names)
         self.show_category()
 
+    def game_updated(self):
+        """O jogo foi atualizado com o programa aberto (gamewatch): o catálogo, os efeitos, os ícones, o chão e as
+        miniaturas são montados de novo com as listas novas."""
+        self.game_v = gamewatch.VERSION
+        self.catalog, self.fx, self.fx_names, self.fx_link = None, None, {}, {}
+        self.foot, self.foot_photos, self.foot_trail = None, {}, None
+        self.vis, self.icons, self.icon_art = None, None, {}
+        self.ground, self.ground_img = None, (None, None)
+        self.images, self.extents = {}, {}
+        self.grid.images = {}
+
+    def sort_changed(self):
+        self.win.app.cfg["vis_sort"] = "new" if self.sort.get() == _(SORTS[1]) else "name"
+        self.win.app.save()
+        self.show_category()
+
+    def back_changed(self):
+        self.win.app.cfg["vis_robe_back"] = bool(self.back.get())
+        self.win.app.save()
+        if self.category.get() == "robe":
+            self.show_category(keep_scroll=True)
+
     def refresh(self, c):
         """Chamado quando a aba fica à vista ou o replay muda."""
+        if self.game_v != gamewatch.VERSION:
+            self.game_updated()
         grf = clientdata.NAMES.grf
         sprites.LOADER.start(grf)
         # "Andando (rápido)" anda na velocidade do personagem do replay quando ele tinha acréscimo
@@ -473,6 +553,12 @@ class VisualsTab:
                 self.fx = streffect.HatEffects(w.grf.path, self.vis_grf(w.grf.path))
             except (OSError, ValueError, KeyError, IndexError):
                 self.fx = False
+            self.foot, self.foot_photos, self.foot_trail = None, {}, None
+            if self.fx:
+                try:
+                    self.foot = streffect.Footprints(self.fx)
+                except Exception:  # noqa: BLE001 - tabela de pegadas estranha: a aba segue sem elas
+                    self.foot = None
             names = {visuals.SHRINK: _("Miniatura (personagem pela metade)")}
             for item, key in visuals.STONES.items():
                 if key in (visuals.PALE, visuals.SHADOW):
@@ -488,20 +574,34 @@ class VisualsTab:
                     art, shown = info.get("art") or {}, info.get("display") or {}
                 except (OSError, ValueError, KeyError, IndexError):
                     art, shown = {}, {}
-                keys = {visuals.fx_key(n): n for n in self.fx.table}
-                keys.update({visuals.fx_key(e["file"].rsplit("\\", 1)[-1].rsplit(".", 1)[0]): n
-                             for n, e in self.fx.table.items()})
-                for item in self.fx.effect_items():
-                    res = art.get(item)
-                    name = visuals.RESOURCE_FX.get(res) or keys.get(visuals.fx_key(res))
-                    if name in self.fx.table and shown.get(item):
-                        label = meter.item_name(item)
-                        if label not in names.get(name, ""):
-                            names[name] = (names[name] + " · " + label) if name in names else label
+                self.fx_link = {i: n for i, n in visuals.fx_links(self.fx.effect_items(), art, self.fx.table).items()
+                                if shown.get(i)}
+                for item, name in self.fx_link.items():
+                    label = meter.item_name(item)
+                    if label not in names.get(name, ""):
+                        names[name] = (names[name] + " · " + label) if name in names else label
                 for name, entry in self.fx.table.items():
                     names.setdefault(name, entry["name"].replace("_", " "))
+                if self.foot:                      # as pegadas: com o nome da pedra, ou o nome interno
+                    for item, key in visuals.FOOT_STONES.items():
+                        if self.foot.find(key):
+                            names[streffect.FOOT_KEY + key] = meter.item_name(item)
+                    for key, entry in self.foot.table.items():
+                        names.setdefault(streffect.FOOT_KEY + key,
+                                         _("Pegada: %s") % entry["name"].replace("_", " "))
             self.fx_names = names
         return self.fx or None
+
+    def effects_on(self, look):
+        """Os efeitos ligados no look e mais os dos visuais só de efeito que ele veste (ali o efeito É o visual)."""
+        on = list(look.get("effects") or [])
+        cat = self.catalog
+        if cat is not None and cat.fx:
+            for key in SLOT_KEYS:
+                name = cat.effect_of(key, look.get(key) or 0)
+                if name and name not in on:
+                    on.append(name)
+        return on
 
     def show_effects(self):
         on = self.look.get("effects") or []
@@ -649,6 +749,11 @@ class VisualsTab:
         ctx, look = self.context(), self.look
         searchable = key in SLOT_KEYS or key == "effects"
         self.find_ent.configure(state="normal" if searchable else "disabled")
+        self.sort_box.configure(state="readonly" if key in SLOT_KEYS else "disabled")
+        if key == "robe":                          # antes da contagem na ordem do pack: senão ela não deixa espaço
+            self.back_btn.pack(side="right", padx=(0, 6), before=self.count)
+        else:
+            self.back_btn.pack_forget()
         if key == "effects":
             table = self.effects()
             words = visuals.fold(self.query.get()).split()
@@ -658,7 +763,12 @@ class VisualsTab:
             # depois das pedras, os efeitos que têm nome de visual, e por fim os que só têm o nome interno
             named = sorted((n for n in rest if self.fx_names.get(n) != table.table[n]["name"].replace("_", " ")),
                            key=lambda n: visuals.fold(self.fx_names.get(n, n)))
-            order = list(dict.fromkeys(stones)) + named + sorted(n for n in rest if n not in named)
+            feet = self.foot.table if self.foot else {}
+            foot_stones = [streffect.FOOT_KEY + k for k in visuals.FOOT_STONES.values() if k in feet]
+            foot_rest = sorted(streffect.FOOT_KEY + k for k in feet if streffect.FOOT_KEY + k not in foot_stones)
+            # as pedras de efeito, as de pegada, os efeitos com nome de visual, os outros, e as pegadas sem pedra
+            order = (list(dict.fromkeys(stones + foot_stones)) + named + sorted(n for n in rest if n not in named)
+                     + foot_rest)
             items = []
             for n in order:
                 label = self.fx_names.get(n, n)
@@ -671,17 +781,25 @@ class VisualsTab:
             return
         if searchable:
             text = self.query.get()
-            rows = self.catalog.search(key, text, limit=100000)
-            seen, items = set(), []
+            cat = self.catalog
+            rows = cat.search(key, text, limit=100000, newest=self.sort.get() == _(SORTS[1]))
+            seen, items, fresh = set(), [], 0
+            side = BACK_DIR if self.back.get() else 0
             for nm, item, view in rows:              # um desenho só aparece uma vez (vários itens usam o mesmo)
                 if view in seen:
                     continue
                 seen.add(view)
                 # o desenho do chapéu muda com o sexo e com a raça (doram)
                 cell_key = (("icon", item, view, look["sex"], look["job"] in sprites.DORAM_JOBS) if key in ICON_KEYS
-                            else (key, view) + ctx)
-                items.append(dict(key=cell_key, name=nm, value=view, row=(nm, item, view)))
+                            else (key, view) + ctx + (side,))
+                new = cat.is_new(item)
+                fresh += new
+                items.append(dict(key=cell_key, name=nm, value=view, row=(nm, item, view),
+                                  badge=_("novo") if new else None))
             self.count_text = _("%d visuais") % len(items)
+            if fresh and cat.latest:                 # a leva que chegou na última atualização do jogo
+                _y, m, d = cat.latest.split("-")
+                self.count_text += " · " + _("%d novos em %s") % (fresh, "%s/%s" % (d, m))
         elif key == "hair":
             items = [dict(key=("hair", n) + ctx, name=_("Cabelo %d") % n, value=n, label=str(n))
                      for n in w.hairs(look["job"], look["sex"])]
@@ -709,11 +827,17 @@ class VisualsTab:
             if photo is not None:
                 return photo
             kind, value = "top", key[2]            # item sem desenho nem ícone: a cabeça com ele, como antes
+        if kind in SLOT_KEYS and isinstance(value, int) and value >= sprites.FX_VIEW:
+            photo = self.icon(value - sprites.FX_VIEW, cell)       # só de efeito (uma "capa" sem sprite): o ícone
+            if photo is not None:
+                return photo
         base = dict(self.look, top=0, mid=0, low=0, robe=0, weapon=0, shield=0)
         base[kind] = value
         with_body = next(b for k, _n, _c, b in CATEGORIES if k == kind)
+        # as capas, de costas (de frente o corpo esconde quase todas); a direção vem na chave da célula
+        side = key[-1] if kind == "robe" and key[-1] in (0, BACK_DIR) else 0
         try:
-            res = w.thumb(base, with_body)
+            res = w.thumb(base, with_body, side)
         except (ValueError, IndexError, KeyError):
             res = None
         if res is None:
@@ -793,6 +917,8 @@ class VisualsTab:
             if it["value"] in on:
                 on.remove(it["value"])
             else:
+                if it["value"].startswith(streffect.FOOT_KEY):     # uma pegada só (no jogo ela ocupa a capa)
+                    on = [e for e in on if not e.startswith(streffect.FOOT_KEY)]
                 on = (on + [it["value"]])[-visuals.MAX_EFFECTS:]
             self.look["effects"] = on
             self.modified()
@@ -889,6 +1015,8 @@ class VisualsTab:
         win, cv, col, sc = self.win, self.canvas, self.win.c, self.scale
         cv.delete("all")
         W, H = int(cv["width"]), int(cv["height"])
+        if self.game_v != gamewatch.VERSION:
+            self.game_updated()
         loader = sprites.LOADER
         w = loader.wardrobe
         if w is None:
@@ -916,7 +1044,7 @@ class VisualsTab:
         st = w.clock(look, action, self.dir, head, elapsed, sprites.walk_speed(fast, self.speed))
         step, idx, wait = st if st else (0, (), None)
         self.frame = step
-        on = list(look.get("effects") or [])
+        on = self.effects_on(look)
         table = self.effects() if on else None
         zoom = max(1, sc // 2) if visuals.SHRINK in on else sc
         pale, shadow = visuals.PALE in on, visuals.SHADOW in on
@@ -954,18 +1082,47 @@ class VisualsTab:
                 self.extents = {}
             ext = self.extents[ek] = w.extent(look, action, self.dir, head) or (
                 -ox / zoom, -oy / zoom, (photo.width() - ox) / zoom, (photo.height() - oy) / zoom)
-        above, below = -ext[1] * zoom, ext[3] * zoom
-        fx, fy = W / 2, H - (70 if on else 30) * sc     # com efeito ligado sobra chão para o que fica nos pés
-        fy = min(fy, H - 2 - below) if below > 30 * sc - 2 else fy
-        if fy - above < 2:
-            fy = min(H - 2 - below, above + 2) if above + below <= H - 4 else (H - (above + below)) / 2 + above
-        fx, fy = int(fx), int(fy)
+        fx, fy = _feet(W, H, sc, -ext[1] * zoom, ext[3] * zoom, on)
         self.draw_floor(W, H, fx, fy)
+        photos, front = [], []
+        waits = [wait] if wait is not None else []
+        # pegadas (só andando): a marca fica no chão, debaixo da sombra; o que sobe dela, atrás do personagem
+        # enquanto está para trás dele na tela e na frente quando está para a frente
+        foot = next((n for n in on if n.startswith(streffect.FOOT_KEY)), None)
+        trail = self.foot.trail(foot, self.dir) if (foot and self.foot and action == sprites.WALK) else None
+        back = []
+        if trail:
+            if self.foot_trail is not trail or len(self.foot_photos) > FOOT_PHOTOS:
+                self.foot_trail, self.foot_photos = trail, {}
+            pace = sprites.walk_speed(fast, self.speed)
+            every = streffect.stride_ms(trail, pace)
+            waits.append(every - elapsed % every)
+            for gx, gy, side, age in streffect.footsteps(trail, elapsed, pace, self.dir):
+                for part, lift in (("bottom", 0.0), ("top", trail["height"])):
+                    anim = trail[part][side]
+                    i = int(age // anim["ms"]) if anim else -1
+                    if not anim or i >= len(anim["frames"]):
+                        continue
+                    waits.append(anim["ms"] - age % anim["ms"])
+                    data, dx, dy = anim["frames"][i]
+                    ph = self.foot_photos.get((id(anim), i))
+                    if ph is None:
+                        try:
+                            ph = tk.PhotoImage(master=win.top, data=data, format="png")
+                            ph = ph.zoom(sc) if sc > 1 else ph
+                        except tk.TclError:
+                            continue
+                        self.foot_photos[(id(anim), i)] = ph
+                    spot = (fx + (gx + dx - anim["cx"]) * sc, fy + (gy - lift + dy - anim["cy"]) * sc, ph)
+                    if part == "bottom":
+                        cv.create_image(spot[0], spot[1], image=ph, anchor="nw")
+                    elif gy <= 0:
+                        back.append(spot)
+                    else:
+                        front.append(spot)
         cv.create_oval(fx - 14 * zoom, fy - 4 * zoom, fx + 14 * zoom, fy + 4 * zoom, outline="",
                        fill=_shade(col["tile"]), stipple="gray50")
         # efeitos: os de trás do personagem primeiro, os outros por cima (cada um no próprio ritmo)
-        photos, front = [], []
-        waits = [wait] if wait is not None else []
         for name in on:
             anim = table.frames(name) if (table and name not in visuals.SPECIAL) else None
             if not anim:
@@ -984,6 +1141,8 @@ class VisualsTab:
                 cv.create_image(spot[0], spot[1], image=ph, anchor="nw")
             else:
                 front.append(spot)
+        for x, y, ph in back:
+            cv.create_image(x, y, image=ph, anchor="nw")
         if dark is not None:
             cv.create_image(fx - ox + SHADOW_AT[0] * zoom, fy - oy + SHADOW_AT[1] * zoom, image=dark, anchor="nw")
         cv.create_image(fx - ox, fy - oy, image=photo, anchor="nw")
@@ -996,16 +1155,308 @@ class VisualsTab:
             names = {"corpo": _("corpo"), "cabeça": _("cabeça"), "low": _("chapéu de baixo"),
                      "mid": _("chapéu do meio"), "top": _("chapéu de cima"), "robe": _("capa")}
             info.append(_("sem sprite no jogo: %s") % ", ".join(names.get(m, m) for m in missing))
-        self.info.configure(text=" · ".join(info))
+        if foot and trail is None and action != sprites.WALK:
+            info.append(_("pegadas: escolha a pose Andando"))
+        self.info.configure(text=self.note[0] if self.note[1] > time.monotonic() else " · ".join(info))
         if self.visible() and waits:
             # o próximo desenho na hora em que algum quadro muda (antes: o delay do corpo DEPOIS de desenhar, o que
             # somava o tempo do desenho e pulava quadros)
-            self.after = win.top.after(max(10, int(min(waits)) + 1), self.tick)
+            self.after = win.top.after(max(FRAME_MS, int(min(waits)) + 1), self.tick)
+        elif self.visible() and self.catalog is None:
+            self.after = win.top.after(300, self.tick)     # o catálogo espera os nomes do jogo: tenta de novo
 
     def tick(self):
         self.after = None
         if self.visible():
             self.draw()
+
+    # ------------------------------------------------------------ salvar GIF
+
+    def say(self, text, seconds=8.0):
+        """Um recado na linha de informações, que fica alguns segundos."""
+        self.note = (text, time.monotonic() + seconds)
+        try:
+            self.info.configure(text=text)
+        except tk.TclError:
+            pass
+
+    def save_gif(self):
+        """Grava a animação da prévia num GIF: o personagem com o que foi escolhido (pose, direção, efeitos,
+        pegadas e chão). Os quadros são montados aqui, um pouco por vez (a janela segue respondendo), e a
+        compressão roda em segundo plano."""
+        w = sprites.LOADER.wardrobe
+        if w is None or self.gif is not None:
+            return
+        if not gdip.ready():
+            self.say(_("Não deu para salvar o GIF (%s).") % "GDI+")
+            return
+        path = filedialog.asksaveasfilename(parent=self.win.top, title=_("Salvar GIF"), defaultextension=".gif",
+                                            filetypes=[("GIF", "*.gif")], initialfile="visual.gif")
+        if not path:
+            return
+        try:
+            self.gif = self.gif_plan(w, path)
+        except Exception as e:  # noqa: BLE001 - sprite ou efeito estranho: avisa e segue
+            self.gif = None
+            self.say(_("Não deu para salvar o GIF (%s).") % (str(e) or e.__class__.__name__))
+            return
+        self.gif_btn.configure(state="disabled")
+        self.gif_step()
+
+    def gif_plan(self, w, path):
+        """O que o GIF precisa saber, fixado na hora do clique (o que a pessoa mudar depois não entra)."""
+        action, head = self.choice()
+        look = copy.deepcopy(self.look)
+        on = self.effects_on(look)
+        speed = sprites.walk_speed(self.action.get() == _(sprites.FAST_WALK), self.speed)
+        # a Miniatura mostra o personagem pela metade: aí o quadro é montado já no tamanho do GIF
+        z = GIF_ZOOM if visuals.SHRINK in on else 1
+        W, H = CW * z, CH * z
+        table = self.effects() if on else None
+        anims = {}
+        for name in on:
+            anim = table.frames(name) if (table and name not in visuals.SPECIAL) else None
+            if anim:
+                anims[name] = anim
+        foot = next((n for n in on if n.startswith(streffect.FOOT_KEY)), None)
+        trail = self.foot.trail(foot, self.dir) if (foot and self.foot and action == sprites.WALK) else None
+        # quanto gravar: a volta mais longa (corpo, chapéus, efeitos, as duas pegadas), fechada em voltas inteiras
+        # do corpo para o passo não saltar quando o GIF recomeça
+        body_ms, own_ms = w.loop_ms(look, action, self.dir, head, speed)
+        loops = [body_ms, own_ms] + [a["ms"] * len(a["frames"]) for a in anims.values()]
+        if trail:
+            loops.append(2 * streffect.stride_ms(trail, speed))
+        total = max(loops)
+        if body_ms > 0:
+            total = body_ms * max(1, int(math.ceil(total / body_ms - 1e-6)))
+            total = max(body_ms, body_ms * int(GIF_MAX_MS // body_ms)) if total > GIF_MAX_MS else total
+        total = min(GIF_MAX_MS, total)
+        ext = w.extent(look, action, self.dir, head)
+        if ext is None:
+            raise ValueError(_("Sem sprite para esta classe."))
+        zc = z // GIF_ZOOM if visuals.SHRINK in on else z     # o tamanho do personagem (sempre 1 pixel por pixel)
+        fx, fy = _feet(W, H, z, -ext[1] * zc, ext[3] * zc, on)
+        col = self.win.c
+        tile, dark = _rgb(col["tile"]), _rgb(_shade(col["tile"]))
+        base = bytearray(bytes((tile[2], tile[1], tile[0], 255)) * (W * H))
+        floor, choice = None, self.floor.get()
+        g = self.grounds() if choice not in (_(NO_GROUND), _(GRID)) else None
+        place = next((pl for pl in (g.places() if g else []) if pl[0] == choice), None)
+        if place is not None:
+            data = g.render(place[1], place[2], W, H, (fx, fy), z)
+            floor = gdip.Image(W, H, data) if data else None
+        if choice != _(NO_GROUND) and floor is None:           # a grade de células
+            line = bytes((dark[2], dark[1], dark[0], 255))
+            cw, ch = ground.CELL * z, ground.CELL * ground.SQUASH * z
+            x = fx - cw / 2.0
+            while x > 0:
+                x -= cw
+            while x < W:
+                if 0 <= int(x) < W:
+                    for k in range(4):
+                        base[int(x) * 4 + k::W * 4] = line[k:k + 1] * H
+                x += cw
+            y = fy - ch / 2.0
+            while y > 0:
+                y -= ch
+            while y < H:
+                if 0 <= int(y) < H:
+                    base[int(y) * W * 4:(int(y) + 1) * W * 4] = line * W
+                y += ch
+        return dict(path=path, look=look, action=action, head=head, dir=self.dir, speed=speed, on=on, z=z, zc=zc,
+                    W=W, H=H, feet=(fx, fy), anims=anims, trail=trail, total=float(total), t=0.0, frames=[],
+                    delays=[], images={}, bg=gdip.Image(W, H, bytes(base)), floor=floor,
+                    oval=gdip.Image(28, 8, _oval(28, 8, dark)), pct=0, done=False, error=None)
+
+    def gif_frame(self, job, t):
+        """Um quadro do GIF, montado pelo GDI+ com as mesmas camadas da prévia: (bytes BGRA, ms até o próximo
+        quadro mudar, ou None se nada anima)."""
+        w = sprites.LOADER.wardrobe
+        look, action, head, d, z, zc = job["look"], job["action"], job["head"], job["dir"], job["z"], job["zc"]
+        fx, fy = job["feet"]
+        images = job["images"]
+        st = w.clock(look, action, d, head, t, job["speed"])
+        step, idx, wait = st if st else (0, (), None)
+        waits = [wait] if wait is not None else []
+        draws = []
+
+        def put(im, x, y, k=1):                    # o canto da imagem em (x, y), ampliada k vezes, pixels exatos
+            draws.append((im, float(k), 0.0, 0.0, float(k), x + im.w * k / 2.0, y + im.h * k / 2.0, False))
+
+        def art(key, png):
+            if key not in images:
+                iw, ih, bgra = streffect.unpng(png)
+                images[key] = gdip.Image(iw, ih, bgra)
+            return images[key]
+        put(job["bg"], 0, 0)
+        if job["floor"] is not None:
+            put(job["floor"], 0, 0)
+        back, front = [], []
+        trail = job["trail"]
+        if trail:
+            every = streffect.stride_ms(trail, job["speed"])
+            waits.append(every - t % every)
+            for gx, gy, side, age in streffect.footsteps(trail, t, job["speed"], d):
+                for part, lift in (("bottom", 0.0), ("top", trail["height"])):
+                    anim = trail[part][side]
+                    i = int(age // anim["ms"]) if anim else -1
+                    if not anim or i >= len(anim["frames"]):
+                        continue
+                    waits.append(anim["ms"] - age % anim["ms"])
+                    png, dx, dy = anim["frames"][i]
+                    spot = (art(("foot", id(anim), i), png), fx + (gx + dx - anim["cx"]) * z,
+                            fy + (gy - lift + dy - anim["cy"]) * z, z)
+                    if part == "bottom":
+                        put(*spot)
+                    elif gy <= 0:
+                        back.append(spot)
+                    else:
+                        front.append(spot)
+        put(job["oval"], fx - 14 * zc, fy - 4 * zc, zc)
+        for name, anim in job["anims"].items():
+            waits.append(anim["ms"] - t % anim["ms"])
+            i = int(t / anim["ms"]) % len(anim["frames"])
+            png, dx, dy = anim["frames"][i]
+            spot = (art(("fx", name, i), png), fx + (dx - anim["cx"]) * z, fy + (dy - anim["cy"]) * z, z)
+            if anim["behind"]:
+                put(*spot)
+            else:
+                front.append(spot)
+        for spot in back:
+            put(*spot)
+        key = ("char", step, idx)
+        if key not in images:
+            r = w.frame_raw(look, action, d, step, head, t)
+            if r is None:
+                raise ValueError(_("Sem sprite para esta classe."))
+            iw, ih, rgba, ox, oy = r
+            body = sprites.whiten(rgba) if visuals.PALE in job["on"] else rgba
+            images[key] = (gdip.Image(iw, ih, gdip.swap_rb(body)), ox, oy,
+                           gdip.Image(iw, ih, gdip.swap_rb(sprites.shade(rgba))) if visuals.SHADOW in job["on"]
+                           else None)
+        im, ox, oy, dark = images[key]
+        if dark is not None:
+            put(dark, fx + (SHADOW_AT[0] - ox) * zc, fy + (SHADOW_AT[1] - oy) * zc, zc)
+        put(im, fx - ox * zc, fy - oy * zc, zc)
+        for spot in front:
+            put(*spot)
+        out = gdip.render(job["W"], job["H"], draws)
+        if out is None:
+            raise ValueError("GDI+")
+        return out, (min(waits) if waits else None)
+
+    def gif_close(self, job):
+        for v in list(job["images"].values()) + [job["bg"], job["floor"], job["oval"]]:
+            for im in (v if isinstance(v, tuple) else (v,)):
+                if isinstance(im, gdip.Image):
+                    im.close()
+        job["images"] = {}
+
+    def gif_step(self):
+        """Monta mais alguns quadros (uns 20 ms por vez) e, com todos prontos, manda comprimir em segundo plano."""
+        job = self.gif
+        if job is None:
+            return
+        end = time.monotonic() + 0.02
+        try:
+            while not job["frames"] or job["t"] < job["total"]:
+                data, wait = self.gif_frame(job, job["t"])
+                left = job["total"] - job["t"]
+                if wait is None or left <= 0:                  # nada anima: um quadro só
+                    job["frames"].append(data)
+                    job["delays"].append(100.0)
+                    job["t"] = job["total"]
+                    break
+                # o GIF conta o tempo em centésimos de segundo: cada quadro dura um número inteiro deles
+                step = min(left, max(GIF_STEP, math.ceil(wait / 10.0 - 1e-6) * 10.0))
+                job["frames"].append(data)
+                job["delays"].append(step)
+                job["t"] += step
+                if len(job["frames"]) >= GIF_MAX_FRAMES:
+                    job["t"] = job["total"]
+                if time.monotonic() > end:
+                    break
+        except Exception as e:  # noqa: BLE001 - sprite ou efeito estranho: avisa e segue
+            self.gif_close(job)
+            self.gif_end(_("Não deu para salvar o GIF (%s).") % (str(e) or e.__class__.__name__))
+            return
+        try:
+            if job["t"] < job["total"]:
+                self.gif_btn.configure(text=_("Salvando GIF… %d%%") % int(50 * job["t"] / job["total"]))
+                self.win.top.after(5, self.gif_step)
+                return
+            self.gif_close(job)
+            self.gif_btn.configure(text=_("Salvando GIF… %d%%") % 50)
+
+            def run():
+                try:
+                    def progress(n, total):
+                        job["pct"] = 50 + 50 * n // max(1, total)
+                    data = gifout.encode(job["W"], job["H"], job["frames"], job["delays"],
+                                         zoom=GIF_ZOOM // job["z"], progress=progress)
+                    with open(job["path"], "wb") as f:
+                        f.write(data)
+                except Exception as e:  # noqa: BLE001 - disco cheio, pasta sem permissão...
+                    job["error"] = str(e) or e.__class__.__name__
+                finally:
+                    job["frames"] = []
+                    job["done"] = True
+            threading.Thread(target=run, daemon=True).start()
+            self.win.top.after(150, self.gif_poll)
+        except tk.TclError:                        # a janela fechou no meio
+            self.gif = None
+
+    def gif_poll(self):
+        job = self.gif
+        if job is None:
+            return
+        try:
+            if not job["done"]:
+                self.gif_btn.configure(text=_("Salvando GIF… %d%%") % job["pct"])
+                self.win.top.after(150, self.gif_poll)
+                return
+            self.gif_end(_("Não deu para salvar o GIF (%s).") % job["error"] if job["error"]
+                         else _("GIF salvo: %s") % os.path.basename(job["path"]))
+        except tk.TclError:
+            self.gif = None
+
+    def gif_end(self, text):
+        self.gif = None
+        try:
+            self.gif_btn.configure(text=_("Salvar GIF…"), state="normal")
+        except tk.TclError:
+            return
+        self.say(text)
+
+
+def _feet(W, H, sc, above, below, on):
+    """Onde ficam os pés na prévia de W x H (com `sc` pixels por pixel do jogo): perto de baixo; um visual muito
+    alto desce o que der para caber inteiro (`above` e `below`: quanto o desenho sobe e desce dos pés, em pixels
+    da prévia), e um que sobra para baixo dos pés sobe. Com efeito ligado sobra chão para o que fica nos pés."""
+    fx, fy = W / 2, H - (70 if on else 30) * sc
+    fy = min(fy, H - 2 - below) if below > 30 * sc - 2 else fy
+    if fy - above < 2:
+        fy = min(H - 2 - below, above + 2) if above + below <= H - 4 else (H - (above + below)) / 2 + above
+    return int(fx), int(fy)
+
+
+def _rgb(color):
+    """(r, g, b) de "#rrggbb" (cinza se não der para ler)."""
+    try:
+        return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+    except (ValueError, IndexError, TypeError):
+        return (58, 60, 70)
+
+
+def _oval(w, h, rgb, alpha=128):
+    """A sombra no chão para o GIF: uma elipse meio transparente (bytes BGRA)."""
+    out = bytearray(w * h * 4)
+    px = bytes((rgb[2], rgb[1], rgb[0], alpha))
+    for y in range(h):
+        for x in range(w):
+            if ((x + 0.5 - w / 2.0) / (w / 2.0)) ** 2 + ((y + 0.5 - h / 2.0) / (h / 2.0)) ** 2 <= 1.0:
+                out[(y * w + x) * 4:(y * w + x) * 4 + 4] = px
+    return bytes(out)
 
 
 def _shade(color):

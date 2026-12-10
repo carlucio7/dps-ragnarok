@@ -120,7 +120,13 @@ ranking** copia o ranking do recorte em texto (para colar no Discord/WhatsApp).
   um) e áreas no chão; cada um aparece como contador no fim da lista, na faixa
   fixa ou em um cartão. O tempo que falta vem do próprio pacote de status
   (Garra Sombria 20 s, Cometa 20 s, Pólen 30 s); quando o jogo não manda a
-  duração, aparece o tempo ativo. Só valem durante a gravação.
+  duração, aparece o tempo ativo. Só valem durante a gravação. Um
+  **consumível** é acompanhado pelo item, com o nome que a pessoa conhece: o
+  aviso de uso (`0x01C8`) chega no mesmo instante que os status que o item
+  liga em quem usou (cerca de 50 ms depois nos pergaminhos que conjuram uma
+  skill), e o contador segue esses status. O que cada item liga fica guardado
+  em `efeitos_dos_itens.json`, para reconhecer o efeito que já estava ativo
+  quando a gravação começa.
 - **O que o replay traz sobre conjuração** (`stats.py`): o tempo total de cada
   conjuração (sem separar fixa e variável), a recarga de cada skill de quem
   grava, a pós-conjuração de base e a reduzida, a ASPD e os números da janela

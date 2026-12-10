@@ -32,6 +32,7 @@ import analysis
 import cards
 import class_scenes
 import clientdata
+import gamewatch
 import itemkind
 import itemping
 import learnfolder
@@ -335,6 +336,8 @@ DEFAULTS = {
     "xp_spot": {},         # {mapa: {"pct", "when", "auto"}} mapas em spotlight (XP dos monstros × 1 + pct/100)
     "looks": {},           # {nome: look} guardados na aba Visuais (classe, sexo, cabelo, cores e os quatro visuais)
     "vis_ground": "",      # o chão da prévia na aba Visuais ("" = o primeiro terreno do jogo)
+    "vis_sort": "name",    # a ordem da grade da aba Visuais: "name" (A–Z) ou "new" (os que chegaram por último)
+    "vis_robe_back": True,     # as miniaturas de capa vistas de costas (de frente o corpo esconde quase todas)
     "xp_levels": {},       # {classe: {nível: XP do nível}} visto no começo das gravações
     "xp_bonuses": {},      # {bônus: {"on", "pct"}} da lista de bônus de XP (xp.BONUSES)
     "xp_server_band": {},  # {faixa de nível: {"on", "pct", "auto"}} o evento que o automático deduziu em cada faixa
@@ -391,8 +394,9 @@ DEFAULTS = {
     # a aba Produtividade (production.settings): preços, números da Bancada, linhas e limites do widget. Faltava aqui
     # até o teste39, e o load_config jogava tudo fora a cada vez que o programa abria (o usuário: os preços se perdiam)
     "prod": {},
-    "trackers": [],         # efeitos acompanhados no widget: [{"kind": "status" | "area" | "ring", "id", "where"}]
-    #                         ("ring" = um bônus do Anel dos Nibelungos, id 1 a 11 = meter.RING_EFFECTS)
+    "trackers": [],         # efeitos acompanhados no widget: [{"kind": "status" | "area" | "ring" | "item", "id",
+    #                         "where"}] ("ring" = um bônus do Anel dos Nibelungos, id 1 a 11 = meter.RING_EFFECTS;
+    #                         "item" = um consumível, pelo número do item: o contador começa quando ele é usado)
     "tracker_rows": cards.DEFAULT_ROWS,   # quantos contadores aparecem ao mesmo tempo
     "tracker_flash": True,  # o contador pisca "acabou" por alguns segundos
     "tracker_sound": False,  # ...com um som curto
@@ -776,6 +780,7 @@ class DpsApp(class_scenes.ClassScenes):
         # nomes do jogo no idioma escolhido (da instalação; com o cache leva ~0,1 s, na 1ª vez alguns segundos)
         clientdata.NAMES.load()
         self.names_v = clientdata.NAMES.version
+        self.root.after(gamewatch.EVERY_MS, self.game_watch)
         self.xp_seen = None
         self.xp_again = None                # (gravação que ficou para trás, quando medir a XP dela de novo)
         self.xp_link = None                 # (gravação que ficou para trás, até quando a nova pode continuar dela)
@@ -1124,6 +1129,16 @@ class DpsApp(class_scenes.ClassScenes):
                     pass
         threading.Thread(target=run, daemon=True).start()
 
+    def game_watch(self):
+        """De tempos em tempos: o jogo foi atualizado com o programa aberto? Aí as listas dele (itens, nomes,
+        sprites) são lidas de novo, sem precisar fechar e abrir o programa."""
+        try:
+            gamewatch.poll()
+        except Exception:  # noqa: BLE001
+            self.log_error(*sys.exc_info())
+        finally:
+            self.root.after(gamewatch.EVERY_MS, self.game_watch)
+
     def tick(self):
         """Laço do widget: lê o replay, desenha e se reagenda. Um erro em qualquer parte vai para o erros.log, mas
         nunca para o laço (antes, um erro ao desenhar congelava o DPS e os drops)."""
@@ -1458,6 +1473,10 @@ class DpsApp(class_scenes.ClassScenes):
             if mob:                               # o desenho do monstro do cartão carrega em outra thread
                 sprites.MONSTERS.start(clientdata.NAMES.grf)
                 sprites.MONSTERS.image(("mob", mob))
+            pic = next((r["sprite"] for r in self.fx_cards if r.get("sprite")), None)
+            if pic:                               # e o ícone do consumível também
+                sprites.MONSTERS.start(clientdata.NAMES.grf)
+                sprites.MONSTERS.image(pic)
         except Exception:  # noqa: BLE001 - os contadores são um extra
             self.log_error(*sys.exc_info())
 
@@ -1549,7 +1568,8 @@ class DpsApp(class_scenes.ClassScenes):
             frac = 1.0 if self.phase < 4 else 0.0              # pisca
         elif left is not None and first.get("total"):
             frac = max(0.0, min(1.0, left / float(first["total"])))
-        self.draw_card("fxcard", 0, 1, sev, title, lines, ("mob", first["mob"]) if first.get("mob") else None,
+        self.draw_card("fxcard", 0, 1, sev, title, lines,
+                       first.get("sprite") or (("mob", first["mob"]) if first.get("mob") else None),
                        timer=cards.time_text(first), frac=frac)
 
     def close_fx_card(self):

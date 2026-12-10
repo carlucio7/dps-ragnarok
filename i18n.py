@@ -6024,3 +6024,36 @@ CATALOG.update({
         "Master sigue funcionando con los replays del juego. La red solo añade comodidad (no hace falta grabar un "
         "replay) y una medición de XP más precisa."),
 })
+CATALOG.update({
+    'nada quebrou à vista': ('nothing visibly broke', 'nada se rompió a la vista'),
+})
+CATALOG.update({
+    'A–Z': ('A–Z', 'A–Z'),
+    'Mais recentes': ('Newest first', 'Más recientes'),
+    'De costas': ('From behind', 'De espaldas'),
+    'novo': ('new', 'nuevo'),
+    '%d novos em %s': ('%d new on %s', '%d nuevos el %s'),
+    'Pegada: %s': ('Footprint: %s', 'Huella: %s'),
+    'pegadas: escolha a pose Andando': ('footprints: pick the Walking pose', 'huellas: elige la pose Caminando'),
+    'Salvar GIF…': ('Save GIF…', 'Guardar GIF…'),
+    'Salvar GIF': ('Save GIF', 'Guardar GIF'),
+    'Salvando GIF… %d%%': ('Saving GIF… %d%%', 'Guardando GIF… %d%%'),
+    'GIF salvo: %s': ('GIF saved: %s', 'GIF guardado: %s'),
+    'Não deu para salvar o GIF (%s).': ('Could not save the GIF (%s).', 'No se pudo guardar el GIF (%s).'),
+})
+
+# 2.3.0: consumíveis nos efeitos acompanhados
+CATALOG.update({
+    'Consumíveis: procure pelo nome do item. O contador começa quando você usa; sem efeito com duração, escolha um temporizador.': (
+        'Consumables: search by the item name. The counter starts when you use it; with no timed effect, pick a '
+        'timer.',
+        'Consumibles: busca por el nombre del objeto. El contador empieza cuando lo usas; sin efecto con duración, '
+        'elige un temporizador.'),
+})
+CATALOG.update({
+    'tirou equipamento sombrio (%s) por %s': ('removed shadow gear (%s) for %s', 'quitó equipo sombrío (%s) por %s'),
+    'tirou todo o equipamento sombrio por %s': ('removed all shadow gear for %s',
+                                                'quitó todo el equipo sombrío por %s'),
+    'Colar': ('Pendant', 'Colgante'),
+    'Brinco': ('Earring', 'Pendiente'),
+})

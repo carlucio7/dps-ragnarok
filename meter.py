@@ -389,20 +389,38 @@ def status_name(efst):
 
 
 def _pt_has_name(efst):
-    name = (STATUSES.get(str(efst)) or {}).get("name") or ""
+    name = _base_name(efst)
     const = (EFST.get(str(efst)) or {}).get("c", "")
     if SIM_BUFFS.get(efst) or SIM_DEBUFFS.get(efst):
         return True
-    if name and name != "?" and "%" not in name and _norm(name).replace(" ", "") != _norm(const).replace("_", ""):
+    if name and _norm(name).replace(" ", "") != _norm(const).replace("_", ""):
         return True                   # (a base às vezes só repete o código interno: "Plusattackpower")
     return any((SKILLS.get(str(sid)) or {}).get("name") for sid in (EFST.get(str(efst)) or {}).get("s", []))
 
 
+# Efeitos que a base traz com o nome em coreano (o jogo não tinha tradução quando ela foi montada): o nome que o
+# jogo mostra hoje em português.
+STATUS_PT_FIX = {1330: "Remoção Sombria Total", 1331: "Remoção Sombria Total", 1332: "Remoção Sombria Total",
+                 1333: "Remoção Sombria Total", 1334: "Remoção Sombria Total", 1335: "Remoção Sombria Total",
+                 1336: "Remoção Sombria Total", 1337: "Maldição Vermelha", 1338: "Maldição Azul",
+                 1524: "Que sabor!", 1525: "Fresquinho!", 1688: "Punição"}
+
+
+def _korean(text):
+    return any("\u1100" <= ch <= "\u11ff" or "\u3130" <= ch <= "\u318f" or "\uac00" <= ch <= "\ud7a3" for ch in text)
+
+
+def _base_name(efst):
+    """O nome do efeito na base em português, ou "" quando ela não tem um nome de verdade."""
+    name = (STATUSES.get(str(efst)) or {}).get("name") or ""
+    if _korean(name):
+        name = STATUS_PT_FIX.get(efst, "")
+    return "" if name == "?" or "%" in name else name
+
+
 def status_name_pt(efst):
     """Nome em português (com os nomes do simulador): é o que a lógica usa para classificar."""
-    name = (STATUSES.get(str(efst)) or {}).get("name") or ""
-    if not name or name == "?" or "%" in name:
-        name = ""
+    name = _base_name(efst)
     sim = SIM_BUFFS.get(efst) or SIM_DEBUFFS.get(efst)
     if sim:
         if not name or _norm(name) == _norm(sim) or efst in SIM_ONLY:
@@ -503,6 +521,8 @@ EQUIP_SLOTS = [(256, "Topo"), (512, "Meio"), (1, "Baixo"), (16, "Armadura"), (2,
                (65536, "Sombrio armadura"), (131072, "Sombrio arma"), (262144, "Sombrio escudo"),
                (524288, "Sombrio sapato"), (1048576, "Sombrio acess. dir."), (2097152, "Sombrio acess. esq.")]
 GRADES = {1: "D", 2: "C", 3: "B", 4: "A"}
+# parte do visual (rrf.LOOK_TYPES) -> bit da posição em EQUIP_SLOTS: o que se vê do equipamento de outro jogador
+LOOK_SLOTS = {"weapon": 2, "shield": 32, "head_top": 256, "head_mid": 512, "head_bottom": 1}
 
 
 def item_name(item_id):
@@ -820,6 +840,7 @@ class Combat:
         self.looks = {}               # aid -> dict(level, guild, sex, weapon, shield, head_*, robe) dos jogadores
         self.hp_pct = collections.defaultdict(list)       # aid -> [(t, %)]: barra de HP dos monstros comuns
         self.broken = []              # (t, aid, posição): equipamento quebrado
+        self.look_lost = []           # (t, aid, bit da posição): arma, escudo ou chapéu que saiu do visual de alguém
         self._mask = {}               # aid -> (nº de entidades, nome sem identificar) para HIDE_NAMES
         self.fight_ends = {}          # nº do aviso -> (chave do chefe, t da morte), para o resumo da luta no widget
         self._alerted = {}
@@ -1457,7 +1478,17 @@ class Combat:
             r = rrf.parse_look(d)
             key = rrf.LOOK_TYPES.get(r[1]) if r is not None else None
             if key:
-                self.looks.setdefault(r[0], {})[key] = r[2]
+                # o tipo "arma" traz a arma e, no 2º valor, o escudo. Uma parte que estava no visual e saiu fica
+                # guardada: é o que se vê, na gravação de outro jogador, do que a Quebra Aleatória tirou
+                look = self.looks.setdefault(r[0], {})
+                new = {key: r[2]}
+                if key == "weapon":
+                    new["shield"] = r[3]
+                for k, v in new.items():
+                    if k in LOOK_SLOTS and look.get(k) and not v:
+                        self.look_lost.append((t, r[0], LOOK_SLOTS[k]))
+                        self.version += 1
+                    look[k] = v
         elif pid == rrf.P_HP_PCT:
             if len(d) >= 7:
                 log = self.hp_pct[struct.unpack_from("<I", d, 2)[0]]

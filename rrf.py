@@ -548,7 +548,8 @@ P_LONGPARAM = 0x00B1       # ZC_LONGPAR_CHANGE: zeny (20) de quem grava
 P_UI = 0x08AE
 P_CHAT_SELF = 0x008E       # ZC_NOTIFY_PLAYERCHAT: o que quem grava falou no chat ("Nome : texto")
 CRAFT_PACKETS = P_CRAFT_LIST | SHOP_PACKETS | {P_CRAFT_RESULT, P_MSG_SKILL, P_CART_OUT, P_STORE_OUT, P_LONGPARAM}
-PROD_PACKETS = CRAFT_PACKETS | {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37, P_UI, P_CHAT_SELF, P_MOVE_SELF}   # o que
+# (0x01A3, o mascote comeu: a ração que saiu da bolsa não é material de criação)
+PROD_PACKETS = CRAFT_PACKETS | {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37, P_UI, P_CHAT_SELF, P_MOVE_SELF, 0x01A3}  # o que
                                                                                                     # production.Tracker lê
 # --- o que só a rede traz (a captura de rede, netsession.py): o gravador do jogo não escreve estes pacotes no .rrf.
 # Medidos em 2026-11/12 nas capturas do Wireshark e ao vivo

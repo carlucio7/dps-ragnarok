@@ -2,6 +2,22 @@
 
 Português · [English](#english) · [Español](#español)
 
+## 2.3.0
+
+Consumíveis nos efeitos acompanhados e melhorias na aba Visuais.
+
+- Efeitos acompanhados: acompanhe consumíveis pelo nome do item (Bolinho Divino, Palitos de FOR, Poção de Ouro...). O contador começa quando você usa o item, com o tempo do efeito, e aceita som, cartão e temporizador como os outros.
+- Visuais: os visuais novos aparecem sozinhos depois de um patch do jogo, marcados como "novo", e a ordem "Mais recentes" mostra os últimos primeiro.
+- Visuais: capas, asas e auréolas ficam na frente ou atrás do personagem como no jogo, e as capas aparecem de costas na lista.
+- Visuais: as Pedras de Pegada mostram as pegadas ao andar, os visuais que são só um efeito mostram o efeito, e a Pedra Gráfica Ventania ganhou prévia.
+- Visuais: salve a prévia animada como GIF.
+- Visuais: a Cabeça de Vesper não salta mais ao andar, e o Capacete de Dullahan deixa o personagem sem cabeça.
+- Visuais: as categorias passam para a linha de baixo quando não cabem na janela.
+- Linha do tempo: a Quebra Aleatória mostra a arma, o escudo ou o chapéu que quebrou em outro jogador, e a Remover Equipamento Sombrio diz qual peça tirou.
+- Produção: uma compra feita logo depois de alimentar o mascote não conta mais como criação.
+- O resumo da sessão não abre mais sozinho no meio de uma sessão lida pela rede.
+- Doze efeitos que apareciam com o nome em coreano agora têm o nome do jogo.
+
 ## 2.2.0
 
 Novo modo Mascote, taxa de drop por mapa, comparação de grupos no Histórico e melhorias de XP.
@@ -360,6 +376,22 @@ Primeira versão pública.
 
 ## English
 
+### 2.3.0
+
+Consumables in the tracked effects and improvements to the Costumes tab.
+
+- Tracked effects: track consumables by the item's name (food, potions, scrolls). The timer starts when you use the item, with the effect's time, and takes a sound, a card and your own duration like the others.
+- Costumes: new costumes show up by themselves after a game patch, marked "new", and the "Newest first" order lists the latest first.
+- Costumes: capes, wings and halos go in front of or behind the character as in the game, and capes are shown from behind in the list.
+- Costumes: Footprint Stones show the footprints while walking, effect-only costumes show their effect, and the Ventania Graphic Stone got a preview.
+- Costumes: save the animated preview as a GIF.
+- Costumes: the Cabeça de Vesper headgear no longer jumps while walking, and the Capacete de Dullahan leaves the character headless.
+- Costumes: the category buttons wrap to a second line, so "Stones and effects" is no longer hidden in English.
+- Timeline: Random Break shows the weapon, shield or headgear it broke on another player, and Remove Shadow Equipment says which piece it removed.
+- Production: a purchase made right after feeding the pet no longer counts as crafting.
+- The session summary no longer opens by itself in the middle of a session read from the network.
+- Twelve effects that showed a Korean name now have the game's name.
+
 ### 2.2.0
 
 New Pet mode, drop rate per map, group comparison in the History and XP improvements.
@@ -717,6 +749,22 @@ First public version.
 ---
 
 ## Español
+
+### 2.3.0
+
+Consumibles en los efectos seguidos y mejoras en la pestaña Visuales.
+
+- Efectos seguidos: sigue consumibles por el nombre del objeto (comida, pociones, pergaminos). El contador empieza cuando usas el objeto, con el tiempo del efecto, y acepta sonido, tarjeta y temporizador como los demás.
+- Visuales: los visuales nuevos aparecen solos después de un parche del juego, marcados como "nuevo", y el orden "Más recientes" muestra los últimos primero.
+- Visuales: capas, alas y aureolas quedan delante o detrás del personaje como en el juego, y las capas se ven de espaldas en la lista.
+- Visuales: las Piedras de Huella muestran las huellas al caminar, los visuales que son solo un efecto muestran el efecto, y la Piedra Gráfica Ventania ganó vista previa.
+- Visuales: guarda la vista previa animada como GIF.
+- Visuales: la Cabeça de Vesper ya no salta al caminar, y el Capacete de Dullahan deja al personaje sin cabeza.
+- Visuales: las categorías pasan a la línea de abajo, así "Piedras y efectos" ya no queda oculta en español.
+- Línea de tiempo: Ruptura Aleatoria muestra el arma, el escudo o el sombrero que rompió en otro jugador, y Quitar Equipo de Sombra dice qué pieza quitó.
+- Producción: una compra hecha justo después de alimentar a la mascota ya no cuenta como creación.
+- El resumen de la sesión ya no se abre solo en medio de una sesión leída por la red.
+- Doce efectos que aparecían con el nombre en coreano ahora tienen el nombre del juego.
 
 ### 2.2.0
 

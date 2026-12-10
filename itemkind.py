@@ -27,6 +27,12 @@ _COLOR = re.compile(r"\^[0-9a-fA-F]{6}")
 # item de cura (o "Tá fácil pra ninguém"): "Regenera cerca de 2.750 de HP" (Elixir Dourado), "Recupera cerca de
 # 325 a 405 de HP" (Poção Branca), "que restaura cerca de 60 de SP", "Recupera 100% do HP e SP" (Fruto de Yggdrasil)
 _HEAL = re.compile(r"(?i)\b(recupera|regenera|restaura)\b(?:[^.]|\.(?=\d)){0,40}?\b(hp|sp)\b")
+# item de usar com efeito que dura: "Duração: 30 minutos", "FOR +15 por 30 minutos", "Conjura [Bênção] nv.10"
+# (também como o jogo escreve em espanhol e em inglês)
+_ANY_TYPE = re.compile(r"(?i)^(tipo|type)\s*:")
+_TIMED = re.compile(r"(?i)\b(dura[cç][aã]o|duraci[oó]n|duration)\s*:"
+                    r"|\b(por|durante|for)\s+\d+\s*(segundos?|minutos?|horas?|seg\b|min\b|seconds?|minutes?|hours?)"
+                    r"|\b(conjura|lanza|casts?)\b[^.\[]{0,24}\[")
 
 _DATA = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "data")
 try:
@@ -79,6 +85,29 @@ def parse_heals(items):
                 out.add(item)
                 break
     return out
+
+
+def parse_usable(items):
+    """(os itens de usar, os que entre eles têm efeito que dura), pelas descrições do jogo. De usar é o que tem nome
+    e não tem a linha "Tipo:" (equipamento, carta, visual, munição e ovo têm): poções, comidas, pergaminhos, caixas
+    e também materiais. Com efeito que dura é o que fala de uma duração ou conjura uma skill: os consumíveis que
+    vale acompanhar (cards.py)."""
+    plain, timed = set(), set()
+    for item, info in items.items():
+        if not isinstance(item, int) or not isinstance(info, dict):
+            continue
+        name = info.get("identifiedDisplayName")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        desc = info.get("identifiedDescriptionName") or {}
+        lines = [_COLOR.sub("", desc[k]).strip() for k in sorted(k for k in desc if isinstance(k, int))
+                 if isinstance(desc[k], str)]
+        if any(_ANY_TYPE.match(line) for line in lines):
+            continue
+        plain.add(item)
+        if any(_TIMED.search(line) for line in lines):
+            timed.add(item)
+    return plain, timed
 
 
 def kind(item, name=None):

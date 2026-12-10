@@ -72,6 +72,33 @@ def follow_wrap(box, labels, margin, minimum=120):
     box.bind("<Configure>", fit, add="+")
 
 
+def flow_row(frame, widgets, gap=4, vgap=3):
+    """Botões lado a lado em `frame` que passam para a linha de baixo quando não cabem (nomes longos em outro
+    idioma, janela estreita ou zoom grande). A altura do quadro segue o número de linhas; a largura é a que o pai
+    der (o quadro não pede largura, então não empurra a janela)."""
+    seen = [None]
+
+    def lay(_event=None):
+        width = frame.winfo_width()
+        sizes = tuple(w.winfo_reqwidth() for w in widgets)
+        row_h = max(w.winfo_reqheight() for w in widgets)
+        if width <= 1 or seen[0] == (width, sizes, row_h):
+            return
+        seen[0] = (width, sizes, row_h)
+        x = y = 0
+        for w, need in zip(widgets, sizes):
+            if x and x + need > width:
+                x, y = 0, y + row_h + vgap
+            w.place(x=x, y=y)
+            x += need + gap
+        frame.configure(height=y + row_h)
+
+    frame.configure(height=max(w.winfo_reqheight() for w in widgets))
+    frame.bind("<Configure>", lay, add="+")
+    for w in widgets:
+        w.bind("<Configure>", lay, add="+")   # a fonte mudou de tamanho (zoom): refaz as linhas
+
+
 def photo(master, w, h, px, zoom=1):
     """PhotoImage dos pixels RGBA; None se o Tk recusar."""
     try:
