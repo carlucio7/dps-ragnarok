@@ -203,12 +203,15 @@ def digest(reps, everything=False):
 
 
 def main(argv):
-    args = [a for a in argv[1:] if not a.startswith("--")]
+    rest, opts = list(argv[1:]), {}
+    for name in ("--desde", "--mapa"):         # a opção e o valor dela saem antes de procurar a pasta (o valor de
+        if name in rest:                       # --desde era tomado como a pasta)
+            at = rest.index(name)
+            opts[name] = rest[at + 1] if at + 1 < len(rest) else None
+            del rest[at:at + 2]
+    args = [a for a in rest if not a.startswith("--")]
     folder = args[0] if args else os.path.join(os.environ.get("APPDATA", ""), "RODpsMeter", "rede", "testes")
-    since = argv[argv.index("--desde") + 1] if "--desde" in argv else None
-    only_map = argv[argv.index("--mapa") + 1] if "--mapa" in argv else None
-    if since in args:
-        args.remove(since)
+    since, only_map = opts.get("--desde"), opts.get("--mapa")
     reps = load(folder, since, only_map)
     if not reps:
         print("nenhum relatório de teste em %s" % folder)

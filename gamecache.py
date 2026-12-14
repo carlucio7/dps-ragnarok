@@ -20,6 +20,7 @@ _LOCK = threading.Lock()
 _ITEMS = {}                   # caminho do iteminfo -> o resumo dele já pronto (nesta execução)
 _MARKS = {}                   # caminho do iteminfo -> o carimbo do arquivo quando esse resumo foi lido
 VIS_V = 2                     # 2 (2026-12-10): `slots` traz também os visuais com ClassNum 0 (o desenho sai do nome)
+USE_V = 2                     # 2 (2.4.0): `plain` são só os consumíveis de verdade, e `casts` os que conjuram uma skill
 
 
 def _path(name):
@@ -97,8 +98,8 @@ def save(name, mark, data):
 
 def items(info_path):
     """O resumo da lista de itens do jogo (System\\iteminfo_new.lub): dict(names, display, art, table, kinds,
-    classnum, slots, heals (os itens de cura), plain (os de usar), timed (os de usar com efeito que dura)), tudo por
-    id do item. Lido uma vez só por execução (quem pedir ao mesmo tempo espera), e do disco
+    classnum, slots, heals (os itens de cura), plain (os consumíveis), timed (os com efeito que dura), casts (os que
+    conjuram uma skill)), tudo por id do item. Lido uma vez só por execução (quem pedir ao mesmo tempo espera), e do disco
     enquanto o arquivo do jogo não mudar. Levanta OSError / ValueError se o arquivo não der para ler."""
     with _LOCK:
         got = _ITEMS.get(info_path)
@@ -107,7 +108,7 @@ def items(info_path):
         mark = stamp(info_path)
         raw = load(ITEMS_FILE, mark)
         if (raw is None or "heals" not in raw or raw.get("gear_v") != 3      # resumo de uma versão antiga: refaz
-                or raw.get("vis_v") != VIS_V or "timed" not in raw):
+                or raw.get("vis_v") != VIS_V or raw.get("use_v") != USE_V):
             import itemkind
             import lub
             import visuals
@@ -115,7 +116,7 @@ def items(info_path):
             with open(info_path, "rb") as f:
                 tbl = lub.run(f.read()).get("tbl") or {}
             rows = [(i, v) for i, v in tbl.items() if isinstance(i, int) and isinstance(v, dict)]
-            plain, timed = itemkind.parse_usable(tbl)
+            plain, timed, casts = itemkind.parse_usable(tbl)
             raw = dict(
                 names={str(i): xp._norm(v.get("identifiedDisplayName")) for i, v in rows},
                 display={str(i): " ".join(v["identifiedDisplayName"].split()) for i, v in rows
@@ -131,7 +132,7 @@ def items(info_path):
                           if isinstance(v.get("ClassNum"), int) and v["ClassNum"] > 0},
                 slots={str(i): s for i, s in visuals.slots_of(tbl).items()},
                 vis_v=VIS_V,
-                plain=sorted(plain), timed=sorted(timed),
+                use_v=USE_V, plain=sorted(plain), timed=sorted(timed), casts=sorted(casts),
                 heals=sorted(itemkind.parse_heals(tbl)))
             # o arquivo mudou enquanto era lido (o patch do jogo ainda gravava): vale para agora, mas não é guardado
             # (o carimbo de antes fica anotado e a vigia do jogo, gamewatch, manda ler de novo)
@@ -148,6 +149,6 @@ def items(info_path):
             kinds={int(i): k for i, k in raw["kinds"].items()},
             classnum={int(i): v for i, v in raw["classnum"].items()},
             slots={int(i): v for i, v in raw["slots"].items()},
-            plain=frozenset(raw["plain"]), timed=frozenset(raw["timed"]),
+            plain=frozenset(raw["plain"]), timed=frozenset(raw["timed"]), casts=frozenset(raw["casts"]),
             heals=set(raw["heals"]))
         return got

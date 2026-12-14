@@ -571,7 +571,7 @@ def gained(row, since):
 # Quem joga com mais de um jogo aberto tem um mascote em cada um (o usuário, 2026-12-07: "Esse pode ser o nosso primeiro
 # recurso multi-client"). O widget segue uma gravação por inteiro (a luta, a XP, os drops); das outras que estão sendo
 # escritas ao mesmo tempo ele lê só o mascote e a bolsa.
-LIGHT_PACKETS = PACKETS | frozenset((rrf.P_ITEM_DEL, rrf.P_PICKUP, rrf.P_ITEM_ADD))
+LIGHT_PACKETS = PACKETS | rrf.INV_PACKETS | frozenset((rrf.P_ITEM_DEL, rrf.P_PICKUP, rrf.P_ITEM_ADD, rrf.P_ITEM_THROW))
 PEER_CHUNK = 1 << 20          # quanto o leitor lê de um arquivo por vez
 PEER_IDLE_S = 0.5             # com tudo em dia: de quanto em quanto tempo ele olha os arquivos
 PEER_BUSY_S = 0.01            # alcançando um arquivo: o respiro entre dois pedaços (a tela não espera por ele)
@@ -585,17 +585,25 @@ class Bag:
 
     def __init__(self):
         self.bag = {}                 # slot -> [item, quantidade]
+        self.bag_known = False        # a bolsa veio inteira (do cabeçalho ou de uma lista do servidor)?
+        self._inv = None              # a lista da bolsa que o servidor está mandando (rrf.inv_list)
 
     def set_bag(self, bag):
         self.bag = {k: [v[0], v[1]] for k, v in bag.items()}
+        self.bag_known = bool(self.bag)
 
     def feed(self, pid, d):
-        if pid == rrf.P_ITEM_DEL:
-            if len(d) < 8:
+        if pid in rrf.INV_PACKETS:
+            self._inv, done = rrf.inv_list(self._inv, pid, d)
+            if done is not None:
+                self.bag = done
+                self.bag_known = True
+        elif pid in (rrf.P_ITEM_DEL, rrf.P_ITEM_THROW):
+            if len(d) < (8 if pid == rrf.P_ITEM_DEL else 6):
                 return
-            _reason, index, qty = struct.unpack_from("<HHH", d, 2)
+            index, qty = struct.unpack_from("<HH", d, 4 if pid == rrf.P_ITEM_DEL else 2)
             cell = self.bag.get(index - 2)
-            if cell:
+            if cell and qty > 0:
                 cell[1] -= qty
                 if cell[1] <= 0:
                     del self.bag[index - 2]

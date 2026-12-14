@@ -237,7 +237,9 @@ def food_left(c, tr):
     jogo já aberto: a lista da bolsa só vem na entrada)."""
     item = pet.food_item(tr)
     bag = getattr(c.prod, "bag", None)
-    if not item or not bag:
+    # bag_known: na sessão pega no meio do jogo a bolsa só tem o que entrou desde então, até o servidor mandar a
+    # lista de novo (no próximo mapa); contar por ela dava "sem comida" com a bolsa cheia
+    if not item or not bag or not getattr(c.prod, "bag_known", True):
         return None
     return item, c.prod.bag_count(item)
 

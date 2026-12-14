@@ -100,6 +100,8 @@ class CharState:
         self.start_exp = None
         self.start_next = None
         self.start_level = None
+        self.start_map = None         # o mapa de antes da primeira troca; None = ainda não houve troca (é o de agora)
+        self.kept = {}                # o primeiro valor que se soube de cada dado do cabeçalho (note)
         self._gain = None             # o último ganho de XP de base avisado (o 0x0acb com o total vem logo depois)
         self.option = None
         self.map = ""
@@ -216,7 +218,15 @@ class CharState:
             if me and aid == me and len(d) >= 14:
                 self.option = up("<I", d, 10)[0]
         elif pid in (rrf.P_MAPMOVE, rrf.P_SERVERMOVE, rrf.P_SERVERMOVE_OLD):
-            self._set("map", rrf._gat(d[2:18]))
+            name = rrf._gat(d[2:18])
+            if self.start_map is None and name.lower() != (self.map or "").lower():
+                # a primeira troca de mapa: o cabeçalho fica com o mapa de antes. Sem saber qual era (sessão pega no
+                # meio do jogo), o 0x0091 o diz quase sempre (98% deles são teleportes dentro do mesmo mapa, medido em
+                # 10 mil); a troca de servidor de mapa não diz
+                self.note()
+                self.start_map = self.map or (name if pid == rrf.P_MAPMOVE else "")
+                self.rev += 1
+            self._set("map", name)
             self.pos = up("<HH", d, 18)
         elif pid == rrf.P_PARTY_LIST:
             got = rrf.parse_party_list(d)
@@ -255,8 +265,9 @@ class CharState:
             if d[4] == 0:
                 for o in range(5, len(d) - 67, 68):
                     idx, itid, kind, loc, wear = up("<hIBII", d, o)
-                    n = min(d[o + 39], 5)
-                    opts = [up("<HhB", d, o + 40 + k * 5) for k in range(n)]
+                    # as cinco casas de opção: o servidor do ROLatam manda as opções com o contador (d[o + 39])
+                    # em 0, e até a 2.3.0 o cabeçalho da sessão saía sem as opções aleatórias das peças
+                    opts = [up("<HhB", d, o + 40 + k * 5) for k in range(5)]
                     self.items[idx] = dict(index=idx, item_id=itid, kind=kind, qty=1, wear=wear, location=loc,
                                            cards=up("<4I", d, o + 15), view=up("<H", d, o + 37)[0],
                                            options=[x for x in opts if x[0]], refine=d[o + 65], grade=d[o + 66],
@@ -279,19 +290,54 @@ class CharState:
         if m.get("map") and not self.map:
             self._set("map", m["map"])
 
+    def note(self):
+        """Guarda o primeiro valor que se soube de cada dado do cabeçalho (a cada volta da captura): o cabeçalho é o
+        COMEÇO da sessão, e o servidor reenvia quase tudo (atributos, skills, visual) a cada mapa carregado."""
+        keep = self.kept
+        for key in ("sex", "job", "job_level", "option", "party_exp", "party_item"):
+            if key not in keep and getattr(self, key) is not None:
+                keep[key] = getattr(self, key)
+        for key in ("map_type", "guild", "party_name"):
+            if key not in keep and getattr(self, key):
+                keep[key] = getattr(self, key)
+        if "pos" not in keep and self.pos and self.start_map is None:
+            keep["pos"] = tuple(self.pos)          # só a posição no mapa do começo
+        for key in ("stats", "need", "bonus", "start_packets", "vital", "look"):
+            cur, had = getattr(self, key), keep.setdefault(key, {})
+            if len(cur) != len(had) or any(k not in had for k in cur):
+                for k, v in cur.items():
+                    had.setdefault(k, v)
+
+    def inherit(self, old):
+        """Esta conexão continua a sessão de `old`: o jogo trocou de servidor de mapa (no ROLatam, a cada mapa). O
+        começo da sessão é o que `old` sabia; o que esta conexão já viu só preenche o que faltava. Sem isto o
+        cabeçalho ficava com o mapa, o nível e a XP da ÚLTIMA troca (até a 2.3.0), e quem abria a sessão depois lia
+        tudo com o nível do fim."""
+        for key in ("start_exp", "start_next", "start_level", "start_map"):
+            if getattr(old, key) is not None:
+                setattr(self, key, getattr(old, key))
+        self.kept = old.kept
+        self.rev += 1
+
     def header(self):
-        """O que vai para o cabeçalho do .rrf."""
-        info = dict(aid=self.aid, gid=self.gid, name=self.name, map=self.map, sex=1 if self.sex is None else self.sex,
-                    job=self.job or 0, base_level=self.start_level or self.base_level or 0,
-                    job_level=self.job_level, base_exp=self.start_exp, next_exp=self.start_next,
-                    option=self.option or 0,
-                    party_exp=self.party_exp, party_item=self.party_item, map_type=self.map_type,
-                    stats=dict(self.stats), need=dict(self.need), bonus=dict(self.bonus), guild=self.guild,
-                    party_name=self.party_name, start_packets=dict(self.start_packets))
-        if self.pos:
-            info["x"], info["y"] = self.pos
-        info.update(self.vital)
-        info.update(self.look)
+        """O que vai para o cabeçalho do .rrf: o COMEÇO da sessão (só o nome pode melhorar depois)."""
+        self.note()
+        keep = self.kept
+        sex = keep.get("sex")
+        info = dict(aid=self.aid, gid=self.gid, name=self.name,
+                    map=self.map if self.start_map is None else self.start_map, sex=1 if sex is None else sex,
+                    job=keep.get("job") or 0, base_level=self.start_level or self.base_level or 0,
+                    job_level=keep.get("job_level"), base_exp=self.start_exp, next_exp=self.start_next,
+                    option=keep.get("option") or 0,
+                    party_exp=keep.get("party_exp"), party_item=keep.get("party_item"),
+                    map_type=keep.get("map_type") or 0,
+                    stats=dict(keep["stats"]), need=dict(keep["need"]), bonus=dict(keep["bonus"]),
+                    guild=keep.get("guild") or "", party_name=keep.get("party_name") or "",
+                    start_packets=dict(keep["start_packets"]))
+        if keep.get("pos"):
+            info["x"], info["y"] = keep["pos"]
+        info.update(keep["vital"])
+        info.update(keep["look"])
         return info
 
     def containers(self):
@@ -352,9 +398,11 @@ class Session:
         self.rev = st.rev
         try:
             self.log = open(path[:-4] + ".rede.jsonl", "w", encoding="utf-8")
+            # comeco=1: o cabeçalho deste arquivo guarda o começo da sessão (até a 2.3.0 ficava com o da última
+            # troca de mapa, e o leitor conserta o que dá: meter.net_first)
             self.event(0, "inicio", versao=VERSION, quando=time.strftime("%Y-%m-%d %H:%M:%S", when),
                        fonte=self.owner.backend, tabela=self.owner.table.source, inicio_no_meio=not self.owner_fresh,
-                       nome_de=st.name_from)
+                       nome_de=st.name_from, comeco=1)
         except OSError:
             self.log = None
         for t, side, pid, data in pre:
@@ -392,6 +440,7 @@ class Session:
         if self.writer is None:
             return
         self.writer.flush()
+        self.state.note()
         if self.state.rev != self.rev:
             self.rev = self.state.rev
             self.writer.update(**self.state.header())
@@ -726,6 +775,7 @@ class Sessions:
                 for k in ("name", "name_from", "gid", "job", "sex", "base_level", "job_level"):
                     if not getattr(st, k) and getattr(old, k):
                         setattr(st, k, getattr(old, k))
+                st.inherit(old)
                 s.state = st
                 s.waiting_move = None
                 s.flows.append(fu.flow.name())

@@ -2,6 +2,22 @@
 
 Português · [English](#english) · [Español](#español)
 
+## 2.4.0
+
+Versão de correções: XP, missões, consumíveis e avisos mais certos.
+
+- Missões: a aba XP mostra a contagem de cada objetivo da caça, as linhas ficam sempre no mesmo lugar e as missões prontas aparecem juntas em "Missões para entregar".
+- XP: a Kafra dos Biscoitos (+200% por uma hora) entra na conta sozinha, e o Monster Spotlight de novembro saiu da lista.
+- XP: a conta do abate dividido com outros jogadores e a do bônus de MVP ficaram mais exatas.
+- Efeitos acompanhados: a lista mostra todos os tipos sem precisar buscar, e só o que é consumível de verdade entra como consumível.
+- Efeitos acompanhados: o item gasto por uma skill, como o Ácido Álgido, mostra quantos há na bolsa e pode avisar quando estiver acabando.
+- Efeitos acompanhados: o Frasco de Terrário mostra o tempo de cada planta invocada.
+- Efeitos acompanhados: a contagem continua descendo com o personagem parado.
+- Item marcado: o aviso "Ficou para trás" aparece só para o item que é seu, não para o que outro jogador deixou no chão.
+- Mascote: o aviso de pouca comida não aparece mais com comida de sobra na bolsa.
+- Análise: os campos de busca ficaram mais visíveis.
+- Corrigido o erro que podia aparecer ao fechar o programa.
+
 ## 2.3.0
 
 Consumíveis nos efeitos acompanhados e melhorias na aba Visuais.
@@ -376,6 +392,22 @@ Primeira versão pública.
 
 ## English
 
+### 2.4.0
+
+A fix release: XP, quests, consumables and alerts are more accurate.
+
+- Quests: the XP tab shows the count of each hunt objective, the rows stay in place and finished quests are grouped under "Quests to turn in".
+- XP: the Kafra dos Biscoitos buff (+200% for one hour) is counted by itself, and November's Monster Spotlight left the list.
+- XP: kills shared with other players and the MVP bonus are counted more accurately.
+- Tracked effects: the list shows every type without searching, and only real consumables are listed as consumables.
+- Tracked effects: an item spent by a skill, like Chilly Acid, shows how many are in your bag and can warn you when it is running out.
+- Tracked effects: the Terrarium Bottle shows the time of each summoned plant.
+- Tracked effects: the countdown keeps running while your character stands still.
+- Marked items: the "Left behind" alert shows only for items that are yours, not for what another player left on the ground.
+- Pet: the low-food alert no longer shows with plenty of food in the bag.
+- Analysis: the search fields are easier to see.
+- Fixed the error that could show when closing the program.
+
 ### 2.3.0
 
 Consumables in the tracked effects and improvements to the Costumes tab.
@@ -749,6 +781,22 @@ First public version.
 ---
 
 ## Español
+
+### 2.4.0
+
+Versión de correcciones: XP, misiones, consumibles y avisos más exactos.
+
+- Misiones: la pestaña XP muestra el conteo de cada objetivo de la caza, las líneas se quedan en su lugar y las misiones listas aparecen juntas en "Misiones para entregar".
+- XP: la Kafra dos Biscoitos (+200% por una hora) entra en la cuenta sola, y el Monster Spotlight de noviembre salió de la lista.
+- XP: la cuenta de la muerte compartida con otros jugadores y la del bono de MVP son más exactas.
+- Efectos seguidos: la lista muestra todos los tipos sin buscar, y solo lo que es consumible de verdad entra como consumible.
+- Efectos seguidos: el objeto gastado por una skill, como el Ácido Álgido, muestra cuántos hay en la bolsa y puede avisar cuando se está acabando.
+- Efectos seguidos: el Frasco de Terrario muestra el tiempo de cada planta invocada.
+- Efectos seguidos: el conteo sigue bajando con el personaje parado.
+- Objeto marcado: el aviso "Quedó atrás" aparece solo para el objeto que es tuyo, no para lo que otro jugador dejó en el suelo.
+- Mascota: el aviso de poca comida ya no aparece con comida de sobra en la bolsa.
+- Análisis: los campos de búsqueda se ven mejor.
+- Corregido el error que podía aparecer al cerrar el programa.
 
 ### 2.3.0
 

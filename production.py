@@ -94,6 +94,8 @@ class Tracker:
     def __init__(self, me):
         self.me = me
         self.bag = {}                 # slot -> [item, quantidade]
+        self.bag_known = False        # a bolsa veio inteira (do cabeçalho ou de uma lista do servidor)?
+        self._inv = None              # a lista da bolsa que o servidor está mandando (rrf.inv_list)
         self.crafts = []              # [t, item, qtd, skill, nível, extra?, receita ((item, qtd), ...)]
         self.fails = []               # (t, item, skill, receita)
         self.no_mat = []              # t de cada "Material não existe"
@@ -127,11 +129,23 @@ class Tracker:
     def set_bag(self, bag):
         """A bolsa no começo da gravação: {slot: (item, quantidade)}."""
         self.bag = {k: [v[0], v[1]] for k, v in bag.items()}
+        self.bag_known = bool(self.bag)
 
     def use(self, t, skill, level):
         self._use = (t, skill, level)
         self.uses.append((t, skill, level))
         self.version += 1
+
+    def used(self, slot, item, left):
+        """Quem grava usou um item da bolsa (poção, comida, pergaminho): o aviso de uso (0x01c8) traz quantos sobraram
+        naquele espaço, e nenhum 0x07fa vem junto. Sem isto a bolsa seguia com a quantidade de antes do uso (medido em
+        2026-12-14 em 40 sessões: em 492 de 492 usos a bolsa ficou para trás)."""
+        if left > 0:
+            self.bag[slot] = [item, left]
+        else:
+            cell = self.bag.get(slot)
+            if cell is not None and cell[0] == item:
+                del self.bag[slot]
 
     def feed(self, t, pid, d):
         if t > 0:                     # o texto digitado (rrf.P_UI 0x0386) vem com tempo 0
@@ -155,6 +169,22 @@ class Tracker:
             self._item_del(t, d)
         elif pid in (rrf.P_PICKUP, rrf.P_ITEM_ADD):
             self._item_add(t, d)
+        elif pid in rrf.INV_PACKETS:
+            # a lista da bolsa de novo (a cada mapa carregado): os índices dela passam a valer
+            self._inv, done = rrf.inv_list(self._inv, pid, d)
+            if done is not None:
+                self.bag = done
+                self.bag_known = True
+                self.version += 1
+        elif pid == rrf.P_ITEM_THROW:
+            if len(d) >= 6:
+                index, qty = struct.unpack_from("<HH", d, 2)
+                cell = self.bag.get(index - 2)
+                if cell and qty > 0:
+                    cell[1] -= qty
+                    if cell[1] <= 0:
+                        del self.bag[index - 2]
+                    self.version += 1
         elif pid == rrf.P_MSG_SKILL:
             if len(d) >= 8:
                 sk, msg = struct.unpack_from("<HI", d, 2)

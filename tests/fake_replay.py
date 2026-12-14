@@ -219,9 +219,32 @@ def skill_use(src, dst, skill, level=1):
 
 
 def quest_hunt(entries):
-    """0x0afe: progresso de caça; entries = [(missão, id da caça, meta, contagem)]."""
-    body = b"".join(struct.pack("<IIIHH", quest, ident, 1, goal, count) for quest, ident, goal, count in entries)
+    """0x0afe: progresso de caça; entries = [(missão, id da caça, meta, contagem[, ordem do objetivo (1)])]."""
+    body = b"".join(struct.pack("<IIIHH", e[0], e[1], e[4] if len(e) > 4 else 1, e[2], e[3]) for e in entries)
     return struct.pack("<HHH", rrf.P_QUEST_HUNT, 6 + len(body), len(entries)) + body
+
+
+def _quest_target(mob, place=None):
+    """O campo do nome do alvo: o código do monstro entre dois 0x1c ou, no objetivo do mapa inteiro, o mapa."""
+    raw = place.encode("ascii") if place else b"\x1c" + (b"%04x" % (mob & 0xFFFF)) + b"\x1c"
+    return raw.ljust(24, b"\0")
+
+
+def quest_list(quests_):
+    """0x0aff: as missões em andamento; quests_ = [(missão, [(ordem, monstro, contagem, meta[, mapa])])]."""
+    body = b""
+    for quest, objs in quests_:
+        body += struct.pack("<IBIIH", quest, 0, 0, 0, len(objs))
+        for o in objs:
+            body += struct.pack("<IIIIHHHH", quest, o[0], 0, o[1], 0, 0, o[2], o[3])
+            body += _quest_target(o[1], o[4] if len(o) > 4 else None)
+    return struct.pack("<HHI", rrf.P_QUEST_LIST, 8 + len(body), len(quests_)) + body
+
+
+def quest_goals(entries):
+    """0x08fe: as metas da missão recém-aceita; entries = [(missão, monstro, meta, contagem)]."""
+    body = b"".join(struct.pack("<IIHH", *e) for e in entries)
+    return struct.pack("<HH", rrf.P_QUEST_GOALS, 4 + len(body)) + body
 
 
 def quest_done(quest):
@@ -229,14 +252,49 @@ def quest_done(quest):
     return struct.pack("<HI", rrf.P_QUEST_DONE, quest)
 
 
-def quest_add(quest):
-    """0x0b0c: missão recebida (a espera do Lanche do Diabo nasce na entrega do lanche)."""
-    return struct.pack("<HIBII", rrf.P_QUEST_ADD, quest, 1, 0, 0) + bytes(140)
+def quest_add(quest, objs=()):
+    """0x0b0c: missão recebida (a espera do Lanche do Diabo nasce na entrega do lanche). objs: os objetivos de
+    caça, até 3: [(ordem, monstro[, mapa])] (a meta de cada um vem em quest_goals)."""
+    body = b""
+    for o in objs[:3]:
+        body += struct.pack("<IIIIHHH", quest, o[0], 0, o[1], 0, 0, 0) + _quest_target(o[1], o[2] if len(o) > 2 else None)
+    return struct.pack("<HIBIIH", rrf.P_QUEST_ADD, quest, 1, 0, 0, len(objs[:3])) + body.ljust(138, b"\0")
 
 
 def item_del(slot, count):
     """0x07fa: o item do slot (da bolsa, como em items_at_start) saiu da bolsa de quem grava."""
     return struct.pack("<HHHH", rrf.P_ITEM_DEL, 0, slot + 2, count)
+
+
+def inv_list(items, equips=(), kind=0):
+    """A lista da bolsa que o servidor manda a cada mapa carregado: [começo, itens, equipamentos, fim]. items:
+    [(slot, item, quantidade)]; equips: [(slot, item, vestido?[, posição (bits, 2 = arma)[, refino]])]; kind 0 = a
+    bolsa (2 e 3: armazém...)."""
+    normal = b"".join(struct.pack("<hIBhI", slot + 2, item, 3, qty, 0) + bytes(21) for slot, item, qty in items)
+    worn = b""
+    for e in equips:
+        loc = e[3] if len(e) > 3 else 2
+        worn += (struct.pack("<hIBII", e[0] + 2, e[1], 4, loc, loc if e[2] else 0) + bytes(50)
+                 + bytes([e[4] if len(e) > 4 else 0, 0, 0]))
+    return [struct.pack("<HHB", rrf.P_INV_START, 5, kind),
+            struct.pack("<HHB", rrf.P_INV_NORMAL, 5 + len(normal), kind) + normal,
+            struct.pack("<HHB", rrf.P_INV_EQUIP, 5 + len(worn), kind) + worn,
+            struct.pack("<HBB", rrf.P_INV_END, kind, 0)]
+
+
+def wear(slot, location):
+    """0x0999: quem grava vestiu o item do slot na posição (bits)."""
+    return struct.pack("<HHIHB", rrf.P_WEAR, slot + 2, location, 0, 0)
+
+
+def takeoff(slot, location):
+    """0x099a: quem grava tirou o item do slot."""
+    return struct.pack("<HHIB", rrf.P_TAKEOFF, slot + 2, location, 0)
+
+
+def item_throw(slot, count):
+    """0x00af: o item do slot foi largado no chão por quem grava."""
+    return struct.pack("<HHH", rrf.P_ITEM_THROW, slot + 2, count)
 
 
 def pickup(slot, item, count):

@@ -507,6 +507,8 @@ CATALOG = {
     "%s não está marcado como spotlight (botão Mapas)": ("%s is not marked as spotlight (Maps button)",
                                                          "%s no está marcado como spotlight (botón Mapas)"),
     "%s em spotlight (+%g%%)": ("%s in spotlight (+%g%%)", "%s en spotlight (+%g%%)"),
+    "%s: o spotlight de +%g%% acabou em %s": ("%s: the +%g%% spotlight ended on %s",
+                                              "%s: el spotlight de +%g%% terminó el %s"),
     "sem spotlight": ("no spotlight", "sin spotlight"),
     "Outro %…": ("Other %…", "Otro %…"),
     "Spotlight": ("Spotlight", "Spotlight"),
@@ -5018,6 +5020,21 @@ CATALOG.update({
     'Os alvos da Oposição: o replay mostra a marca quando você a faz, e o programa a guarda para as próximas gravações.': ('Opposition targets: the replay shows the mark when you make it, and the program keeps it for the next recordings.', 'Los objetivos de la Oposición: el replay muestra la marca cuando la haces, y el programa la guarda para las próximas grabaciones.'),
     'Quando você morre e se estava protegido contra perder XP (Seguro Estendido gasto na morte, Seguro de Vida ou a proteção da conta): o replay mostra. Sem proteção, cada morte tira 5% da XP do nível, e o programa desconta.': ("When you die and whether you were protected against losing XP (Extended Insurance used at death, Life Insurance or the account's protection): the replay shows it. Without protection, each death takes 5% of the level's XP, and the program subtracts it.", 'Cuándo mueres y si estabas protegido contra perder XP (Seguro Extendido gastado al morir, Seguro de Vida o la protección de la cuenta): el replay lo muestra. Sin protección, cada muerte quita el 5% de la XP del nivel, y el programa lo descuenta.'),
     'A ordem do quadro dos bônus: medida com a XP exata do jogo, mas nem toda combinação de bônus foi vista.': ("The order in the bonus chart: measured with the game's exact XP, but not every bonus combination has been seen.", 'El orden del cuadro de bonos: medido con la XP exacta del juego, pero no se ha visto toda combinación de bonos.'),
+    'Bônus de atacantes: +5% para cada jogador a mais que bateu no monstro.': (
+        'Attacker bonus: +5% for each extra player who hit the monster.',
+        'Bono de atacantes: +5% por cada jugador más que le pegó al monstruo.'),
+    'Exemplo: um monstro de %s XP; você deu 60%% do dano e outro jogador, 40%%. Você ganha %s × 60%% × 1,05 = %s; o outro, %s.': (
+        'Example: a monster worth %s XP; you dealt 60%% of the damage and another player 40%%. You get %s × 60%% × 1.05 = %s; the other, %s.',
+        'Ejemplo: un monstruo de %s XP; hiciste el 60%% del daño y otro jugador, el 40%%. Ganas %s × 60%% × 1,05 = %s; el otro, %s.'),
+    'Só divide quem bateu nos últimos segundos antes de o monstro morrer: o monstro que outro jogador acertou e largou rende a XP inteira para quem mata.': (
+        'Only those who hit in the last seconds before the monster dies share it: a monster another player hit and left gives the full XP to whoever kills it.',
+        'Solo reparte quien pegó en los últimos segundos antes de que el monstruo muera: el monstruo que otro jugador golpeó y dejó da la XP entera a quien lo mata.'),
+    'A divisão com outro atacante (a parte do dano, +5% por jogador a mais, só entre quem bateu nos últimos segundos): medida com a XP exata do jogo.': (
+        "The split with another attacker (the damage share, +5% per extra player, only among those who hit in the last seconds): measured with the game's exact XP.",
+        'El reparto con otro atacante (la parte del daño, +5% por jugador más, solo entre quienes pegaron en los últimos segundos): medido con la XP exacta del juego.'),
+    'A EXP de MVP: o jogo manda o valor exato. Ela é uma parte da XP do chefe e vem sem o bônus dos itens; o resto vem como abate, sem a penalidade de nível.': (
+        "MVP EXP: the game sends the exact value. It is a part of the boss's XP and comes without the item bonus; the rest comes as the kill, without the level penalty.",
+        'La EXP de MVP: el juego manda el valor exacto. Es una parte de la XP del jefe y viene sin el bono de los objetos; el resto viene como la muerte, sin la penalidad de nivel.'),
     'O bônus de atacantes (+25% por jogador a mais que bateu): a regra do rAthena.': ("The attacker bonus (+25% per extra player who hit): rAthena's rule.", 'El bono de atacantes (+25% por cada jugador más que golpeó): la regla de rAthena.'),
     'A divisão igual do grupo (+20% por membro no mapa): a regra da browiki, ainda não conferida com a XP exata do LATAM. Um membro que o jogo não mostrou por perto fica fora da divisão.': ("The party's Even Share (+20% per member on the map): browiki's rule, not yet checked against LATAM's exact XP. A member the game didn't show nearby is left out of the split.", 'El reparto equitativo del grupo (+20% por miembro en el mapa): la regla de browiki, aún no comprobada con la XP exacta de LATAM. Un miembro que el juego no mostró cerca queda fuera del reparto.'),
     'O Monster Spotlight fora do período da lista que o programa traz e os eventos que ele não conhece (sazonais, bônus "[Durante o Evento]" dos itens): valem o que você marcar ou a medida do mapa.': ('Monster Spotlight outside the period of the list the program includes, and events it doesn\'t know (seasonal ones, the items\' "[Durante o Evento]" bonuses): what you mark or the map\'s measurement counts.', 'El Monster Spotlight fuera del período de la lista que trae el programa y los eventos que no conoce (de temporada, bonos "[Durante o Evento]" de los ítems): vale lo que marques o la medida del mapa.'),
@@ -6044,11 +6061,11 @@ CATALOG.update({
 
 # 2.3.0: consumíveis nos efeitos acompanhados
 CATALOG.update({
-    'Consumíveis: procure pelo nome do item. O contador começa quando você usa; sem efeito com duração, escolha um temporizador.': (
-        'Consumables: search by the item name. The counter starts when you use it; with no timed effect, pick a '
-        'timer.',
-        'Consumibles: busca por el nombre del objeto. El contador empieza cuando lo usas; sin efecto con duración, '
-        'elige un temporizador.'),
+    'Enquanto um efeito da lista está ativo, o widget mostra o tempo que falta, só durante a gravação. O consumível sem efeito com duração mostra quantos há na bolsa.': (
+        'While an effect on the list is active, the widget shows the time left, only while recording. A consumable '
+        'with no timed effect shows how many are in your bag.',
+        'Mientras un efecto de la lista está activo, el widget muestra el tiempo que falta, solo durante la '
+        'grabación. El consumible sin efecto con duración muestra cuántos hay en la bolsa.'),
 })
 CATALOG.update({
     'tirou equipamento sombrio (%s) por %s': ('removed shadow gear (%s) for %s', 'quitó equipo sombrío (%s) por %s'),
@@ -6056,4 +6073,27 @@ CATALOG.update({
                                                 'quitó todo el equipo sombrío por %s'),
     'Colar': ('Pendant', 'Colgante'),
     'Brinco': ('Earring', 'Pendiente'),
+})
+
+# 2.4.0: o consumível sem efeito que dura mostra a quantidade na bolsa; o Frasco de Terrário, o tempo da invocação
+CATALOG.update({
+    'com %d ou menos': ('at %d or fewer', 'con %d o menos'),
+    'quantidade': ('quantity', 'cantidad'),
+    'da invocação': ('of the summon', 'de la invocación'),
+    '%s na bolsa': ('%s in the bag', '%s en la bolsa'),
+    'Com quantos na bolsa': ('At how many in the bag', 'Con cuántos en la bolsa'),
+    'A quantidade na bolsa': ('The quantity in the bag', 'La cantidad en la bolsa'),
+    'O tempo de cada invocação': ('The time of each summon', 'El tiempo de cada invocación'),
+    'Com quantos %s na bolsa o som toca?': ('At how many %s in the bag should the sound play?',
+                                            '¿Con cuántos %s en la bolsa suena el sonido?'),
+    'Quantidade': ('Quantity', 'Cantidad'),
+    'Com quantos:': ('At how many:', 'Con cuántos:'),
+})
+
+
+# 2.4.0: as caças das missões (os objetivos inteiros, as prontas para entregar)
+CATALOG.update({
+    "entregar": ("turn in", "entregar"),
+    "Missões para entregar": ("Quests to turn in", "Misiones para entregar"),
+    "para entregar": ("to turn in", "para entregar"),
 })

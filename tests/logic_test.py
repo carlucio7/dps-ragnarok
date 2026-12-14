@@ -2097,10 +2097,25 @@ er = [(0, fr.spawn(OTHER, "pc", 4252, "Outro")), (0, fr.spawn(52601, "mob", 1127
       (5400, fr.vanish(52601, 1))]
 cr = combat_of(fr.build(ME, er, xp=(7204, 0, 10 ** 12))[0])
 rr = [(r["mob"], round(r["share"], 3), r["name"]) for r in xpmod.kills(cr)[0]]
-check(rr == [(1127, 0.625, meter.monster_name(1127) or "Monstro 1127"), (1155, 1.0, cr.name_of(52601))],
-      "XP: AID reaproveitado — o 1º abate é do Hode (a parte dele, 50%%, com o bônus de 2 atacantes: ×1,25), o 2º do "
+check(rr == [(1127, 0.525, meter.monster_name(1127) or "Monstro 1127"), (1155, 1.0, cr.name_of(52601))],
+      "XP: AID reaproveitado — o 1º abate é do Hode (a parte dele, 50%%, com o bônus de 2 atacantes: ×1,05), o 2º do "
       "Petite (100%%, só a vida dele) "
       "-> %s" % rr)
+# só divide a XP quem bateu no monstro há pouco (3 s antes da morte): o monstro que outro jogador acertou e largou
+# rende a XP inteira; o que quem grava acertou e largou, e outro matou depois, não rende nada para ele
+_stale = [(0, fr.spawn(OTHER, "pc", 4252, "Outro")), (0, fr.spawn(52611, "mob", 1127, "Hode")),
+          (0, fr.spawn(52612, "mob", 1127, "Hode")), (0, fr.spawn(52613, "mob", 1127, "Hode")),
+          (300, fr.skill_damage(OTHER, 52611, 6000)), (20000, fr.skill_damage(ME, 52611, 4000)),
+          (20100, fr.vanish(52611, 1)),
+          (21000, fr.skill_damage(ME, 52612, 6000)), (40000, fr.skill_damage(OTHER, 52612, 4000)),
+          (40100, fr.vanish(52612, 1)),
+          (41000, fr.skill_damage(OTHER, 52613, 6000)), (43500, fr.skill_damage(ME, 52613, 4000)),
+          (43600, fr.vanish(52613, 1))]
+_ks = [(r["aid"], round(r["share"], 3), r["attackers"]) for r in xpmod.kills(combat_of(fr.build(
+    ME, _stale, xp=(7204, 0, 10 ** 12))[0]))[0]]
+check(_ks == [(52611, 1.0, 1), (52613, 0.42, 2)],
+      "XP: o monstro que outro acertou 20 s antes rende a XP inteira; o que quem grava largou e outro matou, nada; "
+      "com os dois batendo nos últimos 3 s, a parte do dano × 1,05 (40%% × 1,05) -> %s" % _ks)
 # a entrega que sobe o nível (mesmo instante da subida) é do nível que fechou: não conta de novo no nível novo
 eu = []
 for i, aid in enumerate((52211, 52212, 52213)):
@@ -3031,6 +3046,83 @@ qr = xpmod.quest_rows(cq, {})
 eq = xpmod.estimate(cq, {})
 check([(h["quest"], h["parts"]) for h in hq] == [(7777, [(3, 10)])] and 5964 not in cq.quest_hunts,
       "missões: o progresso da caça aparece e some quando a missão é entregue -> %s" % hq)
+# 2.4.0: a missão de dois monstros manda o progresso de cada objetivo com o MESMO id de caça (o da missão); o que
+# muda é a ordem do objetivo. Guardados só pelo id, um apagava o outro e a linha pulava entre as duas contagens
+ev = [(1000, fr.quest_hunt([(21353, 21353, 20, 1, 1)])), (2000, fr.quest_hunt([(21353, 21353, 20, 1, 2)])),
+      (3000, fr.quest_hunt([(21353, 21353, 20, 2, 1)])), (4000, fr.quest_hunt([(21353, 21353, 20, 3, 1)])),
+      (5000, fr.quest_hunt([(21351, 21351, 20, 1, 2)])),      # só o 2º objetivo contou: o 1º existe, sem contagem
+      (6000, fr.quest_hunt([(21632, 21632, 30, 30, 1)])),     # o 1º completo, sem a lista: não se afirma "pronta"
+      (7000, fr.quest_hunt([])),                               # o pacote vazio do abate que não conta
+      (8000, fr.stop(ME, 1, 1))]
+ch = combat_of(fr.build(ME, ev)[0])
+hs = xpmod.hunts(ch)
+check([(h["quest"], h["parts"], xpmod.hunt_text(h), h["count"], h["goal"], h["full"], h["done"]) for h in hs]
+      == [(21353, [(3, 20), (1, 20)], "3/20 · 1/20", 4, 40, False, False),
+          (21351, [None, (1, 20)], "? · 1/20", 1, 20, False, False),
+          (21632, [(30, 30)], "30/30", 30, 30, False, False)]
+      and xpmod.hunt_view(ch) == (hs, []) and [xpmod.hunt_frac(h) for h in hs] == [0.1, 0.025, 1.0] and [xpmod.hunt_sum(h) for h in hs] == ["4/40", None, None],
+      "missões: cada objetivo da caça com a contagem dele (o mesmo id de caça, ordens 1 e 2), o objetivo que se sabe "
+      "que existe sem ter contado vira '?', e sem a lista do jogo a missão não é dada como pronta -> %s"
+      % [(h["quest"], xpmod.hunt_text(h), h["done"]) for h in hs])
+# com a lista do jogo (ao entrar no mapa) e a missão aceita na gravação: os objetivos inteiros, também o que ainda
+# não contou; a missão com tudo completo fica pronta para entregar e sai quando é entregue
+ev = [(0, fr.quest_list([(21353, [(1, 1675, 0, 20), (2, 1676, 5, 20)]), (21632, [(1, 1384, 29, 30), (2, 1385, 30, 30)]),
+                         (19016, [(1, 10363, 7, 120, "prt_prison")]), (555, []), (8888, [(1, 1002, 3, 9)])])),
+      (1000, fr.quest_hunt([(21353, 21353, 20, 1, 1)])),
+      (2000, fr.quest_hunt([(21632, 21632, 30, 30, 1)])),
+      (3000, fr.quest_hunt([(19016, 19016, 120, 8, 1)])),
+      (4000, fr.quest_add(7001, [(1, 1002), (2, 1113)])),
+      (4000, fr.quest_goals([(7001, 1002, 10, 0), (7001, 1113, 5, 0)])),
+      (5000, fr.quest_hunt([(7001, 7001, 5, 1, 2)])),
+      (6000, fr.stop(ME, 1, 1))]
+ch = combat_of(fr.build(ME, ev)[0])
+hs = xpmod.hunts(ch)
+live, ready = xpmod.hunt_view(ch)
+check([(h["quest"], xpmod.hunt_text(h), h["count"], h["goal"], h["full"], h["done"]) for h in hs]
+      == [(21353, "1/20 · 5/20", 6, 40, True, False), (21632, "30/30 · 30/30", 60, 60, True, True),
+          (19016, "8/120", 8, 120, True, False), (7001, "0/10 · 1/5", 1, 15, True, False)]
+      and hs[0]["mobs"] == [1675, 1676] and hs[2]["places"] == ["prt_prison"]
+      and xpmod.hunt_targets(hs[2]) == [xpmod.map_title("prt_prison") or "prt_prison"]
+      and xpmod.hunt_targets(hs[3]) == [meter.monster_name(1002), meter.monster_name(1113)]
+      and [h["quest"] for h in live] == [21353, 19016, 7001] and [h["quest"] for h in ready] == [21632]
+      and 8888 in ch.quest_goals and 8888 not in ch.quest_hunts,
+      "missões: com a lista do jogo os objetivos vêm inteiros (o que não contou aparece 0/20), o alvo de cada um é "
+      "conhecido (monstro ou o mapa inteiro), a missão aceita na gravação traz os dela, a completa fica pronta para "
+      "entregar e a que não contou nesta gravação não aparece -> %s"
+      % [(h["quest"], xpmod.hunt_text(h), h["full"], h["done"]) for h in hs])
+ch = combat_of(fr.build(ME, ev[:-1] + [(5500, fr.quest_hunt([(21353, 21353, 20, 20, 1)])),
+                                       (5600, fr.quest_done(21632)), (6000, fr.stop(ME, 1, 1))])[0])
+hs = xpmod.hunts(ch)
+check([(h["quest"], xpmod.hunt_text(h)) for h in hs] == [(21353, "✓ · 5/20"), (19016, "8/120"), (7001, "0/10 · 1/5")]
+      and 21632 not in ch.quest_goals and xpmod.hunt_view(ch)[1] == [],
+      "missões: o objetivo completo vira ✓ enquanto outro falta, e a missão entregue sai -> %s"
+      % [(h["quest"], xpmod.hunt_text(h)) for h in hs])
+# a aba mostra as caças deste mapa, sempre na ordem em que começaram (no máximo as que contaram por último); em
+# outro mapa sem caça nenhuma, as dos últimos 10 min; a largada em outro mapa sai quando outra conta aqui
+ev = [(1000, fr.quest_hunt([(101, 101, 20, 1)])), (2000, fr.quest_hunt([(102, 102, 20, 1)])),
+      (3000, fr.quest_hunt([(103, 103, 20, 1)])), (4000, fr.quest_hunt([(104, 104, 20, 1)])),
+      (5000, fr.quest_hunt([(101, 101, 20, 2)])), (6000, fr.stop(ME, 1, 1))]
+away = ev[:-1] + [(20000, fr.map_move("prontera", 150, 150)), (20500, fr.stop(ME, 150, 150))]
+ch = combat_of(fr.build(ME, ev)[0])
+here_v = [[h["quest"] for h in xpmod.hunt_view(ch, n)[0]] for n in (6, 3)]
+ch = combat_of(fr.build(ME, away + [(500000, fr.stop(ME, 150, 151))])[0])
+soon_v = [h["quest"] for h in xpmod.hunt_view(ch)[0]]
+ch = combat_of(fr.build(ME, away + [(700000, fr.stop(ME, 150, 151))])[0])
+late_v = [h["quest"] for h in xpmod.hunt_view(ch)[0]]
+ch = combat_of(fr.build(ME, away + [(30000, fr.quest_hunt([(105, 105, 20, 1)])), (40000, fr.stop(ME, 150, 151))])[0])
+other_v = [h["quest"] for h in xpmod.hunt_view(ch)[0]]
+check(here_v == [[101, 102, 103, 104], [101, 103, 104]] and soon_v == [101, 102, 103, 104] and late_v == []
+      and other_v == [105] and [h["quest"] for h in xpmod.hunts(ch)] == [101, 102, 103, 104, 105]
+      and xpmod.HUNT_ROWS == 6,
+      "missões: a aba mostra as caças deste mapa na ordem em que começaram (sem lugar para todas, as que contaram por "
+      "último); fora do mapa elas ficam 10 min e saem quando outra caça conta no mapa novo -> %s %s %s %s"
+      % (here_v, soon_v, late_v, other_v))
+check(rrf.parse_quest_list(fr.quest_list([(1, [(1, 1002, 0, 5)])])[:-3]) == []
+      and rrf.parse_quest_add(fr.quest_add(4242)) == (4242, [])
+      and rrf.parse_quest_add(fr.quest_add(7, [(1, 1002), (2, 10363, "prt_q")]))
+      == (7, [(7, 1, 1002, 0, None), (7, 2, 10363, 0, "prt_q")])
+      and len(fr.quest_add(7, [(1, 1002)])) == 155,
+      "missões: a lista que não fecha na conta é ignorada; a missão aceita traz os objetivos (monstro ou mapa)")
 check([q["quest"] for q in qr] == [5964, 4242] and qr[0]["mult"] == 2.5 and qr[0]["xp"] == 1396693600 * 2.5
       and qr[1]["xp"] is None and eq["quest_xp"] == 3491734000 and eq["xp"] == 3491734000 and eq["kill_xp"] == 0
       and eq["quests_unknown"] == 1 and eq["per_min"] == 0 and xpmod.quests_uncounted(cq, {}) == 1,
@@ -3133,6 +3225,65 @@ xpmod.MAX_AGE_S = None                       # nos testes as gravações são an
 _t0 = time.time()
 while not xpmod.gear_ready() and time.time() - _t0 < 60:
     time.sleep(0.05)
+# o manual que já estava ativo no começo do replay comum vem sem o valor, só com a duração: 1 hora é a Kafra dos
+# Biscoitos (+200%); outra aplicação da mesma duração na mesma gravação diz o valor; o digitado ou o último visto valem
+# quando combinam com a duração
+def _manual_c(buffs, events=()):
+    data = fr.build(ME, list(events) + [(60000, fr.hp(100))], xp=(7100, 1000, 10 ** 9), buffs=buffs)[0]
+    hh = rrf.Header(data)
+    cm = meter.Combat(rrf.Session(hh, data), 10000)
+    cm.start_statuses(rrf.statuses_at_start(hh, data))
+    rr = rrf.StreamReader(hh.keys, rrf.WANTED)
+    cm.feed(rr.feed(data[hh.stream_offset:]), rr.last_time)
+    return cm
+
+
+_H, _M30 = 3600000, 1800000
+_cm1 = _manual_c([(250, 3000000, _H, 3100000)])
+_cm2 = _manual_c([(250, 1500000, _M30, 1600000)])
+_cm3 = _manual_c([(250, 20000, _H, 30000)], [(20500, fr.status(ME, 250, False)),
+                                             (21000, fr.status(ME, 250, True, _H, _H, 100))])
+_cm4 = _manual_c([(250, 20000, _M30, 30000)], [(20500, fr.status(ME, 250, False)),
+                                               (21000, fr.status(ME, 250, True, _H, _H, 200))])
+_mp = lambda cm, cfg, t: xpmod.parts_at(t, xpmod.windows(cm, cfg), xpmod.settings(cfg, cm))["p"]
+check(_cm1.status_full.get((250, 0)) == _H and _mp(_cm1, {}, 1000) == 200.0
+      and _mp(_cm1, {"xp_manual_last": {"7100": 100}}, 1000) == 100.0
+      and _mp(_cm1, {"xp_manual_last": {"7100": 50}}, 1000) == 200.0
+      and _mp(_cm1, {"xp_bonuses": {"manual": {"pct": 100}}}, 1000) == 100.0,
+      "XP: o manual de 1 hora já ativo no começo do replay vale +200%% (a Kafra dos Biscoitos), ou +100%% se foi o "
+      "último visto ou o digitado; o de +50%% não dura 1 hora -> %s" % _mp(_cm1, {}, 1000))
+check(_mp(_cm2, {}, 1000) == 50.0 and _mp(_cm2, {"xp_manual_last": {"7100": 200}}, 1000) == 50.0
+      and _mp(_cm2, {"xp_manual_last": {"7100": 100}}, 1000) == 100.0,
+      "XP: o manual de 30 min já ativo no começo vale +50%%, ou +100%% se foi o último visto; +200%% não cabe em 30 "
+      "min -> %s" % _mp(_cm2, {}, 1000))
+check(_mp(_cm3, {}, 1000) == 100.0 and _mp(_cm3, {}, 30000) == 100.0
+      and _mp(_cm4, {}, 1000) == 50.0 and _mp(_cm4, {}, 30000) == 200.0,
+      "XP: outra aplicação da mesma duração na mesma gravação diz o valor do manual do começo (1 hora a +100%%); de "
+      "outra duração, não -> %s %s" % (_mp(_cm3, {}, 1000), _mp(_cm4, {}, 1000)))
+# o mapa marcado como spotlight durante um Monster Spotlight da lista vale só nas gravações do período dele
+_sp_old, xpmod.SPOT_EVENTS = xpmod.SPOT_EVENTS, [(xpmod.datetime.date(2026, 11, 10), xpmod.datetime.date(2026, 12, 8), {1002: 50.0})]
+_sp_cfg = {"xp_spot": {"jor_ab02": {"pct": 20.0, "when": "2026-11-15", "auto": False},
+                       "gl_cas01_": {"pct": 20.0, "when": "2026-12-14", "auto": False}}}
+
+
+class _SpC:
+    def __init__(self, *day):
+        self.session = type("S", (), {"recorded_at": day + (10, 0, 0)})()
+
+
+check(xpmod.spot_maps(_sp_cfg) == {"jor_ab02": 20.0, "gl_cas01_": 20.0}
+      and xpmod.spot_maps(_sp_cfg, _SpC(2026, 12, 8)) == {"jor_ab02": 20.0, "gl_cas01_": 20.0}
+      and xpmod.spot_maps(_sp_cfg, _SpC(2026, 12, 9)) == {"gl_cas01_": 20.0}
+      and xpmod.spot_maps(_sp_cfg, _SpC(2026, 11, 9)) == {"gl_cas01_": 20.0}
+      and xpmod.spot_ended(_sp_cfg, "jor_ab02", xpmod.datetime.date(2026, 12, 14)) == xpmod.datetime.date(2026, 12, 8)
+      and xpmod.spot_ended(_sp_cfg, "jor_ab02", xpmod.datetime.date(2026, 12, 1)) is None
+      and xpmod.spot_ended(_sp_cfg, "gl_cas01_", xpmod.datetime.date(2027, 6, 1)) is None,
+      "XP: o mapa marcado durante um Monster Spotlight da lista vale só no período dele (a marca de novembro não "
+      "conta em 09/12); o marcado fora de um evento conhecido vale até desmarcar -> %s"
+      % xpmod.spot_maps(_sp_cfg, _SpC(2026, 12, 9)))
+xpmod.SPOT_EVENTS = _sp_old
+check(any(ev[1] == xpmod.datetime.date(2026, 12, 8) for ev in xpmod.SPOT_EVENTS),
+      "XP: o Monster Spotlight de novembro vale até a manutenção de 08/12 (medido: às 14h do dia 8 ainda rendia)")
 cfgm = {}
 check(xpmod.remember_manual(cq, cfgm) and cfgm["xp_manual_last"] == {"7100": 100}
       and xpmod.settings(cfgm, cq)["manual"]["last"] == 100 and not xpmod.remember_manual(cq, cfgm),
@@ -3898,7 +4049,7 @@ for i, (aid, mob, nm) in enumerate(((73001, 20616, "Ferus Esqueleto"), (73002, 2
     evs += [(i * 1000, fr.spawn(aid, "mob", mob, nm)), (i * 1000 + 300, fr.skill_damage(ME, aid, 5000)),
             (i * 1000 + 400, fr.vanish(aid, 1))]
 csp = combat_of(fr.build(ME, evs, date=(2026, 11, 17, 3, 26, 41), map_name="abyss_04")[0])
-cso = combat_of(fr.build(ME, evs, date=(2026, 12, 8, 3, 26, 41), map_name="abyss_04")[0])
+cso = combat_of(fr.build(ME, evs, date=(2026, 12, 9, 3, 26, 41), map_name="abyss_04")[0])
 
 
 def _spot_ratio(cmb, cfg):
@@ -4346,6 +4497,60 @@ def _gb2(items, lv=240, off=frozenset()):
     return xpmod.gear_bonus({1 << k: it for k, it in enumerate(items)}, True, _t2, _n2, event_off=off, level=lv)[0]
 
 
+# --- a bolsa reenviada a cada carga de mapa (com OUTRA numeração) vale para o equipamento (2026-12-14). Até a
+# 2.3.0 a peça vestida depois de trocar de mapa era procurada pelo número antigo: saía outra peça, ou nenhuma, e o
+# bônus de XP dos itens ficava errado pelo resto da sessão (222% num mapa, 0% noutro)
+_SH2, _AC2 = 262144, 8                       # escudo sombrio, acessório
+_ev_w2 = ([(100, p) for p in fr.inv_list([(0, 501, 5)], [(3, 31975, False, _SH2, 10), (4, 28374, True, _AC2)])]
+          + [(20000, fr.wear(3, _SH2)), (30000, fr.server_move("prt_fild09", 50, 60))]
+          + [(40000, p) for p in fr.inv_list([(2, 501, 5)], [(0, 28374, True, _AC2), (1, 31975, True, _SH2, 10),
+                                                             (3, 19999, False, 256)])]
+          + [(50000, fr.takeoff(1, _SH2)), (60000, fr.wear(3, 256)), (70000, fr.server_move("prt_fild10", 50, 60))]
+          + [(80000, p) for p in fr.inv_list([(0, 501, 5)], [(1, 28374, True, _AC2), (2, 19999, True, 256),
+                                                             (3, 31975, False, _SH2, 10)])])
+_cw2 = combat_of(fr.build(ME, _ev_w2, player="Aria")[0])
+check({b: i.item_id for b, i in _cw2.worn_at(0).items()} == {_AC2: 28374}
+      and {b: i.item_id for b, i in _cw2.worn_at(25000).items()} == {_AC2: 28374, _SH2: 31975}
+      and _cw2.worn_at(25000)[_SH2].refine == 10
+      and {b: i.item_id for b, i in _cw2.worn_at(65000).items()} == {_AC2: 28374, 256: 19999}
+      and [t for t, _s in _cw2.equip_log] == [0, 20000, 50000, 60000] and _cw2.items_known,
+      "equipamento: a lista da bolsa de cada carga de mapa troca a numeração; a peça vestida depois é a do número "
+      "novo, a lista igual não vira troca, e na sessão começada com o jogo aberto a primeira lista vale desde o "
+      "começo -> %s" % [(t, sorted(i.item_id for i in s.values())) for t, s in _cw2.equip_log])
+check([(t, sorted(lb)) for t, lb in an.equip_moments(_cw2)] ==
+      [(0, []), (20000, ["Sombrio escudo"]), (50000, ["Sombrio escudo"]), (60000, ["Topo"])],
+      "equipamento: os momentos de troca seguem só as trocas de verdade -> %s" % an.equip_moments(_cw2))
+# ...e o que saiu da bolsa depois da troca de mapa é o item do número novo
+_cw3 = combat_of(fr.build(ME, [(100, p) for p in fr.inv_list([(0, 501, 5), (1, 502, 9)])]
+                          + [(300, p) for p in fr.inv_list([(0, 502, 9), (1, 501, 5)])]
+                          + [(400, struct.pack("<HHHH", rrf.P_ITEM_DEL, 0, 3, 2))], player="Aria")[0])
+check(_cw3.bag_out == [(400, 501, 2)],
+      "bolsa: o item que sai depois de a lista vir com outra numeração é o do número novo -> %s" % _cw3.bag_out)
+# as condições de nível das peças valem pelo nível de cada momento: o Anel Cauda de Gato (5% até o nível 50) vestido
+# no 49 para de contar na subida para o 51, sem troca de equipamento nenhuma
+_gt2 = (xpmod.GEAR.table, xpmod.GEAR.names)
+xpmod.GEAR.table, xpmod.GEAR.names = _t2, _n2
+try:
+    _cg2 = combat_of(fr.build(ME, [(100, p) for p in fr.inv_list([], [(0, 28374, True, _AC2)])]
+                              + [(9000, fr.hp(100, rrf.SP_HP))], player="Aria")[0])
+    _cg2.session.base_level = 49
+    _cg2.level_ups = [(1000, 50), (2000, 51), (2000, 52)]
+    _gw_a = xpmod.gear_windows(_cg2, True)           # sem trocar de mapa nem de peça: segue valendo
+    _cg2.server_moves = [500, 4000]                  # a troca de mapa no 49 mantém; a do 52 acaba com o bônus
+    _gw_b = xpmod.gear_windows(_cg2, True)
+    _gl_b = (xpmod.gear_levels(_cg2, 3000), xpmod.gear_levels(_cg2, 4000))
+    _ring2 = _cg2.equip_log[0][1][_AC2]
+    _cg2.server_moves = []                           # tirou e vestiu de novo no 52: o jogo confere ao vestir
+    _cg2.equip_log = [_cg2.equip_log[0], (2400, {}), (2500, {_AC2: rrf.Item(0, 28374)}), (2600, {_AC2: _ring2})]
+    _gw_c = xpmod.gear_windows(_cg2, True)
+finally:
+    xpmod.GEAR.table, xpmod.GEAR.names = _gt2
+check(_gw_a == [(0, 9000, 5)] and _gw_b == [(0, 4000, 5)] and _gl_b == ({28374: 49}, {28374: 52})
+      and _gw_c == [(0, 2400, 5)],
+      "XP: a condição de nível de uma peça (Anel Cauda de Gato, 5%% até o 50) vale pelo nível de quando o jogo a "
+      "confere: ao vestir e a cada troca de servidor de mapa, não na subida de nível -> %s %s %s %s"
+      % (_gw_a, _gw_b, _gl_b, _gw_c))
+
 _fam2 = xpmod.families(_t2)
 _cfg2 = {"xp_event_off": []}
 _on2 = xpmod.event_toggle(_cfg2, 300835, fam=_fam2)          # religa a Família Tubarão (evento acabado): as duas
@@ -4478,6 +4683,33 @@ check([(k, d["item"]) for k, d in a] == [("drop", 607)] and [(k, d["item"], d["m
       and tr2.n_drops == 2,
       "aviso de item: trocar de mapa sem pegar avisa que ficou para trás (com o mapa de onde caiu); só itens "
       "marcados e só ao vivo -> %s %s" % (a, b))
+# 2.4.0: o item do monstro em que outro jogador bateu mais é do outro: cai (avisa), mas não "fica para trás"
+c, upto = live_combat([
+    (0, fr.spawn(50101, "mob", 1002, "Poring")), (0, fr.spawn(50102, "mob", 1002, "Poring")),
+    (0, fr.spawn(50103, "mob", 1002, "Poring")), (0, fr.spawn(50104, "mob", 1002, "Poring")),
+    (0, fr.spawn(OTHER, "pc", 4252, "Outro")),
+    (500, fr.skill_damage(OTHER, 50101, 500)), (900, fr.vanish(50101, 1)),               # só o outro bateu
+    (1000, item_fall(900001, 607, 100, 100)),
+    (3000, fr.skill_damage(OTHER, 50102, 500)), (3100, fr.skill_damage(ME, 50102, 100)),  # o outro bateu mais
+    (3400, fr.vanish(50102, 1)), (3500, item_fall(900002, 909, 100, 101)),
+    (6000, fr.skill_damage(OTHER, 50103, 100)), (6100, fr.skill_damage(ME, 50103, 500)),  # quem grava bateu mais
+    (6400, fr.vanish(50103, 1)), (6500, item_fall(900003, 4001, 102, 100)),
+    (7000, fr.vanish(50104, 1)), (7100, item_fall(900004, 608, 103, 100)),               # ninguém bateu à vista
+    (8000, fr.map_move("prontera", 150, 150)), (8500, fr.stop(ME, 150, 150))])
+tr = itemping.Tracker()
+upto(600)
+tr.poll(c, {607, 909, 4001, 608})          # (o programa já estava aberto: tudo que cair daqui em diante avisa)
+upto(7500)
+a = tr.poll(c, {607, 909, 4001, 608})
+upto(8600)
+b = tr.poll(c, {607, 909, 4001, 608})
+check([(k, d["item"]) for k, d in a] == [("drop", 607), ("drop", 909), ("drop", 4001), ("drop", 608)]
+      and [(k, d["item"]) for k, d in b] == [("left", 4001), ("left", 608)]
+      and [itemping.mine(c, d) for d in c.drops] == [False, False, True, None]
+      and [d["kill"] for d in c.drops] == [0, 1, 2, 3] and len(tr.watch) == 4,
+      "aviso de item: o item do monstro em que outro jogador bateu mais (ou só ele bateu) cai e avisa, mas não vira "
+      "\"ficou para trás\"; o de quem grava e o de dono desconhecido viram -> %s %s"
+      % ([(k, d["item"]) for k, d in b], [itemping.mine(c, d) for d in c.drops]))
 # abrir o programa com a gravação em curso: o que caiu há mais de 5 s não avisa
 c, upto = live_combat([(1200, item_fall(900001, 607, 100, 100)), (19000, item_fall(900002, 607, 110, 100)),
                        (20000, fr.skill_damage(ME, OTHER, 1))])
@@ -5171,17 +5403,35 @@ _who = [(it[2], it[3]) for it in _lane["items"]] if _lane else None
 check(_who == [("1/5", "Protegidos: Mestre"), ("2/5", "Protegidos: Mago, Mestre"), ("1/5", "Protegidos: Mago")],
       "Redenção na Linha do tempo: cada trecho da faixa diz quantos e quem o Guardião protegia -> %s" % _who)
 
-# XP: bônus por atacante (+25% por atacante a mais) e a EXP de MVP exata
+# XP: bônus por atacante (+5% por atacante a mais) e a EXP de MVP exata
 _c = combat_of(fr.build(ME, [(0, fr.spawn(OTHER, "pc", 4302, "Outro")), (0, fr.spawn(MOB, "mob", 1002, "Poring")),
                              (100, fr.skill_damage(ME, MOB, 600)), (200, fr.skill_damage(OTHER, MOB, 400)),
                              (300, fr.vanish(MOB, 1)), (400, fr.mvp_exp(4000000)), (500, fr.group_exp(1))])[0])
 _k = xpmod.kills(_c)[0]
 _est = xpmod.estimate(_c, {"xp_mode": "lista"})
-check(len(_k) == 1 and abs(_k[0]["share"] - 0.75) < 1e-9 and _k[0]["attackers"] == 2 and _k[0]["even"] == 1
+check(len(_k) == 1 and abs(_k[0]["share"] - 0.63) < 1e-9 and _k[0]["attackers"] == 2 and _k[0]["even"] == 1
       and _est["mvps"] == 1 and _est["mvp_xp"] >= 4000000 and _est["xp"] >= _est["kill_xp"] + 4000000,
-      "XP: abate dividido com mais um atacante = 60%% × 1,25; com a divisão igual e ninguém do grupo no mapa, a parte "
+      "XP: abate dividido com mais um atacante = 60%% × 1,05; com a divisão igual e ninguém do grupo no mapa, a parte "
       "fica a mesma; EXP de MVP "
       "exata na estimativa -> %s %s" % ([(r["share"], r["attackers"], r["even"]) for r in _k], _est.get("mvp_xp")))
+# a XP do chefe para quem leva o MVP (medido com a XP exata): o aviso é uma parte da XP do monstro e vem sem o bônus
+# dos itens e do Njord; o resto vem como abate, sem a tabela de nível. Sem o aviso (outro levou o MVP), como antes
+_boss = lambda extra: combat_of(fr.build(ME, [(0, fr.spawn(MOB, "mob", 1252, "Hatii")),
+                                              (10, fr.status(ME, 78, True, 3600000, 3600000, 60)),
+                                              (100, fr.skill_damage(ME, MOB, 600)), (300, fr.vanish(MOB, 1))] + extra,
+                                        xp=(7204, 0, 10 ** 12))[0])
+_cb, _cn = _boss([(310, fr.mvp_exp(227664))]), _boss([])
+_kb, _kn = xpmod.kills(_cb)[0], xpmod.kills(_cn)[0]
+_eb, _en = xpmod.estimate(_cb, {"xp_mode": "lista"}), xpmod.estimate(_cn, {"xp_mode": "lista"})
+_tb = xpmod.MOB_EXP[1252][1]
+check(len(_kb) == 1 and _kb[0]["pen"] == 100 and _kb[0].get("mvp") == 227664 and abs(_kb[0]["xp"] - (_tb - 227664)) < 1e-6
+      and abs(_eb["kill_xp"] - (_tb - 227664) * 1.6) < 1 and abs(_eb["mvp_xp"] - 227664) < 1
+      and _kn[0]["pen"] == 10 and "mvp" not in _kn[0] and abs(_kn[0]["xp"] - _tb * 10 // 100) < 1e-6
+      and _en["mvp_xp"] == 0,
+      "XP do chefe com o MVP: o abate vale a XP da tabela menos o aviso, sem a tabela de nível e com o Njord (×1,6); "
+      "o aviso vem sem o Njord (×1,0); sem o aviso, o chefe segue a tabela de nível -> %s %s · %s %s" % (
+          [(r["pen"], r["xp"], r.get("mvp")) for r in _kb], (_eb["kill_xp"], _eb["mvp_xp"]),
+          [(r["pen"], r["xp"]) for r in _kn], (_en["kill_xp"], _en["mvp_xp"])))
 # seguro: a mensagem do jogo confirma que a morte não tirou XP
 _c1 = combat_of(fr.build(ME, [(1000, fr.vanish(ME, 1)), (1500, fr.sys_msg(rrf.MSG_INSURANCE))])[0])
 _c2 = combat_of(fr.build(ME, [(1000, fr.vanish(ME, 1))])[0])
@@ -8230,21 +8480,54 @@ import itemkind as _ik  # noqa: E402
 _ci_tbl = {
     1: {"identifiedDisplayName": "Poção X",
         "identifiedDescriptionName": {1: "Algo.", 2: "^777777Duração:^000000 30 minutos", 3: "Peso: 1"}},
-    2: {"identifiedDisplayName": "Palito", "identifiedDescriptionName": {1: "FOR +15 por 30 minutos."}},
-    3: {"identifiedDisplayName": "Pergaminho", "identifiedDescriptionName": {1: "Conjura [Bênção] nv.10 em todos."}},
+    2: {"identifiedDisplayName": "Palito", "identifiedDescriptionName": {1: "FOR +15 por 30 minutos.", 2: "Peso: 1"}},
+    3: {"identifiedDisplayName": "Pergaminho",
+        "identifiedDescriptionName": {1: "Conjura [Bênção] nv.10 em todos.", 2: "Peso: 1"}},
     4: {"identifiedDisplayName": "Jellopy", "identifiedDescriptionName": {1: "Um cristal.", 2: "Peso: 1"}},
     5: {"identifiedDisplayName": "Espada",
-        "identifiedDescriptionName": {1: "Tipo: ^777777Espada^000000", 2: "Duração: 1 minuto"}},
-    6: {"identifiedDisplayName": "  ", "identifiedDescriptionName": {1: "Duração: 5 minutos"}},
-    7: {"identifiedDisplayName": "Poción", "identifiedDescriptionName": {1: "Duración: 5 minutos"}},
-    8: {"identifiedDisplayName": "Potion", "identifiedDescriptionName": {1: "ATK +5 for 30 seconds."}},
+        "identifiedDescriptionName": {1: "Tipo: ^777777Espada^000000", 2: "Duração: 1 minuto", 3: "Peso: 50"}},
+    6: {"identifiedDisplayName": "  ", "identifiedDescriptionName": {1: "Duração: 5 minutos", 2: "Peso: 1"}},
+    7: {"identifiedDisplayName": "Poción", "identifiedDescriptionName": {1: "Duración: 5 minutos", 2: "Peso: 1"}},
+    8: {"identifiedDisplayName": "Potion", "identifiedDescriptionName": {1: "ATK +5 for 30 seconds.", 2: "Weight: 1"}},
+    9: {"identifiedDisplayName": "Caixa de Poção X [10]",
+        "identifiedDescriptionName": {1: "Uma caixa contendo 10 Poção X.", 2: "Duração: 30 minutos", 3: "Peso: 1"}},
+    10: {"identifiedDisplayName": "Ácido de Teste",
+         "identifiedDescriptionName": {1: "Um ácido.", 2: "Tem uso para a habilidade [Atirar Ácido].", 3: "Peso: 1"}},
+    11: {"identifiedDisplayName": "Poção Branca",
+         "identifiedDescriptionName": {1: "Recupera 400 de HP.", 2: "Peso: 15"}},
+    12: {"identifiedDisplayName": "Delírio", "identifiedDescriptionName": {1: "ATQ +5 por 10 segundos."}},
+    13: {"identifiedDisplayName": "Módulo de Teste",
+         "identifiedDescriptionName": {1: "Modulador que garante o efeito abaixo quando encantado.",
+                                       2: "5% de chance de ativar [Eternidade] por 10 segundos.", 3: "Peso: 1"}},
+    14: {"identifiedDisplayName": "Asa de Teste", "identifiedDescriptionName": {1: "Uma asa.", 2: "Peso: 5"}},
+    15: {"identifiedDisplayName": "Gema de Teste", "identifiedDescriptionName": {1: "Uma pedra.", 2: "Peso: 3"}},
+    16: {"identifiedDisplayName": "Caixa do Trovão de Teste",
+         "identifiedDescriptionName": {1: "Caixa contendo o poder de um trovão.", 2: "Duração: 20 segundos",
+                                       3: "Peso: 10"}},
+    17: {"identifiedDisplayName": "Asa de Borboleta de Teste",
+         "identifiedDescriptionName": {1: "Teleporta para o ponto de retorno.", 2: "Peso: 5"}},
+    18: {"identifiedDisplayName": "Kit de Poção de Teste",
+         "identifiedDescriptionName": {1: "Um kit de poções para aventureiros.", 2: "Recupera 100 de HP.", 3: "Peso: 1"}},
 }
-_ci_plain, _ci_timed = _ik.parse_usable(_ci_tbl)
-check(_ci_plain == {1, 2, 3, 4, 7, 8} and _ci_timed == {1, 2, 3, 7, 8},
-      "consumíveis: item de usar é o que tem nome e não tem a linha \"Tipo:\"; com efeito que dura, o que fala de "
-      "duração ou conjura uma skill (também em espanhol e inglês) -> %s %s" % (sorted(_ci_plain), sorted(_ci_timed)))
+_ik_usable_old = _ik.USABLE
+_ik.USABLE = {"use": frozenset({14}), "spent": frozenset({15})}
+try:
+    _ci_plain, _ci_timed, _ci_casts = _ik.parse_usable(_ci_tbl)
+finally:
+    _ik.USABLE = _ik_usable_old
+check(_ci_plain == {1, 2, 3, 7, 8, 10, 11, 14, 15, 16, 17} and _ci_timed == {1, 2, 7, 8, 16} and _ci_casts == {3},
+      "consumíveis: item de usar de verdade tem nome e peso, não tem a linha \"Tipo:\" e a descrição fala de "
+      "duração, de cura, de teleporte ou de uma skill que ele conjura; ou alguém já usou, ou uma skill gasta. Ficam "
+      "de fora o material, o encantamento (sem peso), a caixa (pelo que vem dentro ou pelo nome) e o material de "
+      "encantamento -> %s %s %s" % (sorted(_ci_plain), sorted(_ci_timed), sorted(_ci_casts)))
+check(isinstance(_ik.USABLE.get("use"), (set, frozenset, list, tuple)) and 610 in _ik.USABLE["use"]
+      and 1000279 in _ik.USABLE["spent"] and 1000281 in _ik.USABLE["spent"] and 717 in _ik.USABLE["spent"],
+      "consumíveis: a lista que vem com o programa (data/usable_items.json) tem os itens já usados nas gravações "
+      "(Folha de Yggdrasil) e os que as skills gastam (Ácido Álgido, Frasco de Terrário, Gema Azul) -> %d usados, "
+      "%d gastos" % (len(_ik.USABLE.get("use", ())), len(_ik.USABLE.get("spent", ()))))
 _cg = xpmod.GEAR
 _cg_old = (_cg.display, _cg.plain, _cg.timed, _cg.art, _cg.table)
+_cg_casts_old, _cg_heals_old = _cg.casts, _cg.heals
 _cfx_old, _csave_old = cardmod._FX["items"], cardmod._save_fx
 _ci_saved = []
 cardmod._save_fx = lambda fx: _ci_saved.append({i: v for i, v in fx.items() if cardmod.ITEM_FX.get(i) != v})
@@ -8252,24 +8535,38 @@ cardmod._FX["items"] = dict(cardmod.ITEM_FX)
 try:
     _cg.table = _cg.table if _cg.table is not None else {}     # (a lista do jogo não é lida no meio do teste)
     _cg.plain = frozenset({23899, 12883, 14616, 77001, 77002, 12684, 601, 14588})
-    _cg.timed = frozenset({23899, 12883, 14616, 77002, 12684, 14588})
-    _cg.art = {12883: "bolinho"}
+    _cg.timed = frozenset({23899, 12883, 14616, 77002, 12684})
+    _cg.casts = frozenset({14588})
+    _cg.heals = {77011}
+    _cg.art = {12883: "bolinho", 77010: "acido"}
     _cg.display = {23899: "[Evento] Bolinho Divino", 12883: "Bolinho Divino", 14616: "Palitos de FOR",
                    77001: "Tônico de Teste", 77002: "Cx Palitos de FOR[20]", 12684: "Poção de Ouro",
-                   601: "Asa de Mosca", 14588: "Pergaminho Bênção em Grupo"}
+                   601: "Asa de Mosca", 14588: "Pergaminho Bênção em Grupo", 77010: "Ácido de Teste",
+                   77011: "Poção de Cura de Teste", 1000281: "Frasco de Terrário"}
+    _cg.plain = frozenset(_cg.plain | {77010, 77011, 1000281})
     _ci_rows = {r["name"]: r for r in cardmod.catalog() if r["kind"] == "item"}
-    _ci_pal = [(r["name"], r.get("rank")) for r in cardmod.search("palitos de for")]
+    _ci_pal = [r["name"] for r in cardmod.search("palitos de for")]
     _ci_gold = cardmod.search("pocao de ouro")
+    _ci_all = cardmod.search("")
+    _ci_order = [r["name"] for r in _ci_all if r["kind"] == "item"]
     check(_ci_rows["Bolinho Divino"]["ids"] == [12883, 23899] and _ci_rows["Bolinho Divino"]["id"] == 12883
           and cardmod.entry("item", 23899) is _ci_rows["Bolinho Divino"]
           and all(r["group"] == "Consumível" for r in _ci_rows.values())
-          and _ci_pal == [("Palitos de FOR", 0), ("Cx Palitos de FOR[20]", 1)]
-          and (_ci_rows["Tônico de Teste"]["rank"], _ci_rows["Asa de Mosca"]["rank"]) == (1, 1)
+          and _ci_pal == ["Palitos de FOR", "Cx Palitos de FOR[20]"]
           and [r["kind"] for r in _ci_gold] == ["item"] and cardmod.entry("status", 647) is not None
           and cardmod.item_base("[Evento] [Promo] Bolinho Divino") == "Bolinho Divino",
-          "consumíveis na busca: uma linha por nome (a versão de evento junto), a caixa depois do item, o que começa "
-          "com o que foi digitado na frente, e o efeito de mesmo nome fica só como item -> %s %s"
+          "consumíveis na busca: uma linha por nome (a versão de evento junto), o que começa com o que foi digitado "
+          "na frente, e o efeito de mesmo nome fica só como item -> %s %s"
           % (_ci_pal, [(r["kind"], r["name"]) for r in _ci_gold]))
+    check(len(_ci_all) == len(cardmod.catalog()) and len(_ci_all) > 200
+          and {r["group"] for r in _ci_all} == set(cardmod.GROUPS)
+          and _ci_order == sorted(_ci_order, key=lambda n: itemping.norm(n))
+          and len(cardmod.search("", "Consumível")) == sum(1 for r in _ci_all if r["group"] == "Consumível")
+          and all(r["kind"] in ("item", "status") for r in cardmod.search("", "Consumível"))
+          and len(cardmod.search("", limit=50)) == 50,
+          "lista de efeitos: sem nada digitado vem a lista inteira, com todos os tipos (os consumíveis e os efeitos "
+          "de chão também), e os consumíveis em ordem de nome -> %d linhas, %d consumíveis"
+          % (len(_ci_all), len(_ci_order)))
     _ci_cfg = {}
     for _i in (23899, 14616, 77001, 14588, 12684, 77002):
         cardmod.track(_ci_cfg, "item", _i)
@@ -8368,8 +8665,139 @@ try:
           "consumíveis: sem o uso à vista vale só o efeito que já vinha correndo (ativo no começo ou mandado de novo "
           "pelo jogo); o uso que acabou de chegar já mostra o contador e só é guardado depois de assentar -> %s"
           % [r["key"] for r in _ci_l4])
+    # --- 2.4.0: o consumível sem efeito que dura mostra a quantidade na bolsa ------------------------------------
+    cardmod._FX["items"] = dict(cardmod.ITEM_FX)
+    _st_cfg = {}
+    cardmod.track(_st_cfg, "item", 77010, sound="before", before=150)     # Ácido de Teste: gasto por skill
+    cardmod.track(_st_cfg, "item", 77011)                                  # poção de cura
+    cardmod.track(_st_cfg, "item", 14616)                                  # Palitos de FOR: tem efeito que dura
+    _st_t = cardmod.tracked(_st_cfg)
+    _st_bag = fr.inv_list([(3, 77010, 152), (4, 77011, 8), (5, 14616, 20), (6, 77010, 10)])
+    _st_ev = [(500, p) for p in _st_bag] + [
+        (1000, fr.item_del(3, 2)),                              # a skill gastou 2 Ácidos
+        (2000, fr.item_use(ME, 77011, 7, index=6)),             # bebeu uma poção: sobraram 7 (sem 0x07fa)
+        (2000, fr.status(ME, 1511, True, 60000, 60000)),        # um buff de outra pessoa no mesmo instante
+        (3000, fr.item_use(ME, 77011, 7, ok=False, index=6)),   # uso recusado: não muda nada
+        (4000, fr.item_use(SUP, 77011, 3, index=6)),            # a poção de outro jogador não mexe na bolsa
+        (5000, fr.hp(100)),
+    ]
+    _st_c = combat_of(fr.build(ME, _st_ev)[0])
+    _st_live = {r["key"]: r for r in cardmod.live(_st_c, _st_t)}
+    _st_a, _st_p = _st_live.get("item:77010") or {}, _st_live.get("item:77011") or {}
+    check(set(_st_live) == {"item:77010", "item:77011"}
+          and (_st_a.get("count"), _st_a.get("peak"), _st_a.get("low"), _st_a.get("left")) == (160, 160, 150, None)
+          and _st_a.get("sprite") == ("item", 77010, "acido") and cardmod.time_text(_st_a) == "×160"
+          and (_st_p.get("count"), _st_p.get("peak")) == (7, 7) and _st_c.prod.bag_count(77011) == 7
+          and 77011 not in cardmod.item_fx() and 1511 not in _st_c._item_fx["owner"]
+          and [cardmod.item_mode(t) for t in _st_t] == ["stock", "stock", "timer"]
+          and [cardmod.timer_text(t) for t in _st_t] == ["quantidade", "quantidade", "do jogo"]
+          and cardmod.sound_text(_st_cfg, _st_t[0]) == "com 150 ou menos"
+          and not cardmod.soon(_st_a) and cardmod.soon(dict(_st_a, count=150)) and cardmod.frac(_st_a) == 1.0
+          and cardmod.frac(dict(_st_a, count=40)) == 0.25 and cardmod.tracker_key(_st_a) == "item:77010",
+          "quantidade na bolsa: o item sem efeito que dura mostra quantos há (os dois espaços somados, já sem os 2 "
+          "que a skill gastou), a poção desce pelo aviso de uso (o recusado e o de outro jogador não contam) e não "
+          "fica com o buff que caiu no mesmo instante; o que tem efeito que dura não mostra quantidade -> %s"
+          % {k: (r.get("count"), r.get("peak")) for k, r in _st_live.items()})
+    # a quantidade desce: o aviso "com 150 ou menos" toca uma vez ao cruzar, e o "acabou" quando zera
+    _st_w, _st_prev, _st_snd = cardmod.Watch(), {}, []
+    for _n, _t in ((160, 0.0), (152, 1.0), (150, 2.0), (148, 3.0), (0, 4.0)):
+        _rows = [dict(_st_a, count=_n)] if _n else []
+        _out, _gone = _st_w.update(_rows, _t, True)
+        _st_snd.append((len(cardmod.sounds(_st_cfg, _st_t, _st_w, _gone, _st_prev)),
+                        [cardmod.time_text(r) for r in _out]))
+    cardmod.track(_st_cfg, "item", 77010, sound="end")
+    _st_w2 = cardmod.Watch()
+    _st_w2.update([dict(_st_a, count=2)], 0.0, True)
+    _out, _gone = _st_w2.update([], 1.0, True)
+    _st_end = cardmod.sounds(_st_cfg, cardmod.tracked(_st_cfg), _st_w2, _gone, {})
+    check([n for n, _x in _st_snd] == [0, 0, 1, 0, 0] and _st_snd[-1][1] == ["acabou"] and _st_snd[1][1] == ["×152"]
+          and len(_st_end) == 1,
+          "quantidade na bolsa: o som \"com N ou menos\" toca uma vez ao cruzar o número, a linha pisca "
+          "\"acabou\" quando zera e o som \"ao acabar\" toca aí -> %s %s" % (_st_snd, _st_end))
+    # com um temporizador escolhido o item volta a contar o tempo do uso (como antes), e a bolsa não aparece
+    cardmod.track(_st_cfg, "item", 77011, secs=30)
+    _st_timer = {r["key"]: r for r in cardmod.live(_st_c, cardmod.tracked(_st_cfg))}
+    check(_st_timer["item:77011"].get("count") is None and _st_timer["item:77011"]["left"] == 27000
+          and cardmod.item_mode(cardmod.tracked(_st_cfg)[1]) == "timer",
+          "quantidade na bolsa: com um temporizador escolhido o item conta o tempo a partir do uso -> %s"
+          % {k: (r.get("count"), r.get("left")) for k, r in _st_timer.items()})
+    # --- 2.4.0: o Frasco de Terrário mostra o tempo de cada invocação feita com ele ------------------------------
+    _sm_cfg = {}
+    cardmod.track(_sm_cfg, "item", 1000281)
+    _sm_t = cardmod.tracked(_sm_cfg)
+    _PLANT, _PLANT2, _TREE, _OTHER = 9100001, 9100002, 9100003, 9100004
+    _sm_ev = [
+        (500, fr.spawn(_OTHER, "bionic", 20848, "Bárbaro", gid=SUP)),          # o Bárbaro de outro jogador
+        (1000, fr.skill_use(ME, ME, 5344, 5)),                                 # Cultivar Bárbaro nv 5: 360 s
+        (1010, fr.spawn(_PLANT, "bionic", 20848, "Bárbaro", gid=ME)),
+        (3000, fr.spawn(_TREE, "bionic", 20851, "Árvore Infernal", gid=ME)),   # nasce 20 ms antes do aviso do uso
+        (3020, fr.skill_use(ME, ME, 5348, 2)),                                 # Cultivar Árvore Infernal nv 2: 90 s
+        (11000, fr.hp(100)),
+    ]
+
+    def _sm_rows(extra, at):
+        _c = combat_of(fr.build(ME, _sm_ev[:-1] + extra + [(at, fr.hp(100))])[0])
+        return _c, {r["key"]: r for r in cardmod.live(_c, _sm_t)}
+    _sm_c, _sm_live = _sm_rows([], 11000)
+    _sm_b, _sm_tr = _sm_live.get("item:1000281:20848") or {}, _sm_live.get("item:1000281:20851") or {}
+    check(set(_sm_live) == {"item:1000281:20848", "item:1000281:20851"}
+          and (_sm_b.get("left"), _sm_b.get("total")) == (350000, 360000)
+          and (_sm_tr.get("left"), _sm_tr.get("total")) == (82020, 90000)
+          and _sm_b.get("via") == "Frasco de Terrário" and _sm_b.get("mob") == 20848
+          and _sm_b.get("name") in ("Bárbaro", meter.monster_name(20848))
+          and cardmod.tracker_key(_sm_b) == "item:1000281" and cardmod.item_mode(_sm_t[0]) == "summon"
+          and cardmod.timer_text(_sm_t[0]) == "da invocação"
+          and [r["key"] for r in cardmod.live(_sm_c, _sm_t)] == ["item:1000281:20851", "item:1000281:20848"]
+          and _sm_c.summons[20848][2] == _PLANT and _sm_c.summons[20851][2] == _TREE,
+          "invocações do Frasco de Terrário: uma linha por invocação viva de quem grava, com o tempo da skill no "
+          "nível usado (o uso pode chegar um instante depois do nascer); a de outro jogador não entra -> %s"
+          % {k: (r.get("left"), r.get("total"), r.get("name")) for k, r in _sm_live.items()})
+    _sm_dead = _sm_rows([(9000, fr.vanish(_PLANT, 1))], 9100)[1]
+    _sm_out1 = _sm_rows([(9000, fr.vanish(_PLANT, 0))], 10500)[1]
+    _sm_out2 = _sm_rows([(9000, fr.vanish(_PLANT, 0))], 11500)[1]
+    _sm_back = _sm_rows([(9000, fr.vanish(_PLANT, 0)), (12500, fr.spawn(_PLANT, "bionic", 20848, "Bárbaro", gid=ME))],
+                        13000)[1]
+    _sm_map1 = _sm_rows([(9000, fr.map_move("prt_fild08", 50, 50))], 16000)[1]
+    _sm_map2 = _sm_rows([(9000, fr.map_move("prt_fild08", 50, 50))], 18000)[1]
+    _sm_map3 = _sm_rows([(9000, fr.server_move("prontera", 50, 50)),
+                         (9400, fr.spawn(_PLANT2, "bionic", 20848, "Bárbaro", gid=ME))], 30000)[1]
+    _sm_late = _sm_rows([], 95000)[1]
+    check("item:1000281:20848" not in _sm_dead and "item:1000281:20851" in _sm_dead
+          and "item:1000281:20848" in _sm_out1 and "item:1000281:20848" not in _sm_out2
+          and _sm_back.get("item:1000281:20848", {}).get("left") == 348000
+          and "item:1000281:20848" in _sm_map1 and "item:1000281:20848" not in _sm_map2
+          and _sm_map3.get("item:1000281:20848", {}).get("left") == 331000
+          and set(_sm_late) == {"item:1000281:20848"},
+          "invocações: a que morre some na hora; a que sai da tela espera 2 s (e volta com o mesmo tempo se "
+          "reaparecer); na troca de mapa espera 8 s e segue quando reaparece (mesmo com outro número); a Árvore "
+          "acaba aos 90 s -> %s" % [sorted(d) for d in (_sm_dead, _sm_out1, _sm_out2, _sm_map1, _sm_map2, _sm_late)])
+    # a invocação que já estava viva no começo da gravação: sem o uso à vista, mostra há quanto tempo
+    _sm_c2 = combat_of(fr.build(ME, [(2000, fr.spawn(_PLANT, "bionic", 20849, "Fada", gid=ME, stand=True)),
+                                     (9000, fr.hp(100))])[0])
+    _sm_old = {r["key"]: r for r in cardmod.live(_sm_c2, _sm_t)}
+    _sm_f = _sm_old.get("item:1000281:20849") or {}
+    cardmod.track(_sm_cfg, "item", 1000281, secs=60)
+    _sm_secs = [r["key"] for r in cardmod.live(_sm_c, cardmod.tracked(_sm_cfg))]
+    check((_sm_f.get("left"), _sm_f.get("since")) == (None, 7000) and cardmod.time_text(_sm_f) == "há 7 s"
+          and _sm_secs == [],
+          "invocações: a que já estava viva (sem o uso à vista) mostra há quanto tempo; com um temporizador "
+          "escolhido o item volta a contar o tempo do uso -> %s %s" % (_sm_f, _sm_secs))
+    # --- 2.4.0: sem pacote novo (personagem parado num lugar calmo, um pacote a cada 12 s) o relógio da gravação
+    # que está sendo feita anda sozinho, e a contagem desce; quando a gravação para, volta ao último registro
+    _ck_c = _sm_rows([], 11000)[0]
+    _ck = [(_ck_c.now, _ck_c.last_rec), _ck_c.run_clock(11000), _ck_c.run_clock(18000), _ck_c.run_clock(15000),
+           {r["key"]: r["left"] for r in cardmod.live(_ck_c, _sm_t)}]
+    # um pacote que ainda estava a caminho entra com a hora dele, e o relógio não volta
+    _ck_c.feed([(17500, rrf.P_VANISH, fr.vanish(_PLANT, 1))], 17600)
+    _ck.append((_ck_c.now, _ck_c.last_rec, _ck_c.summons[20848][3]))
+    _ck.append((_ck_c.stop_clock(), _ck_c.now, _ck_c.stop_clock()))
+    check(_ck == [(11000, 11000), False, True, False, {"item:1000281:20851": 75020, "item:1000281:20848": 343000},
+                  (18000, 17600, (17500, "died")), (True, 17600, False)],
+          "relógio da gravação ao vivo: sem pacote novo ele anda sozinho e a contagem da invocação desce; o pacote "
+          "atrasado entra com a hora dele; parada a gravação, o relógio volta ao último registro -> %s" % _ck)
 finally:
     _cg.display, _cg.plain, _cg.timed, _cg.art, _cg.table = _cg_old
+    _cg.casts, _cg.heals = _cg_casts_old, _cg_heals_old
     cardmod._FX["items"], cardmod._save_fx = _cfx_old, _csave_old
 
 # o aviso "acabou" no rodapé: o Anel sorteado de novo (acabou e começou no mesmo instante) não acabou; o que não volta
@@ -8392,6 +8820,16 @@ ends = [(a[1], a[3]) for a in c_end.alerts if a[2] == "buff"]
 check(ends == [(9000, "Anel dos Nibelungos acabou")],
       "aviso de buff que acabou: o Anel sorteado de novo não avisa; o que acabou de verdade avisa no instante -> %s"
       % ends)
+# (2.4.0) sem nenhum pacote depois (personagem parado), o aviso sai quando o relógio da gravação passa do prazo, e
+# não só no pacote seguinte (que podia demorar 12 s)
+c_end2 = combat_of(fr.build(ME, _ev_end[:-2])[0])
+_ends2 = []
+for _t in (None, 9300, 9600):
+    if _t is not None:
+        c_end2.run_clock(_t)
+    _ends2.append([(a[1], a[3]) for a in c_end2.alerts if a[2] == "buff"])
+check(_ends2 == [[], [], [(9000, "Anel dos Nibelungos acabou")]],
+      "aviso de buff que acabou: sem pacote depois, sai quando o relógio da gravação passa do prazo -> %s" % _ends2)
 
 # --- captura de rede (teste): TCP, corte dos pacotes, sessões, o .rrf escrito e a XP exata ----------------------
 import random  # noqa: E402
@@ -8711,13 +9149,51 @@ _cfg = {"xp_corr": {"77": {"band": "200+", "samples": [[1.2, 1000, "2026-10-01 1
 _r = xpmod.net_rates(_ca)
 _first = xpmod.net_server(_ca, _cfg)
 check(_r is not None and _r["event"] == 100.0 and _r["drop_event"] == 15.0 and _first == 100
-      and _cfg["xp_server_band"]["200+"].get("src") == "rede" and xpmod.settings(_cfg, _ca)["server"] == dict(on=True, pct=100.0)
+      and _cfg["xp_server_band"]["200+"].get("src") == "rede"
+      and xpmod.settings(_cfg, _ca)["server"] == dict(on=True, pct=100.0, net=((500, 100.0),))
       and _cfg["xp_corr"]["77"]["samples"] == [] and xpmod.net_server(_ca, _cfg) is None
       and xpmod.server_said(_ca, _cfg) and xpmod.detect_server(_ca, _cfg) is None
       and _cfg["xp_learn"]["server"][-1].get("src") == "rede"
       and rrf.spawn_level(rrf.P_SPAWN_IDLE, _lv_spawn(MOB, _KNOWN, _klv)) == _klv and _ca.mob_levels == {_KNOWN: _klv},
       "rede: o evento do servidor vem das taxas que ele informa (+100%%): marcado na faixa do personagem, as medidas "
       "de antes saem, uma vez por sessão; o nível do monstro vem no pacote dele -> %s %s" % (_first, _ca.mob_levels))
+# o evento muda no meio da sessão (+100% -> +110% -> sem evento): o servidor avisa na hora, e cada abate conta com o
+# evento do momento dele, qualquer que seja o evento marcado hoje; o aviso novo também acerta o marcado
+def _rates(event):
+    p = bytearray(_RATES)
+    _st.pack_into("<i", p, 4, (100 + event) * 1000)
+    _st.pack_into("<i", p, len(p) - 12, event * 1000)
+    return bytes(p)
+
+
+_ev_cfg = {"xp_bonuses": {"server": {"on": True, "pct": 50.0}}}     # o evento marcado hoje é outro
+_ce = _net_combat([(0, _rates(100))] + _kill(1000, MOB, _KNOWN, _klv, _krow * 2)
+                  + [(5000, _rates(110))] + _kill(6000, MOB + 1, _KNOWN, _klv, _krow * 21 // 10)
+                  + [(9000, _rates(0))] + _kill(10000, MOB + 2, _KNOWN, _klv, _krow), xp=(77, 1000, 10 ** 9))
+_ev_first = xpmod.net_server(_ce, _ev_cfg)
+_ev_sets = xpmod.settings(_ev_cfg, _ce)
+_ev_fac = [xpmod.factor_at(t, xpmod.windows(_ce, _ev_cfg), _ev_sets) for t in (1200, 6200, 10200)]
+check(xpmod.net_events(_ce) == ((0, 100.0), (5000, 110.0), (9000, 0.0)) and _ev_first == 0
+      and _ev_sets["server"]["on"] is False and _ev_sets["server"].get("net") == xpmod.net_events(_ce)
+      and [round(f, 3) for f in _ev_fac] == [2.0, 2.1, 1.0],
+      "rede: o evento que o servidor informa ao longo da sessão vale abate a abate (+100%%, +110%%, sem evento) -> "
+      "%s %s %s" % (_ev_first, _ev_sets["server"], _ev_fac))
+check(xpmod.settings({"xp_mode": "lista", "xp_bonuses": {"server": {"on": True, "pct": 50.0}}}, _ce)["server"]
+      == dict(on=True, pct=50.0)
+      and round(xpmod.factor_at(1200, *xpmod._overridden(_ce, _ev_cfg, {"server": ("on", 200.0)})), 3) == 3.0
+      and round(xpmod.factor_at(1200, *xpmod._overridden(_ce, _ev_cfg, {"server": ("off",)})), 3) == 1.0,
+      "rede: em 'Pela lista abaixo' vale o evento que a pessoa marcou, e o simulador troca o do recorte inteiro")
+# o aviso de depois acerta o marcado de novo (um por aviso); sem aviso novo, nada muda
+_ce2 = _net_combat([(0, _rates(100))], xp=(77, 1000, 10 ** 9))
+_ev_cfg2 = {}
+_ev_a = xpmod.net_server(_ce2, _ev_cfg2)
+_ev_b = xpmod.net_server(_ce2, _ev_cfg2)
+_ce2.server_rates.append((7000,) + rrf.parse_rates(_rates(110)))
+_ev_c = xpmod.net_server(_ce2, _ev_cfg2)
+check((_ev_a, _ev_b, _ev_c) == (100, None, 110) and _ev_cfg2["xp_server_band"]["200+"]["pct"] == 110
+      and xpmod.net_server(_ce2, _ev_cfg2) is None,
+      "rede: cada aviso de taxas do servidor acerta o evento marcado (o da entrada e a troca no meio da sessão) -> "
+      "%s %s %s" % (_ev_a, _ev_b, _ev_c))
 _ca2 = _net_combat([(500, _RATES)], xp=(77, 1000, 10 ** 9))
 _cfg2 = {"xp_bonuses": {"server": {"on": True, "pct": 100.0}}}
 check(xpmod.net_server(_ca2, {"xp_mode": "lista"}) is None and xpmod.net_server(_ca2, _cfg2) is None
@@ -8749,6 +9225,22 @@ check(_ep["xp"] == 144000 and _ep["origin"] == dict(own=0.0, party=0.0, far=1440
       and abs(_pace / 12000.0 - 1.0) < 0.05 and _eta[0] is not None and xpmod.calibration_hint(_cp, {}) is None,
       "rede: quem só recebe XP do grupo tem total, ritmo (12.000/min, não 10x isso) e tempo até o nível -> %s"
       % (_pace and round(_pace)))
+
+# o chefe de quem leva o MVP, na conta exata: os dois ganhos que vêm depois do aviso (o do MVP e o do abate) são da
+# morte dele, mesmo com uma cria sumindo junto (o leitor dava o do MVP à morte mais antiga e o do abate ficava sem
+# morte, na XP "sem abate ao lado"); os outros ganhos seguem como antes
+_bn = _net_combat([(0, fr.spawn(MOB, "mob", 1252, "Hatii")), (0, fr.spawn(MOB + 1, "mob", 1002, "Poring")),
+                   (100, fr.skill_damage(ME, MOB, 600)), (150, fr.skill_damage(ME, MOB + 1, 10)),
+                   (300, fr.vanish(MOB + 1, 1)), (300, fr.vanish(MOB, 1)), (300, fr.mvp_exp(227664)),
+                   (300, n_exp(ME, 796824)), (300, n_exp(ME, 853739)), (300, n_exp(ME, 55)), (9000, n_exp(ME, 7))],
+                  xp=(7204, 0, 10 ** 12))
+_stn = xpmod._net_state(_bn)
+_ebn = xpmod.estimate(_bn, {})
+_rb = [r for r in _ebn["rows"] if r["mob"] == 1252]
+check(_stn["by_kill"] == {(300, MOB): 796824 + 853739, (300, MOB + 1): 55} and _stn["other"] == [(9000, 7)]
+      and len(_rb) == 1 and _rb[0]["total"] == 796824 + 853739 and _rb[0].get("mvp") == 227664,
+      "XP exata do chefe: os dois ganhos depois do aviso de MVP vão para a morte do chefe, não para a cria que sumiu "
+      "junto nem para a XP sem abate -> %s %s" % (_stn["by_kill"], _stn["other"]))
 
 # missões: a recompensa exata (as grandes vêm em parcelas), a que confere com a tabela e a que o Milagre não dobra
 _QNEW = 990001
@@ -9296,6 +9788,161 @@ _sr, _fl, _first, _asked, _dir_r = _restored_sessions(syn=True)
 check(_asked == [] and _first == 0, "rede: a conexão vista desde o começo não usa a lembrança (o servidor diz quem é)")
 _sr.close()
 shutil.rmtree(_dir_r, ignore_errors=True)
+# --- o cabeçalho da sessão da captura é o COMEÇO dela (2026-12-14). No ROLatam cada mapa é outro servidor de mapa:
+# a conexão fecha e outra continua a sessão. Até a 2.3.0 a conexão nova não herdava o começo, e o cabeçalho ficava com
+# o mapa, o nível e a XP da última troca: quem abria a sessão depois lia tudo com o nível do fim (do 140 ao 150 = 150)
+_N140, _N141, _N142 = (xpmod.table_need(4064, lv) for lv in (140, 141, 142))
+
+
+def _moving_session():
+    out = tempfile.mkdtemp(prefix="rmnet_move_")
+    sess = netsession.Sessions(out, netcap.PacketTable(), backend="teste")
+
+    def conn(port, t, burst):
+        flow = netcap.Flow((bytes(_CLI), port, bytes(_SRV), 10017), t)
+        flow.pid, flow.syn = 4321, True
+        sess.flow_open(flow)
+        _npk(sess, flow, t, _st.pack("<HI", 0x0283, ME))
+        _npk(sess, flow, t, _st.pack("<HI3sBBH", 0x02EB, 1, bytes([25, (1 << 6) | 9, 6 << 4]), 5, 5, 0))
+        for p in burst + [_st.pack("<H", 0x0B1B)]:
+            _npk(sess, flow, t + 0.3, p)
+        return flow
+
+    def leave(flow, t, name):
+        _npk(sess, flow, t, fr.server_move(name, 50, 60))
+        flow.last = t
+        sess.flow_close(flow)
+
+    f1 = conn(50001, _T0, [_st.pack("<HIBii", rrf.P_LOOK, ME, 0, 4064, 0), fr.hp(90000, rrf.SP_MAXHP),
+                           fr.party_member(ME, "Aria", "prontera", 4064, 140), n_total(22, _N140)])
+    _npk(sess, f1, _T0 + 1.0, fr.spawn(MOB, "mob", 1002, "Poring"))
+    _npk(sess, f1, _T0 + 1.5, fr.vanish(MOB))
+    _npk(sess, f1, _T0 + 1.5, n_exp(ME, 5000))
+    _npk(sess, f1, _T0 + 1.5, n_total(1, 105000))
+    _npk(sess, f1, _T0 + 2.0, n_exp(ME, _N140))
+    _npk(sess, f1, _T0 + 2.0, _st.pack("<HHi", rrf.P_PARAM, rrf.SP_BASELEVEL, 141))
+    _npk(sess, f1, _T0 + 2.0, n_total(22, _N141))
+    _npk(sess, f1, _T0 + 2.0, n_total(1, 105000))
+    sess.tick(_T0 + 2.5)
+    leave(f1, _T0 + 3.0, "prt_fild08")
+    f2 = conn(50002, _T0 + 3.2, [fr.hp(95000, rrf.SP_MAXHP), fr.party_member(ME, "Aria", "prt_fild08", 4064, 141),
+                                 n_total(22, _N141)])
+    _npk(sess, f2, _T0 + 4.0, n_exp(ME, _N141))
+    _npk(sess, f2, _T0 + 4.0, _st.pack("<HHi", rrf.P_PARAM, rrf.SP_BASELEVEL, 142))
+    _npk(sess, f2, _T0 + 4.0, n_total(22, _N142))
+    _npk(sess, f2, _T0 + 4.0, n_total(1, 105000))
+    sess.tick(_T0 + 4.5)
+    leave(f2, _T0 + 5.0, "izlude")
+    f3 = conn(50003, _T0 + 5.2, [fr.hp(97000, rrf.SP_MAXHP), fr.party_member(ME, "Aria", "izlude", 4064, 142),
+                                 n_total(22, _N142)])
+    _npk(sess, f3, _T0 + 6.0, n_exp(ME, 700))
+    _npk(sess, f3, _T0 + 6.0, n_total(1, 105700))
+    sess.tick(_T0 + 6.5)
+    sess.close()
+    return sess, out
+
+
+_ms, _dir_m = _moving_session()
+check(len(_ms.sessions) == 1 and _ms.sessions[0].state.map == "izlude" and _ms.sessions[0].state.base_level == 142
+      and _ms.sessions[0].state.start_map == "prontera" and _ms.sessions[0].state.start_level == 140,
+      "rede: três conexões (um servidor de mapa por mapa) são uma sessão só, e ela sabe onde e em que nível começou "
+      "-> %s" % [(s.state.map, s.state.start_map, s.state.base_level, s.state.start_level) for s in _ms.sessions])
+if _ms.sessions:
+    _pm = _ms.sessions[0].path
+    _bm = open(_pm, "rb").read()
+    _hm = rrf.Header(_bm)
+    _sm = rrf.Session(_hm, _bm)
+    check(_sm.map == "prontera" and _sm.base_level == 140 and _sm.base_exp == 100000 and _sm.next_exp == _N140
+          and _sm.stats.get("maxhp") == 90000 and _sm.job == 4064 and (meter.net_first(_pm) or {}).get("comeco") == 1,
+          "rede: o cabeçalho do arquivo fica com o COMEÇO da sessão (mapa, nível, XP, XP do nível, HP) depois de duas "
+          "trocas de servidor de mapa -> %s %s %s %s %s" % (_sm.map, _sm.base_level, _sm.base_exp, _sm.next_exp,
+                                                            _sm.stats.get("maxhp")))
+    _rfm = meter.ReplayFile(_pm, 15000)
+    _rfm.poll(max_bytes=1 << 30)
+    _cm = _rfm.combat
+    check([lv for _t, lv in _cm.level_ups] == [141, 142] and [m for _a, _b, m in _cm.map_spans()] ==
+          ["prontera", "prt_fild08", "izlude"] and xpmod.level_at(_cm, 1000) == 140 and xpmod.level_at(_cm, 4500) == 142
+          and not _cm.net_head_late,
+          "rede: lida depois de acabar, a sessão tem as duas subidas de nível e os três mapas na ordem -> %s %s"
+          % (_cm.level_ups, [m for _a, _b, m in _cm.map_spans()]))
+    # a mesma sessão como as capturas até a 2.3.0 a gravavam: o cabeçalho com o mapa, o nível e a XP do FIM, e o
+    # diário sem a marca. O leitor conserta pelo que o fluxo traz
+    _old_dir = tempfile.mkdtemp(prefix="rmnet_old_")
+    _old = os.path.join(_old_dir, "Rede_antiga.rrf")
+    _ev_old = [(1500, n_exp(ME, 5000)), (1500, n_total(1, 105000)), (1600, n_total(22, _N140)),
+               (2000, n_exp(ME, _N140)), (2000, _st.pack("<HHi", rrf.P_PARAM, rrf.SP_BASELEVEL, 141)),
+               (2000, n_total(22, _N141)), (2000, n_total(1, 105000)),
+               (3000, fr.server_move("prt_fild08", 50, 60)),
+               (4000, _st.pack("<HHi", rrf.P_PARAM, rrf.SP_BASELEVEL, 142)), (4000, n_total(22, _N142)),
+               (5000, fr.server_move("izlude", 50, 60)), (6000, n_exp(ME, 700)), (6000, n_total(1, 105700))]
+    with open(_old, "wb") as _fh:
+        _fh.write(fr.build(ME, _ev_old, player="Aria", map_name="izlude", xp=(777, 105000, _N142))[0])
+    with open(_old[:-4] + meter.NET_LOG_EXT, "w", encoding="utf-8") as _fh:
+        _fh.write(json.dumps({"t": 0, "e": "inicio", "versao": 1, "inicio_no_meio": False}) + "\n")
+    _rfo = meter.ReplayFile(_old, 15000)
+    _rfo.poll(max_bytes=1 << 30)
+    _co = _rfo.combat
+    check(_rfo.session.base_level == 140 and [lv for _t, lv in _co.level_ups] == [141, 142]
+          and _rfo.session.base_exp == 100000 and _rfo.session.next_exp == _N140
+          and [m for _a, _b, m in _co.map_spans()] == ["", "prt_fild08", "izlude"],
+          "rede: sessão gravada até a 2.3.0 (cabeçalho com o nível 240, o mapa e a XP do fim): o leitor acha o nível "
+          "e a XP do começo pelo fluxo, e o mapa de antes da primeira troca fica sem nome em vez de errado -> %s %s %s %s"
+          % (_rfo.session.base_level, _co.level_ups, _rfo.session.base_exp, [m for _a, _b, m in _co.map_spans()]))
+    # ...e com um teleporte dentro do mapa antes da primeira troca, o mapa do começo é o do teleporte
+    with open(_old, "wb") as _fh:
+        _fh.write(fr.build(ME, [(500, fr.map_move("moc_fild01", 10, 10))] + _ev_old, player="Aria", map_name="izlude",
+                           xp=(777, 105000, _N142))[0])
+    _rfo = meter.ReplayFile(_old, 15000)
+    _rfo.poll(max_bytes=1 << 30)
+    check([m for _a, _b, m in _rfo.combat.map_spans()] == ["moc_fild01", "prt_fild08", "izlude"]
+          and len(_rfo.combat.teleports) == 1,
+          "rede: sessão antiga: o teleporte antes da primeira troca diz o mapa do começo -> %s"
+          % [m for _a, _b, m in _rfo.combat.map_spans()])
+    # ...e a cópia SEM o diário (compartilhada): a XP do nível do primeiro aviso diz o nível do começo pela tabela
+    # da classe, e o cabeçalho com nível maior mostra que é uma captura antiga (o mapa do começo fica sem nome)
+    _N238, _N239 = xpmod.table_need(4302, 238), xpmod.table_need(4302, 239)
+    _lone = os.path.join(_old_dir, "Rede_sozinha.rrf")
+    with open(_lone, "wb") as _fh:
+        _fh.write(fr.build(ME, [(100, n_total(22, _N238)), (1500, n_exp(ME, 5000)), (1500, n_total(1, 105000)),
+                                (3000, fr.server_move("prt_fild08", 50, 60)), (3100, n_total(22, _N238)),
+                                (4000, _st.pack("<HHi", rrf.P_PARAM, rrf.SP_BASELEVEL, 239)),
+                                (4000, n_total(22, _N239)), (5000, fr.server_move("izlude", 50, 60))],
+                           player="Aria", map_name="izlude", xp=(777, 105000, _N239))[0])
+    _rfl = meter.ReplayFile(_lone, 15000)
+    _rfl.poll(max_bytes=1 << 30)
+    check(_rfl.session.base_level == 238 and _rfl.combat.level_ups == [(4000, 239)] and _rfl.combat.net_old
+          and [m for _a, _b, m in _rfl.combat.map_spans()] == ["", "prt_fild08", "izlude"]
+          and _rfl.session.next_exp == _N238 and _rfl.session.base_exp == 100000,
+          "rede: cópia sem diário de uma captura antiga: a XP do nível do primeiro aviso acha o nível do começo -> "
+          "%s %s %s" % (_rfl.session.base_level, _rfl.combat.level_ups, [m for _a, _b, m in _rfl.combat.map_spans()]))
+    # o cabeçalho certo (o nível confere com a XP do nível) não muda, e o aviso de nível igual ao do cabeçalho numa
+    # sessão que soube do nível por ele (começada com o jogo aberto) vira a subida de nível
+    with open(_lone, "wb") as _fh:
+        _fh.write(fr.build(ME, [(1500, n_exp(ME, 5000)), (1500, n_total(1, 105000)),
+                                (4000, _st.pack("<HHi", rrf.P_PARAM, rrf.SP_BASELEVEL, 240)),
+                                (5000, fr.server_move("izlude", 50, 60))],
+                           player="Aria", map_name="prontera", xp=(777, 100000, 5))[0])
+    _rfl = meter.ReplayFile(_lone, 15000)
+    _rfl.poll(max_bytes=1 << 30)
+    check(_rfl.session.base_level == 239 and _rfl.combat.level_ups == [(4000, 240)] and not _rfl.combat.net_old
+          and [m for _a, _b, m in _rfl.combat.map_spans()] == ["prontera", "izlude"],
+          "rede: o primeiro aviso de nível igual ao do cabeçalho é a subida para ele (o servidor só manda o nível "
+          "quando sobe) -> %s %s" % (_rfl.session.base_level, _rfl.combat.level_ups))
+    shutil.rmtree(_old_dir, ignore_errors=True)
+shutil.rmtree(_dir_m, ignore_errors=True)
+# quem grava muda de classe na gravação (a 4ª classe no 200): vale daí em diante; montaria não é troca de classe
+_cj = combat_of(fr.build(ME, [(1000, _st.pack("<HIBii", rrf.P_LOOK, ME, 0, 4086, 0)),
+                              (2000, _st.pack("<HIBii", rrf.P_LOOK, ME, 0, 4253, 0)),
+                              (3000, _st.pack("<HIBii", rrf.P_LOOK, OTHER, 0, 4252, 0))], player="Aria")[0])
+_cj0 = _cj.session.job
+_cj.session.job = 4064
+for _t, _p in ((1000, _st.pack("<HIBii", rrf.P_LOOK, ME, 0, 4086, 0)), (2000, _st.pack("<HIBii", rrf.P_LOOK, ME, 0, 4253, 0)),
+               (3000, _st.pack("<HIBii", rrf.P_LOOK, OTHER, 0, 4252, 0))):
+    _cj.handle(_t, rrf.P_LOOK, _p)
+check(_cj.session.job == 4253 and _cj.job_log == [(2000, 4064, 4253)],
+      "classe: a troca de classe de quem grava no meio da gravação vale (3ª -> 4ª); o Madogear e a classe dos outros "
+      "não mudam nada -> %s %s" % (_cj.session.job, _cj.job_log))
+
 import netrun as _netrun  # noqa: E402
 _dir_r = tempfile.mkdtemp(prefix="rmnet_resume_")
 _conn = ["192.168.0.2", 50001, "172.65.1.1", 10017]
@@ -10121,6 +10768,62 @@ for _n, _p in enumerate([fr.pickup(5, PET_FOOD, 25), fr.pickup(6, 501, 3), fr.it
 check(_bag_big.bag == _bag_small.bag and _bag_small.bag_count(PET_FOOD) == 23 and _bag_small.bag_count(502) == 1,
       "mascotes de todos os jogos: a bolsa leve faz as contas da bolsa do leitor completo -> %s" % _bag_small.bag)
 
+# --- a lista da bolsa de novo (2026-12-13; o usuário: "O alerta de comida do pet está aparecendo em 100 unidades?").
+# O servidor manda a bolsa de novo a cada mapa carregado, com outros índices: a ração que estava no 31 passa para o
+# 20 e um item novo cai no 31. Sem ler a lista, a conta da ração ia a zero com 260 na bolsa
+_bl_big, _bl_small = prodmod.Tracker(ME), petmod.Bag()
+for _b in (_bl_big, _bl_small):
+    _b.set_bag({31: (PET_FOOD, 260), 3: (501, 10)})
+_bl_seq = (fr.inv_list([(0, 501, 10), (20, PET_FOOD, 260)], [(1, 2301, True), (2, 1201, False)])
+           + [fr.pickup(31, 23899, 5), fr.item_del(20, 1)]
+           + fr.inv_list([(0, 999, 7)], kind=2)             # a lista do armazém não é a bolsa
+           + [fr.item_throw(0, 4)])
+for _n, _p in enumerate(_bl_seq):
+    _bl_big.feed(1000 + _n, struct.unpack_from("<H", _p)[0], _p)
+    _bl_small.feed(struct.unpack_from("<H", _p)[0], _p)
+check(_bl_big.bag_count(PET_FOOD) == 259 and _bl_big.bag_count(23899) == 5 and _bl_big.bag_count(501) == 6
+      and _bl_big.bag_count(999) == 0 and _bl_big.bag_count(1201) == 1 and _bl_big.bag_count(2301) == 0
+      and _bl_big.bag == _bl_small.bag and _bl_big.bag_known and _bl_small.bag_known,
+      "bolsa: a lista que o servidor manda de novo vale (índices novos), a do armazém não, o item largado sai e o "
+      "equipamento vestido fica de fora -> %s" % _bl_big.bag)
+check(rrf.INV_PACKETS <= rrf.WANTED and rrf.INV_PACKETS <= rrf.PROD_PACKETS and rrf.INV_PACKETS <= petmod.LIGHT_PACKETS
+      and rrf.P_ITEM_THROW in rrf.PROD_PACKETS and rrf.P_ITEM_THROW in petmod.LIGHT_PACKETS,
+      "bolsa: os pacotes da lista chegam ao leitor completo e ao leve")
+# a sessão pega no meio do jogo: a bolsa só tem o que entrou desde então (não vale para a comida) até a lista chegar
+_c_mid = combat_of(fr.build(ME, [(0, _pet_info("Bolinha", 87, 60, 500)), (100, fr.pickup(4, 501, 3))], player="Aria")[0])
+_c_mid2 = combat_of(fr.build(ME, [(0, _pet_info("Bolinha", 87, 60, 500)), (100, fr.pickup(4, 501, 3))]
+                             + [(200, _p) for _p in fr.inv_list([(0, 501, 3), (1, PET_FOOD, 120)])]
+                             + [(300, fr.item_del(1, 1))], player="Aria")[0])
+check(_c_mid.prod.bag and not _c_mid.prod.bag_known and uipet.food_left(_c_mid, _pm) is None
+      and _c_mid2.prod.bag_known and uipet.food_left(_c_mid2, _pm) == (PET_FOOD, 119),
+      "mascote: na sessão pega no meio do jogo não há conta de comida (nem aviso) até o servidor mandar a bolsa")
+
+# --- as cópias que o programa abre de si mesmo nascem independentes (2026-12-13: o erro ao fechar, "No module named
+# 'unicodedata'": a cópia rodava da pasta temporária do programa principal, apagada quando ele fecha)
+import selfrun as selfmod  # noqa: E402
+_was_frozen = getattr(sys, "frozen", None)
+_env_src = selfmod.env()
+sys.frozen = True
+try:
+    _env_exe = selfmod.env()
+    with selfmod.inherited():
+        _in_env = os.environ.get(selfmod.KEY)
+    _after_env = os.environ.get(selfmod.KEY)
+finally:
+    if _was_frozen is None:
+        del sys.frozen
+    else:
+        sys.frozen = _was_frozen
+check(selfmod.KEY not in _env_src and _env_exe.get(selfmod.KEY) == "1" and _in_env == "1" and _after_env is None
+      and selfmod.KEY not in os.environ and selfmod.check("x")[0],
+      "cópia do programa: no pacote ela nasce com o ambiente zerado (pasta temporária própria); no código-fonte, nada muda")
+import inspect as _insp  # noqa: E402
+import dropfill as _dfmod, learnfolder as _lfmod, netrun as _nrmod, nettest as _ntmod  # noqa: E402,E401
+check(all("env=selfrun.env()" in _insp.getsource(_f) for _f in (_dfmod.start, _lfmod.start, _nrmod.start, _ntmod.spawn))
+      and "subprocess.Popen(args, close_fds=True, env=selfrun.env())" in _src5
+      and "selfrun.inherited()" in _insp.getsource(_nrmod.start),
+      "cópia do programa: toda abertura de outra cópia (captura, relatório, leituras, idioma) pede o ambiente zerado")
+
 
 from i18n import _ as _tr10  # noqa: E402
 
@@ -10146,8 +10849,9 @@ with tempfile.TemporaryDirectory() as _tp:
     _filler = [(1000 + i * 40, fr.skill_damage(ME, 30000, 100 + i)) for i in range(400)]
     _pa, _ka, _ba = _live_rec(_tp, 1, [(100, fr.pickup(5, PET_FOOD, 25)), (200, _pet_info("Bolinha", 87, 59, 748)),
                                       (210, _pet_state(0, 0)), (57200, _pet_state(2, 58))] + _filler, 100000, "Aria")
-    _pb2, _kb, _bb = _live_rec(_tp, 2, [(100, fr.pickup(7, PET_FOOD, 13)), (200, _pet_tok(99, 81, 913)),
-                                       (57200, _pet_state(2, 80))], 70000, "Bruna")
+    # (a bolsa de Bruna vem na lista que o servidor manda: só com o que entrou depois, a comida não é conhecida)
+    _pb2, _kb, _bb = _live_rec(_tp, 2, [(100, _p) for _p in fr.inv_list([(7, PET_FOOD, 13)])]
+                               + [(200, _pet_tok(99, 81, 913)), (57200, _pet_state(2, 80))], 70000, "Bruna")
     _pc, _kc, _bc = _live_rec(_tp, 3, [(1000, fr.skill_damage(ME, 30000, 500))], 40000, "Caio")
     _pd, _kd, _bd = _live_rec(_tp, 4, [(5000, _pet_state(2, 45)), (65000, _pet_state(2, 44))], 80000, "")
     _ps = petmod.Peers(threaded=False)
@@ -10461,6 +11165,21 @@ _rec6.append(_w6.recording(time.time()))
 check(_rec6 == [True, False, True],
       "rodapé: a sessão da rede que a captura fechou não está mais gravando; a que segue aberta está, mesmo parada "
       "-> %s" % _rec6)
+# (2.4.0) o relógio da gravação que o widget segue: anda com o tempo que passou desde a última leitura com dado, no
+# máximo 13 s (parado, o jogo manda um pacote a cada 12 s), e volta ao último registro quando ela para
+_c6 = _w6.file.combat
+_t6 = time.time()
+_base6 = _c6.last_rec
+_ck6 = [_c6.now == _base6]
+_w6.last_change = _t6 - 4.0
+_ck6 += [bool(_w6.run_clock(_t6)), _c6.now - _base6]
+_w6.last_change = _t6 - 60.0
+_ck6 += [bool(_w6.run_clock(_t6)), _c6.now - _base6, bool(_w6.run_clock(_t6))]
+_w6.net_live, _w6.net_closed = set(), {_k6}
+_ck6 += [bool(_w6.run_clock(_t6)), _c6.now == _base6, bool(_w6.run_clock(_t6))]
+check(_ck6 == [True, True, 4000, True, 13000, False, True, True, False],
+      "relógio da gravação que o widget segue: anda sozinho até 13 s além do último pacote e volta quando ela para "
+      "-> %s" % _ck6)
 shutil.rmtree(_tmp6, ignore_errors=True)
 # --- todo texto da interface tem tradução -------------------------------------
 import ast  # noqa: E402

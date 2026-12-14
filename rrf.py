@@ -462,7 +462,15 @@ P_STARSKILL = 0x020E       # ZC_STARSKILL: alvo da Oposição (monstro no byte 2
 P_QUEST_DONE = 0x02B4      # ZC_DEL_QUEST: missão concluída ou entregue (id no byte 2)
 P_QUEST_HUNT = 0x0AFE      # ZC_UPDATE_MISSION_HUNT: progresso de caça das missões (a cada abate que conta)
 P_QUEST_ADD = 0x0B0C       # missão recebida (id no byte 2); a espera do Lanche do Diabo nasce na entrega do lanche
+P_QUEST_LIST = 0x0AFF      # ZC_ALL_QUEST_LIST: as missões em andamento com os objetivos de caça (ao entrar no mapa)
+P_QUEST_GOALS = 0x08FE     # ZC_HUNTING_QUEST_INFO: a meta de cada objetivo da missão recém-aceita (junto com 0x0b0c)
 P_ITEM_DEL = 0x07FA        # ZC_DELETE_ITEM_FROM_BODY: item saiu da bolsa (entregue a um NPC, gasto): tipo, índice, qtd.
+P_ITEM_THROW = 0x00AF      # ZC_ITEM_THROW_ACK: item saiu da bolsa por ter sido largado no chão: índice, quantidade
+# A lista da bolsa. O servidor manda de novo a cada mapa carregado (começo, itens, equipamentos, fim; o carrinho e o
+# armazém usam os mesmos pacotes com outro tipo) e os índices mudam de uma lista para a outra: quem conta a bolsa só
+# pelo que entra e sai desde o começo da gravação se perde (2026-12-13: a ração do mascote "sumia" com 260 na bolsa)
+P_INV_START, P_INV_NORMAL, P_INV_EQUIP, P_INV_END = 0x0B08, 0x0B09, 0x0B39, 0x0B0B
+INV_PACKETS = frozenset((P_INV_START, P_INV_NORMAL, P_INV_EQUIP, P_INV_END))
 P_NPC_SAY = 0x00B4         # ZC_SAY_DIALOG: fala de NPC (nas instâncias vem como chave, \x1cCHAVE\x1dARG\x1c)
 P_SPRITE = 0x01B0          # ZC_SPRITE_CHANGE: monstro trocou de forma (ex.: Aquila em sobrecarga = 21588)
 P_EFFECT = 0x01F3          # efeito especial numa unidade
@@ -549,7 +557,8 @@ P_UI = 0x08AE
 P_CHAT_SELF = 0x008E       # ZC_NOTIFY_PLAYERCHAT: o que quem grava falou no chat ("Nome : texto")
 CRAFT_PACKETS = P_CRAFT_LIST | SHOP_PACKETS | {P_CRAFT_RESULT, P_MSG_SKILL, P_CART_OUT, P_STORE_OUT, P_LONGPARAM}
 # (0x01A3, o mascote comeu: a ração que saiu da bolsa não é material de criação)
-PROD_PACKETS = CRAFT_PACKETS | {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37, P_UI, P_CHAT_SELF, P_MOVE_SELF, 0x01A3}  # o que
+PROD_PACKETS = (CRAFT_PACKETS | INV_PACKETS |
+                {P_SKILL_LIST, 0x07FA, 0x0B41, 0x0A37, P_UI, P_CHAT_SELF, P_MOVE_SELF, 0x01A3, P_ITEM_THROW})  # o que
                                                                                                     # production.Tracker lê
 # --- o que só a rede traz (a captura de rede, netsession.py): o gravador do jogo não escreve estes pacotes no .rrf.
 # Medidos em 2026-11/12 nas capturas do Wireshark e ao vivo
@@ -647,7 +656,8 @@ WANTED = NET_PACKETS | STAT_PACKETS | DAMAGE_PACKETS | SPAWN_PACKETS | SKILL_USE
     P_OPTION, P_EFFECT, P_RESURRECT, P_SPRITE, P_STARSKILL, P_QUEST_DONE, P_QUEST_HUNT, P_GROUND_GONE,
     P_GROUND_SKILL, P_BROADCAST, P_QUEST_ADD, P_ITEM_DEL, P_NPC_SAY, P_MONSTER_INFO, P_DEVOTION, P_GROUP_EXP,
     P_GROUP_EXP2, P_PARTY_MEMBER, P_PARTY_LIST, P_PARTY_POS, P_PARTY_LEAVE, P_MVP_EXP, P_MSG, P_MSG_VALUE, P_NAME_ALL, P_LOOK,
-    P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO, P_UI, P_CHAT_SELF} | CRAFT_PACKETS | PET_PACKETS
+    P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO, P_UI, P_CHAT_SELF, P_ITEM_THROW, P_QUEST_LIST,
+    P_QUEST_GOALS} | CRAFT_PACKETS | PET_PACKETS | INV_PACKETS
 
 
 def parse_boss_info(d):
@@ -974,18 +984,82 @@ def skill_use_level(pid, d):
 
 
 def parse_quest_hunt(d):
-    """0x0afe: progresso de caça -> [(missão, id da caça, meta, contagem)]. Cada entrada tem 16 bytes: missão,
-    id da caça, tipo do alvo, meta e contagem (ex.: Jantar do Diabo 5964, meta 1000)."""
+    """0x0afe: progresso de caça -> [(missão, id da caça, ordem do objetivo, meta, contagem)]. Cada entrada tem 16
+    bytes. No LATAM o id da caça é o da missão e o 3º campo é a ordem do objetivo dentro dela (1, 2, 3): a missão
+    de dois monstros manda um pacote para cada um, com o mesmo id (medido em 2026-12: guardadas só pelo id, uma
+    contagem apagava a outra e a linha da missão pulava entre as duas). O pacote vem vazio no abate que não conta."""
     try:
         n = struct.unpack_from("<H", d, 4)[0]
         out = []
         for i in range(n):
             if 6 + 16 * i + 16 <= len(d):
-                quest, ident, _kind, goal, count = struct.unpack_from("<IIIHH", d, 6 + 16 * i)
-                out.append((quest, ident, goal, count))
+                quest, ident, order, goal, count = struct.unpack_from("<IIIHH", d, 6 + 16 * i)
+                out.append((quest, ident, order, goal, count))
         return out
     except struct.error:
         return []
+
+
+def _quest_place(raw):
+    """O campo do nome do alvo (24 bytes) nos pacotes de missão: o servidor manda o monstro como um código entre
+    dois 0x1c (o cliente troca pelo nome no idioma dele; o id vem ao lado) ou, no objetivo que vale qualquer monstro
+    de um mapa, o nome do mapa. Devolve o mapa ou None."""
+    raw = raw.split(b"\0")[0]
+    if not raw or raw[:1] == b"\x1c":
+        return None
+    try:
+        return raw.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+
+
+def parse_quest_list(d):
+    """0x0aff: as missões em andamento -> [(missão, [(id da caça, ordem, monstro, contagem, meta, mapa ou None)])],
+    só as que têm objetivo de caça. Cada missão tem 15 bytes (id, ativa, início, fim, nº de objetivos) e cada objetivo
+    48 (id da caça, ordem, tipo, monstro, nível mínimo e máximo, contagem, meta, nome com 24). Vem em páginas de 51
+    missões a cada entrada no servidor de mapa. Pacote que não fecha na conta (outro formato): []."""
+    try:
+        total = struct.unpack_from("<I", d, 4)[0]
+        at, out = 8, []
+        for _i in range(total):
+            quest, _active, _t0, _t1, n = struct.unpack_from("<IBIIH", d, at)
+            at += 15
+            objs = []
+            for _k in range(n):
+                ident, order, _kind, mob, _lo, _hi, count, goal = struct.unpack_from("<IIIIHHHH", d, at)
+                objs.append((ident, order, mob, count, goal, _quest_place(d[at + 24:at + 48])))
+                at += 48
+            if objs:
+                out.append((quest, objs))
+        return out if at == len(d) else []
+    except struct.error:
+        return []
+
+
+def parse_quest_add(d):
+    """0x0b0c: missão recebida -> (missão, [(id da caça, ordem, monstro, contagem, mapa ou None)]). O pacote tem
+    tamanho fixo (155) com lugar para 3 objetivos de 46 bytes: os de 0x0aff sem a meta, que vem em 0x08fe."""
+    try:
+        quest, _active, _t0, _t1, n = struct.unpack_from("<IBIIH", d, 2)
+        objs = []
+        for k in range(min(n, 3)):
+            at = 17 + 46 * k
+            ident, order, _kind, mob, _lo, _hi, count = struct.unpack_from("<IIIIHHH", d, at)
+            objs.append((ident, order, mob, count, _quest_place(d[at + 22:at + 46])))
+        return quest, objs
+    except struct.error:
+        return None
+
+
+def parse_quest_goals(d):
+    """0x08fe: as metas dos objetivos da missão recém-aceita -> [(missão, monstro, meta, contagem)] (12 bytes cada)."""
+    out = []
+    try:
+        for at in range(4, len(d) - 11, 12):
+            out.append(struct.unpack_from("<IIHH", d, at))
+    except struct.error:
+        pass
+    return out
 
 
 TICK_AT = {P_ACT_LEGACY: 10, P_ACT3: 10, P_ACT3_NEW: 10, P_SKILL: 12}    # relógio do servidor nos pacotes de dano
@@ -1383,6 +1457,66 @@ def parse_pickup_action(pid, d):
         return struct.unpack_from("<II", d, 2)
     except (KeyError, IndexError, struct.error):
         return None
+
+
+def inv_list(cur, pid, d):
+    """A lista da bolsa que chega no meio da gravação (INV_PACKETS), pacote a pacote: `cur` é a lista em montagem
+    ({slot: [item, quantidade]}) ou None; devolve (lista em montagem, lista pronta ou None). Só a do tipo 0 (a bolsa);
+    o equipamento vestido fica de fora, como no cabeçalho da gravação (production.bag_at_start)."""
+    if pid == P_INV_START:
+        return ({} if len(d) >= 5 and d[4] == 0 else None), None
+    if cur is None:
+        return None, None
+    if pid == P_INV_NORMAL:
+        if len(d) > 5 and d[4] == 0:
+            for o in range(5, len(d) - 33, 34):
+                idx, item, _kind, qty = struct.unpack_from("<hIBh", d, o)
+                if item > 0 and qty > 0 and idx >= 2:
+                    cur[idx - 2] = [item, qty]
+    elif pid == P_INV_EQUIP:
+        if len(d) > 5 and d[4] == 0:
+            for o in range(5, len(d) - 67, 68):
+                idx, item, _kind, _loc, wear = struct.unpack_from("<hIBII", d, o)
+                if item > 0 and idx >= 2 and not wear:
+                    cur[idx - 2] = [item, 1]
+    elif pid == P_INV_END and len(d) >= 3 and d[2] == 0:
+        return None, cur
+    return cur, None
+
+
+def inv_items(cur, pid, d):
+    """A mesma lista (INV_PACKETS) com cada item inteiro: `cur` é a lista em montagem ({slot: Item}) ou None; devolve
+    (lista em montagem, lista pronta ou None). O equipamento vestido entra, com `location` = onde está vestido (0 = na
+    bolsa); refino, grau, cartas e opções vêm como no cabeçalho da gravação (items_at_start)."""
+    if pid == P_INV_START:
+        return ({} if len(d) >= 5 and d[4] == 0 else None), None
+    if cur is None:
+        return None, None
+    try:
+        if pid == P_INV_NORMAL:
+            if len(d) > 5 and d[4] == 0:
+                for o in range(5, len(d) - 33, 34):
+                    idx, item, _kind, qty, wear = struct.unpack_from("<hIBhI", d, o)
+                    if item > 0 and qty > 0 and idx >= 2:
+                        cur[idx - 2] = Item(idx - 2, item, 0, 0, struct.unpack_from("<4i", d, o + 13), (), wear)
+        elif pid == P_INV_EQUIP:
+            if len(d) > 5 and d[4] == 0:
+                for o in range(5, len(d) - 67, 68):
+                    idx, item, _kind, _loc, wear = struct.unpack_from("<hIBII", d, o)
+                    if item <= 0 or idx < 2:
+                        continue
+                    options = []
+                    for i in range(5):
+                        oid, val, param = struct.unpack_from("<HhB", d, o + 40 + i * 5)
+                        if oid:
+                            options.append((oid, val, param))
+                    cur[idx - 2] = Item(idx - 2, item, d[o + 65], d[o + 66], struct.unpack_from("<4i", d, o + 15),
+                                        options, wear)
+        elif pid == P_INV_END and len(d) >= 3 and d[2] == 0:
+            return None, cur
+    except struct.error:
+        pass
+    return cur, None
 
 
 def parse_item_del(d):

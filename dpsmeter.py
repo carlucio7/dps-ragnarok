@@ -42,6 +42,7 @@ import droprate
 import dropfill
 import production
 import quests
+import selfrun
 import session
 import sounds
 import testes
@@ -405,6 +406,13 @@ DEFAULTS = {
 
 
 # ---------------------------------------------------------------- utilidades
+
+def label_tail(text, most=9):
+    """O fim do rótulo que continua à vista quando ele é cortado (clip_text): a última palavra, se for curta. Os
+    títulos das missões costumam mudar só no fim ("Vingança de Silvano I" e "II")."""
+    head, _sep, last = text.rpartition(" ")
+    return (" " + last) if head and 0 < len(last) <= most else ""
+
 
 def short_path(path, keep=2):
     """C:\Gravity\Ragnarok\Replay -> …\Ragnarok\Replay (cabe no widget)."""
@@ -1163,6 +1171,7 @@ class DpsApp(class_scenes.ClassScenes):
         try:
             if self.watcher.poll(now):
                 self.dirty = True
+            self.watcher.run_clock(now)           # sem pacote novo, o relógio da gravação anda sozinho
         except Exception:  # noqa: BLE001 - um replay estranho nao pode derrubar o widget
             self.log_error(*sys.exc_info())
         self.check_follow()
@@ -1465,10 +1474,18 @@ class DpsApp(class_scenes.ClassScenes):
             fixed = {p[3:] for p in (self.cfg.get("pins") or []) if p.startswith("fx:")}
             show = {"%s:%d" % (t["kind"], t["id"]): t["show"] for t in trackers}
             self.fx_closed &= {r["key"] for r in rows}        # acabou: na próxima vez o cartão volta
-            self.pinned_fx = {r["key"]: r for r in rows if r["key"] in fixed}
-            rest = [r for r in rows if r["key"] not in fixed]
-            self.fx_cards = [r for r in rest if show.get(r["key"]) == "card"]
-            self.tracker_rows = [r for r in rest if show.get(r["key"]) != "card" or r["key"] in self.fx_closed]
+            # (a chave do efeito na lista: o item que vira invocação tem uma linha por invocação viva; na faixa
+            # fixa vai a que acaba antes, e as outras seguem como contadores)
+            of = cards.tracker_key
+            pinned = {}
+            for r in rows:
+                if of(r) in fixed and of(r) not in pinned:
+                    pinned[of(r)] = r
+            self.pinned_fx = pinned
+            taken = {id(r) for r in pinned.values()}
+            rest = [r for r in rows if id(r) not in taken]
+            self.fx_cards = [r for r in rest if show.get(of(r)) == "card"]
+            self.tracker_rows = [r for r in rest if show.get(of(r)) != "card" or r["key"] in self.fx_closed]
             mob = next((r["mob"] for r in self.fx_cards if r.get("mob")), None)
             if mob:                               # o desenho do monstro do cartão carrega em outra thread
                 sprites.MONSTERS.start(clientdata.NAMES.grf)
@@ -1487,7 +1504,8 @@ class DpsApp(class_scenes.ClassScenes):
 
     def draw_trackers(self):
         """Contadores dos efeitos acompanhados, no pé das linhas: o nome, em quem está e o tempo que falta, com a
-        barra esvaziando. Sem duração conhecida mostra há quanto tempo está ativo. Quando acaba, pisca "acabou"."""
+        barra esvaziando. Sem duração conhecida mostra há quanto tempo está ativo; o item sem efeito que dura mostra
+        quantos há na bolsa. Quando acaba, pisca "acabou"."""
         n = self.tracker_n = self.tracker_count()
         if not n:
             return
@@ -1502,18 +1520,17 @@ class DpsApp(class_scenes.ClassScenes):
             y0 = top + i * ROW_H * s
             y1 = y0 + (ROW_H - 3) * s
             ended = r.get("ended") is not None
-            left = r.get("left")
+            soon = not ended and cards.soon(r)
             if ended:
                 col = "#ef4444"
-            elif left is not None and left < 3000:
+            elif soon:
                 col = "#f59e0b"
             else:
                 col = t["accent"] if r["where"] == "target" else "#22c55e"
-            frac = 1.0
             if ended:
                 frac = 1.0 if self.phase < 4 else 0.0          # pisca
-            elif left is not None and r.get("total"):
-                frac = max(0.0, min(1.0, left / float(r["total"])))
+            else:
+                frac = cards.frac(r)
             c.create_polygon(round_rect_pts(x0, y0, x1, y1, 4 * s), smooth=True, fill=mix(t["bg"], col, 0.13),
                              outline="")
             if frac > 0.01:
@@ -1521,7 +1538,7 @@ class DpsApp(class_scenes.ClassScenes):
                                  fill=mix(t["bg"], col, 0.36), outline="")
             cy = (y0 + y1) / 2
             tid = c.create_text(x1 - 7 * s, cy, anchor="e", text=cards.time_text(r), font=self.fonts["num"],
-                                fill=self.readable(col) if (ended or (left is not None and left < 3000)) else t["fg"])
+                                fill=self.readable(col) if (ended or soon) else t["fg"])
             # o bônus do Anel dos Nibelungos vem primeiro, e o Anel depois (é o que some quando não cabe)
             label = cards.short_name(r["name"]) + ((" · " + r["via"]) if r.get("via") else "") + (
                 (" · " + r["target"]) if r.get("target") else "")
@@ -1548,26 +1565,28 @@ class DpsApp(class_scenes.ClassScenes):
         if ended:
             sev, title = "grave", _("%s acabou") % name
         else:
-            sev = "atencao" if left is not None and left < 3000 else ("info" if first["where"] == "target" else "bom")
+            sev = "atencao" if cards.soon(first) else ("info" if first["where"] == "target" else "bom")
             title = name
         lines = []
         if first.get("via"):                       # o bônus do Anel no título e o Anel embaixo
             lines.append((first["via"], CARD_DIM))
         if first.get("target"):
             lines.append(((_("em %s") if first["where"] == "target" else _("de %s")) % first["target"], CARD_DIM))
-        if not ended:
+        if not ended and first.get("count") is not None:
+            lines.append((_("%s na bolsa") % fmt_full(first["count"]), CARD_WHITE))
+        elif not ended:
             lines.append(((_("faltam %s") % cards.time_text(first)) if left is not None else cards.time_text(first),
                           CARD_WHITE))
         for r in rows[1:] + self.tracker_rows:
             gone = r.get("ended") is not None
-            soon = r.get("left") is not None and r["left"] < 3000
-            lines.append(("%s · %s" % (cards.short_name(r["name"]), cards.time_text(r)),
+            soon = cards.soon(r)
+            lines.append((("%s %s" if r.get("count") is not None and not gone else "%s · %s")
+                          % (cards.short_name(r["name"]), cards.time_text(r)),
                           "#f87171" if gone else ("#fbbf24" if soon else CARD_WHITE)))
-        frac = 1.0
         if ended:
             frac = 1.0 if self.phase < 4 else 0.0              # pisca
-        elif left is not None and first.get("total"):
-            frac = max(0.0, min(1.0, left / float(first["total"])))
+        else:
+            frac = cards.frac(first)
         self.draw_card("fxcard", 0, 1, sev, title, lines,
                        first.get("sprite") or (("mob", first["mob"]) if first.get("mob") else None),
                        timer=cards.time_text(first), frac=frac)
@@ -1599,7 +1618,7 @@ class DpsApp(class_scenes.ClassScenes):
             if pinned:
                 self.toggle_pin_stat(key)
             cards.track(self.cfg, kind, ident, on=True, show=mode)
-            self.fx_closed.discard(key[3:])
+            self.fx_closed = {k for k in self.fx_closed if ":".join(k.split(":")[:2]) != key[3:]}
         self.save()
         self.dirty = True
         if self.analysis is not None:
@@ -1607,7 +1626,7 @@ class DpsApp(class_scenes.ClassScenes):
 
     def tracker_menu(self, key):
         m = self.new_menu()
-        kind, _sep, ident = key.partition(":")
+        kind, ident = key.split(":")[:2]          # (a linha de uma invocação tem a invocação depois: "item:ID:monstro")
         seen = self.tracker_rows + self.fx_cards + list(self.pinned_fx.values())
         row = next((r for r in seen if r["key"] == key), None)
         if row is not None:
@@ -1649,15 +1668,17 @@ class DpsApp(class_scenes.ClassScenes):
             self.analysis.refresh(force=True)
 
     def fx_sound_menu(self, parent, t):
-        """Submenu do som de um efeito: quando toca, quantos segundos antes e o tom."""
+        """Submenu do som de um efeito: quando toca, quantos segundos antes (no item que mostra a quantidade, com
+        quantos na bolsa) e o tom."""
         kind, ident = t["kind"], t["id"]
+        stock = cards.item_mode(t) == "stock"
         sm = self.new_menu(parent)
         var = self.keep(tk.StringVar(self.root, t["sound"] or ""))
         sm.add_radiobutton(label=_("Padrão da aba Cartões (%s)") % (
             _("ao acabar") if self.cfg.get("tracker_sound") else _("sem som")), variable=var, value="",
             command=lambda: self.set_fx_option(kind, ident, sound=None))
         for mode in cards.SOUNDS:
-            label = (_("%d s antes de acabar") % t["before"]) if mode == "before" else _(cards.SOUND_TEXT[mode])
+            label = cards.before_text(t) if mode == "before" else _(cards.SOUND_TEXT[mode])
             sm.add_radiobutton(label=label, variable=var, value=mode,
                                command=lambda mode=mode: self.set_fx_option(kind, ident, sound=mode,
                                                                             play=mode != "off"))
@@ -1665,10 +1686,10 @@ class DpsApp(class_scenes.ClassScenes):
         bm = self.new_menu(sm)
         bvar = self.keep(tk.IntVar(self.root, t["before"]))
         for s in sorted(set(cards.BEFORE_CHOICES) | {t["before"]}):
-            bm.add_radiobutton(label="%d s" % s, variable=bvar, value=s,
+            bm.add_radiobutton(label=("%d" if stock else "%d s") % s, variable=bvar, value=s,
                                command=lambda s=s: self.set_fx_option(kind, ident, sound="before", before=s))
         bm.add_command(label=_("Outro…"), command=lambda: self.ask_fx_before(kind, ident))
-        sm.add_cascade(label=_("Quantos segundos antes"), menu=bm)
+        sm.add_cascade(label=_("Com quantos na bolsa") if stock else _("Quantos segundos antes"), menu=bm)
         km = self.new_menu(sm)
         kvar = self.keep(tk.StringVar(self.root, t["snd"]))
         self.add_sound_choices(km, kvar, lambda key: self.set_fx_option(kind, ident, snd=key, play=True))
@@ -1686,8 +1707,10 @@ class DpsApp(class_scenes.ClassScenes):
         kind, ident = t["kind"], t["id"]
         tm = self.new_menu(parent)
         var = self.keep(tk.IntVar(self.root, t["secs"]))
-        tm.add_radiobutton(label=_("A duração que o jogo manda"), variable=var, value=0,
-                           command=lambda: self.set_fx_option(kind, ident, secs=0))
+        mode = cards.item_mode(dict(t, secs=0))
+        tm.add_radiobutton(label=_("A quantidade na bolsa") if mode == "stock" else (
+            _("O tempo de cada invocação") if mode == "summon" else _("A duração que o jogo manda")),
+            variable=var, value=0, command=lambda: self.set_fx_option(kind, ident, secs=0))
         choices = sorted(set(cards.TIMER_CHOICES) | ({t["secs"]} if t["secs"] else set()))
         for s in choices:
             tm.add_radiobutton(label=cards.timer_text(dict(secs=s)), variable=var, value=s,
@@ -1699,8 +1722,10 @@ class DpsApp(class_scenes.ClassScenes):
         """"Quantos segundos antes" com um número digitado (de 1 s a 10 min)."""
         from tkinter import simpledialog
         t = self.fx_tracker(kind, ident)
-        secs = simpledialog.askinteger(_("Segundos antes"), _("Quantos segundos antes de %s acabar o som toca?")
-                                       % cards.short_name(cards.name_of(t)) if t else "",
+        stock = t is not None and cards.item_mode(t) == "stock"
+        ask = _("Com quantos %s na bolsa o som toca?") if stock else _("Quantos segundos antes de %s acabar o som toca?")
+        secs = simpledialog.askinteger(_("Quantidade") if stock else _("Segundos antes"),
+                                       ask % cards.short_name(cards.name_of(t)) if t else "",
                                        parent=self.root, minvalue=1, maxvalue=cards.MAX_BEFORE_S,
                                        initialvalue=(t or {}).get("before") or cards.DEFAULT_BEFORE)
         if secs:
@@ -4873,19 +4898,23 @@ class DpsApp(class_scenes.ClassScenes):
         self.sprite_photos[key] = photo
         return photo
 
-    def clip_text(self, item, text, max_x):
+    def clip_text(self, item, text, max_x, tail=""):
+        """Corta o texto com reticências para ele acabar antes de max_x. `tail`: o fim do texto que continua à vista
+        depois das reticências (label_tail: o título da missão cortado no fim deixava iguais "Formigas de Ferro" e
+        "Formigas de Aço", "Neo Minerais 1" e "2")."""
         c = self.canvas
         if c.bbox(item)[2] <= max_x:
             return
-        lo, hi = 0, len(text)
+        head = text[:len(text) - len(tail)] if tail else text
+        lo, hi = 0, len(head)
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            c.itemconfigure(item, text=text[:mid] + "…")
+            c.itemconfigure(item, text=head[:mid].rstrip() + "…" + tail)
             if c.bbox(item)[2] <= max_x:
                 lo = mid
             else:
                 hi = mid - 1
-        c.itemconfigure(item, text=(text[:lo] + "…") if lo < len(text) else text)
+        c.itemconfigure(item, text=(head[:lo].rstrip() + "…" + tail) if lo < len(head) or tail else text)
 
     def draw_rows(self, snap):
         c, s, t = self.canvas, self.s, self.t
@@ -5100,8 +5129,9 @@ class DpsApp(class_scenes.ClassScenes):
                                  fill=t["bar_me"] if r["me"] and tab == "group" else t["bar"], outline="")
             cy = (y + y1) / 2
             fg = on_color(t["bar"]) if luminance(t["bg"]) < 0.5 else t["fg"]
+            # (strong: o detalhe é a informação da linha, como as contagens da caça, e não fica apagado)
             c.create_text(x1 - 6 * s, cy, anchor="e", text=r["right"], font=self.fonts["small"],
-                          fill=mix(fg, t["muted"], 0.35))
+                          fill=fg if r.get("strong") else mix(fg, t["muted"], 0.35))
             vid = c.create_text(value_x, cy, anchor="e", text=r["value"], font=self.fonts["num"], fill=fg)
             lx = x0 + 7 * s
             if r.get("mob") is not None:       # o clique na faixa do monstro abre e fecha as informações (teste71)
@@ -5120,7 +5150,7 @@ class DpsApp(class_scenes.ClassScenes):
                 lx = bx[2] + 5 * s
             lid = c.create_text(lx, cy, anchor="w", text=r["label"], font=self.fonts["text"],
                                 fill=self.readable(r.get("color")) or fg)
-            self.clip_text(lid, r["label"], c.bbox(vid)[0] - 8 * s)
+            self.clip_text(lid, r["label"], c.bbox(vid)[0] - 8 * s, r.get("tail", ""))
             if r.get("pin"):                   # botão direito na linha: fixar, ocultar...
                 self.hits.insert(0, (("row", r["pin"]), (x0, y, x1, y1)))
             if r.get("act"):                   # linha clicável: o aviso da leitura da XP e o nível (teste56)
@@ -5355,11 +5385,6 @@ class DpsApp(class_scenes.ClassScenes):
             rows.append(dict(label=_("XP de MVP"),
                              value=dec("%.2f%%" % (100.0 * est["mvp_xp"] / nxt_exp)) if nxt_exp else num(est["mvp_xp"]),
                              right=_("%d MVP(s)") % est["mvps"], frac=1.0, me=True))
-        for h in xp.hunts(cb)[:3]:
-            rows.append(dict(label=quests.title(h["quest"]), value=" · ".join("%d/%d" % p for p in h["parts"]),
-                             right=dec("%.0f%%" % (100.0 * h["count"] / h["goal"])) if h["goal"] else "",
-                             frac=min(1.0, h["count"] / float(h["goal"])) if h["goal"] else 0.0, me=False,
-                             pin="quest:%d" % h["quest"]))
         pr = xp.progress(cb, self.cfg)
         prog = meter.level_progress(cb.session)
         if pr is not None and pr["pct"] is not None:   # onde está agora: o último ponto exato + a XP estimada
@@ -5390,15 +5415,35 @@ class DpsApp(class_scenes.ClassScenes):
         if nxt and nxt["gain"] is not None:
             rows.append(dict(label=_("XP real até a próxima gravação"), value="+" + num(nxt["gain"]), right="",
                              frac=1.0, me=False))
+        # as caças das missões, num bloco só no fim da aba (o usuário, 2026-12-13: não gostava de como apareciam e
+        # elas pareciam "bugar"): cada objetivo com a contagem dele, a linha sempre no mesmo lugar, a caça largada em
+        # outro mapa fora, e as prontas juntas numa linha só
+        live, ready = xp.hunt_view(cb)
+        for h in live:
+            frac = xp.hunt_frac(h)
+            name = quests.title(h["quest"])
+            # a % só com todos os objetivos conhecidos (com um "?" ela seria a de uma parte da missão)
+            rows.append(dict(label=name, tail=label_tail(name),
+                             value=dec("%.0f%%" % (100.0 * frac)) if h["goal"] and None not in h["parts"] else "",
+                             right=xp.hunt_text(h), frac=frac, me=False, strong=True,
+                             pin="quest:%d" % h["quest"]))
+        if len(ready) == 1:
+            name = quests.title(ready[0]["quest"])
+            rows.append(dict(label=name, tail=label_tail(name), value="✓", right=_("entregar"), frac=1.0,
+                             me=False, pin="quest:%d" % ready[0]["quest"]))
+        elif ready:
+            rows.append(dict(label=_("Missões para entregar"), value="%d" % len(ready), right="", frac=1.0,
+                             me=False))
         return rows
 
     def pin_texts(self, cb):
         """[(chave, rótulo, valor, detalhe, cor)] das informações fixadas, na ordem em que foram fixadas."""
         pins = self.cfg.get("pins") or []
         stats = {}
+        self.pin_short = {}                      # caça fixada: a soma, para quando as contagens não cabem na faixa
         if any(not p.startswith(("item:", "fx:", "mob:")) for p in pins):
             stats = {r["pin"]: r for r in self.xp_rows(cb) if r.get("pin")}
-        items = kills = None
+        items = kills = hunts = None
         out = []
         for key in pins:
             if key.startswith("mob:"):           # monstro fixado na aba Alvos (teste71): os seus abates nele na visão
@@ -5426,14 +5471,19 @@ class DpsApp(class_scenes.ClassScenes):
                 if r is None:
                     out.append((key, name, "—", "", None))
                 else:
-                    left = r.get("left")
-                    col = "#ef4444" if r.get("ended") is not None else (
-                        "#f59e0b" if left is not None and left < 3000 else "#22c55e")
+                    col = "#ef4444" if r.get("ended") is not None else ("#f59e0b" if cards.soon(r) else "#22c55e")
                     out.append((key, name, cards.time_text(r), "", col))
             elif key.startswith("quest:"):       # caça de missão: some da aba quando é entregue, a faixa avisa
-                r = stats.get(key)
-                out.append((key, quests.title(int(key[6:])), r["value"] if r else _("entregue ou sem progresso"),
-                            r["right"] if r else "", None))
+                if hunts is None:                # (direto das caças: a fixada vale também fora das linhas da aba)
+                    hunts = {h["quest"]: h for h in xp.hunts(cb)} if cb else {}
+                h = hunts.get(int(key[6:]))
+                if h is None:
+                    out.append((key, quests.title(int(key[6:])), _("entregue ou sem progresso"), "", None))
+                elif h["done"]:
+                    out.append((key, quests.title(h["quest"]), "✓", _("entregar"), "#22c55e"))
+                else:
+                    out.append((key, quests.title(h["quest"]), xp.hunt_text(h), "", None))
+                    self.pin_short[key] = xp.hunt_sum(h)
             else:
                 r = stats.get(key)
                 out.append((key, PIN_LABELS.get(key, key), r["value"] if r else "—", r["right"] if r else "", None))
@@ -5502,7 +5552,12 @@ class DpsApp(class_scenes.ClassScenes):
                 c.create_line(px0 - 6 * s, y0 + 4 * s, px0 - 6 * s, y1 - 4 * s, fill=mix(t["bg"], t["muted"], 0.5))
             lid = c.create_text(px0, cy, anchor="w", text=label, font=self.fonts["small"],
                                 fill=self.readable(color) or t["muted"])
-            self.clip_text(lid, label, px1 - 30 * s)
+            short = self.pin_short.get(key)
+            if short and px0 + 29 * s + self.fonts["text"].measure(value) > px1:
+                value = short                  # as contagens de três objetivos não cabem nem com o rótulo mínimo: a soma
+            room = px1 - self.fonts["text"].measure(value) - 5 * s         # o valor inteiro cabe depois do rótulo?
+            self.clip_text(lid, label, max(px0 + 24 * s, min(px1 - 30 * s, room)),
+                           label_tail(label, 5) if key.startswith("quest:") else "")
             text = value + (" · " + right if right else "")
             vid = c.create_text(c.bbox(lid)[2] + 5 * s, cy, anchor="w", text=text, font=self.fonts["text"],
                                 fill=t["fg"])
@@ -7679,7 +7734,7 @@ class DpsApp(class_scenes.ClassScenes):
         if self.watcher.pinned and f is not None:
             args.append(f.path)
         try:
-            subprocess.Popen(args, close_fds=True)
+            subprocess.Popen(args, close_fds=True, env=selfrun.env())     # nasce independente: este aqui fecha já
         except OSError:
             return
         self.quit()
@@ -8641,6 +8696,11 @@ def selftest(app, report):
                     mob, len(made[0]), made[0][0].width(), made[0][0].height(), "ok" if gdip.ready() else "indisponível"))
         except Exception:  # noqa: BLE001
             lines.append("ERRO no desenho\n" + traceback.format_exc())
+        try:
+            ok, text = selfrun.check(report + ".copia")
+            lines.append("cópia do programa: %s%s" % ("" if ok else "ERRO, ", text))
+        except Exception:  # noqa: BLE001
+            lines.append("ERRO na cópia do programa\n" + traceback.format_exc())
         lines.append("fim em %.1f s" % (time.time() - t0))
         finish()
 
@@ -8669,6 +8729,8 @@ def selftest(app, report):
 
 
 def main():
+    if selfrun.ARG in sys.argv:                  # a cópia do autoteste: diz de onde roda e acaba
+        sys.exit(selfrun.child(sys.argv))
     if learnfolder.ARG in sys.argv:              # o processo que lê as gravações da pasta: sem janela, e acaba sozinho
         learnfolder.child(sys.argv)
         return

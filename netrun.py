@@ -29,6 +29,7 @@ import netcap
 import netclean
 import netsession
 import nettest
+import selfrun
 
 ARG = "--rede"
 OUT = "rede"                          # subpasta da configuração com as sessões
@@ -154,13 +155,14 @@ def start(cfg_dir, backend="auto", elevate=None):
     if elevate and os.name == "nt":
         import ctypes
         import subprocess
-        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, subprocess.list2cmdline(args), None, 0)
+        with selfrun.inherited():
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, subprocess.list2cmdline(args), None, 0)
         return rc > 32
     import subprocess
     flags = 0x08000000 if os.name == "nt" else 0          # CREATE_NO_WINDOW
     try:
         subprocess.Popen([exe] + args, close_fds=True, creationflags=flags, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=selfrun.env())
     except OSError:
         return False
     return True

@@ -69,6 +69,7 @@ RING_EXTRA = {meter.RING_PHYSICAL: "contra racas raca ataque fisico"}
 NO_TIMER = (9999,)            # "falta 9999 ms": o jogo não diz quanto falta
 OVERDUE_MS = 1500             # contador vencido há mais que isso sem o fim ter chegado (alvo fora da tela): some
 FLASH_S = 3.0                 # o "acabou" fica esse tempo
+SOON_MS = 3000                # faltando menos que isto a linha fica amarela
 ROW_CHOICES = (2, 3, 4, 5, 6)
 # como um efeito acompanhado aparece no widget; "pin" (fixado na faixa fixa) fica guardado na lista de fixados
 SHOWS = ("counter", "pin", "card")
@@ -99,6 +100,14 @@ ITEM_SAME_MS = 200            # dois efeitos postos com menos que isto de difere
 ITEM_RESENT_MS = 1500         # um efeito que chega com a duração maior que o que falta (por mais que isto) já vinha
 #                               correndo: o jogo mandou de novo depois de uma morte ou de uma troca de mapa
 ITEM_FX_FILE = "efeitos_dos_itens.json"       # o que este PC já viu: item -> os efeitos que ele liga
+# Consumível sem efeito que dura (poção de cura, item que uma skill gasta: o Ácido Álgido do Atirar Ácido Álgido): o
+# contador mostra quantos há na bolsa e desce conforme são gastos, e o som "antes de acabar" toca quando restam N ou
+# menos (o mesmo número dos segundos). Item que uma skill gasta para fazer uma invocação (o Frasco de Terrário do
+# Cultivar Bárbaro, meter.SUMMON_SKILLS): um contador por invocação viva, com o tempo dela, até acabar ou morrer.
+# (O usuário, 2026-12-13.) Quanto esperar antes de dar por encerrada a invocação que sumiu, pelo motivo: morta, na
+# hora; fora da tela (o mesmo aviso de quando o tempo dela acaba), o bastante para ela alcançar o dono; numa troca
+# de mapa, o bastante para o mapa carregar (ela reaparece com o mesmo número)
+SUMMON_GRACE_MS = {"died": 0, "out": 2000, "map": 8000}
 # A semente: item -> efeitos, vistos nas mesmas gravações (para o efeito que já estava ativo quando a gravação começa
 # ser reconhecido antes do primeiro uso). O que o programa vê depois vale por cima.
 ITEM_FX = {
@@ -111,9 +120,6 @@ ITEM_FX = {
     14590: (1121,), 14540: (302,),
 }
 _TAGS = re.compile(r"^(?:\s*\[[^\]]*\]\s*)+")
-# caixa de consumíveis ("Cx Palitos de Laranja[20]", "Bolinho Divino(10)"): a descrição fala da duração do que vem
-# dentro, mas abrir a caixa não liga efeito nenhum
-_BOX = re.compile(r"(?i)^(cx\b|caixa\b|pacote\b)|[\(\[]\s*\d+\s*[\)\]]\s*$")
 _FX = {"items": None, "rev": 0, "users": None}
 _LINK = {}
 
@@ -229,11 +235,10 @@ def _learn(found):
 
 def _item_rows(g):
     """Os consumíveis da busca: uma linha por nome (as versões "[Evento] ...", "[Promo] ..." juntas), com os itens
-    de usar do jogo. `rank` 0: os que têm efeito que dura (a descrição fala de uma duração) ou cujo efeito este PC
-    já viu; 1: os outros (só servem com um temporizador escolhido)."""
+    de usar do jogo (itemkind.parse_usable: o que se usa ou que uma skill gasta, sem as caixas, os materiais e os
+    itens de missão) e os que este PC já viu ligarem um efeito. Em ordem de nome."""
     display = getattr(g, "display", None) or {}
     plain = getattr(g, "plain", None) or ()
-    timed = getattr(g, "timed", None) or ()
     known = item_fx()
     rows = {}
     for item in sorted(set(plain) | set(known)):
@@ -246,15 +251,12 @@ def _item_rows(g):
         norm = itemping.norm(base)
         if not norm:
             continue
-        hot = item in known or (item in timed and not _BOX.search(base))
         row = rows.get(norm)
         if row is None:
             rows[norm] = dict(kind="item", id=item, ids=[item], name=base, group="Consumível", norm=norm,
-                              rank=0 if hot else 1, tagged=name != base)
+                              tagged=name != base)
         else:
             row["ids"].append(item)
-            if hot:
-                row["rank"] = 0
             if row["tagged"] and name == base:     # o item de nome sem etiqueta representa os outros
                 row.update(id=item, tagged=False)
     return list(rows.values())
@@ -311,7 +313,7 @@ def catalog():
             if plain in taken:
                 continue
         shown.append(r)
-    rows = sorted(shown + rings + items, key=lambda r: (GROUPS.index(r["group"]), r.get("rank", 0), r["norm"]))
+    rows = sorted(shown + rings + items, key=lambda r: (GROUPS.index(r["group"]), r["norm"]))
     areas = []
     for skill in sorted(set(meter.AREA_SKILLS.values())):
         name = meter.skill_name(skill)
@@ -342,9 +344,11 @@ def entry(kind, ident):
     return _CAT["by"].get((kind, ident))
 
 
-def search(query, group=None, limit=200):
+def search(query, group=None, limit=None):
     """Efeitos cujo nome contém todas as palavras digitadas (sem acento, maiúsculas ou ordem); na frente, os que
-    começam com o que foi digitado ("palitos" acha "Palitos de FOR" antes de "Cx Palitos de Laranja[20]")."""
+    começam com o que foi digitado ("palitos" acha "Palitos de FOR" antes de "Cx Palitos de Laranja[20]"). Sem nada
+    digitado, a lista inteira, tipo por tipo (até a 2.3.0 parava em 200 linhas, e os consumíveis e os efeitos de
+    chão, que vêm por último, só apareciam buscando pelo nome ou filtrando pelo tipo)."""
     words = itemping.norm(query).split()
     head = " ".join(words)
     first, rest = [], []
@@ -353,8 +357,6 @@ def search(query, group=None, limit=200):
             continue
         if all(w in r["norm"] for w in words):
             (first if head and r["norm"].startswith(head) else rest).append(r)
-            if not head and len(rest) >= limit:
-                break
     return (first + rest)[:limit]
 
 
@@ -419,8 +421,31 @@ def sound_text(cfg, t):
     """O som do efeito em palavras: "ao acabar", "3 s antes de acabar", "sem som"."""
     mode = sound_of(cfg, t)
     if mode == "before":
-        return _("%d s antes de acabar") % t["before"]
+        return before_text(t)
     return _(SOUND_TEXT[mode])
+
+
+def before_text(t):
+    """O "antes de acabar" em palavras: "3 s antes de acabar" ou, no item que mostra a quantidade, "com 50 ou menos"."""
+    if item_mode(t) == "stock":
+        return _("com %d ou menos") % t["before"]
+    return _("%d s antes de acabar") % t["before"]
+
+
+def item_mode(t):
+    """Como um efeito acompanhado conta: "timer" (o tempo do efeito, ou o temporizador escolhido), "summon" (o tempo
+    de cada invocação feita com o item) ou "stock" (a quantidade na bolsa: o consumível sem efeito que dura, que
+    não promete duração na descrição e de que nenhum efeito foi visto)."""
+    if t.get("kind") != "item" or t.get("secs"):
+        return "timer"
+    e = entry("item", t["id"])
+    ids = e["ids"] if e else [t["id"]]
+    if any(i in meter.SUMMON_ITEMS for i in ids):
+        return "summon"
+    timed = getattr(_gear(), "timed", None) or ()
+    if _item_known(e, ids) or any(i in timed for i in ids):
+        return "timer"
+    return "stock"
 
 
 def parse_secs(text, lo=1, hi=MAX_TIMER_S):
@@ -441,10 +466,12 @@ def parse_secs(text, lo=1, hi=MAX_TIMER_S):
 
 
 def timer_text(t):
-    """O temporizador em palavras: "do jogo", "20 s", "1:30"."""
+    """O temporizador em palavras: "do jogo", "20 s", "1:30"; no item que mostra a quantidade na bolsa, "quantidade", e
+    no que segue uma invocação, "da invocação"."""
     s = t.get("secs") or 0
     if not s:
-        return _("do jogo")
+        mode = item_mode(t)
+        return _("quantidade") if mode == "stock" else (_("da invocação") if mode == "summon" else _("do jogo"))
     return "%d s" % s if s < 60 else ("%d:%02d" % divmod(s, 60))
 
 
@@ -553,7 +580,17 @@ def live(c, trackers):
                                  since=c.now - a["t"], boss=False, mob=None)
     if items:
         _item_live(c, items, best)
-    return sorted(best.values(), key=lambda r: (r["left"] is None, r["left"] if r["left"] is not None else -r["since"]))
+    return sorted(best.values(), key=_order)
+
+
+def _order(r):
+    """A ordem dos contadores: o que acaba antes primeiro; depois os sem duração, o mais novo primeiro; por último as
+    quantidades na bolsa, pelo nome (ficam no lugar enquanto descem)."""
+    if r.get("count") is not None:
+        return (2, 0, r["name"])
+    if r["left"] is None:
+        return (1, -r["since"], "")
+    return (0, r["left"], "")
 
 
 def _linkable(efst):
@@ -589,7 +626,10 @@ def item_scan(c):
         return st
     me, now = c.me, c.now
     mine, found, settled = None, {}, True
-    promised = getattr(_gear(), "timed", None) or ()
+    g = _gear()
+    # o que promete um efeito pela descrição: fala de uma duração ou conjura uma skill
+    promised = (getattr(g, "timed", None) or frozenset()) | (getattr(g, "casts", None) or frozenset())
+    heals = getattr(g, "heals", None) or ()
     fx = item_fx()
     for k in range(pos, n):
         t, who, item = uses[k]
@@ -601,6 +641,10 @@ def item_scan(c):
         if who != me:
             continue
         st["last"][item] = t
+        if item in heals and item not in promised and item not in fx:
+            # poção de cura: não liga efeito nenhum. Entre centenas de usos, um buff de outra pessoa acaba caindo
+            # no mesmo instante de um deles, e a poção passaria a contar o tempo desse buff no lugar da quantidade
+            continue
         if mine is None:
             seen = getattr(c, "status_seen", {})
             mine = [(efst, v[0], seen.get((aid, efst), v[0])) for (aid, efst), v in c.status_on.items() if aid == me]
@@ -687,11 +731,16 @@ def _item_live(c, trackers, best):
         at = seen_at.get((me, efst), start)
         begins[efst] = at - (tot - left) if tot and left and tot >= left and left not in NO_TIMER else at
     art = getattr(g, "art", None) or {}
+    timed = getattr(g, "timed", None) or ()
+    bag = None
     for t in trackers:
         e = entry("item", t["id"])
         ids = e["ids"] if e else [t["id"]]
-        known = _item_known(e, ids)
         secs = t.get("secs") or 0
+        if not secs and any(i in meter.SUMMON_ITEMS for i in ids):
+            _summon_live(c, t, ids, best)      # o item que vira invocação: o tempo de cada uma
+            continue
+        known = _item_known(e, ids)
         on = []                                # (quando ligou, quanto falta em ms ou None, duração)
         for efst, start, tot, left in mine:
             own = owner.get(efst)
@@ -710,6 +759,20 @@ def _item_live(c, trackers, best):
                 on.append((start, None, None))
         began = max([b for b, _rem, _tot in on] + [last[i] for i in ids if i in last and secs], default=None)
         if began is None:
+            if not secs and not known and not any(i in timed for i in ids):
+                # sem efeito que dura (cura, item gasto por skill): a quantidade na bolsa, enquanto houver
+                if bag is None:
+                    bag = _bag_counts(c)
+                n = sum(bag.get(i, 0) for i in ids)
+                if n > 0:
+                    key = "item:%d" % t["id"]
+                    peaks = c.__dict__.setdefault("_stock_peak", {})
+                    peak = peaks[key] = max(peaks.get(key, 0), n)
+                    pic = next((i for i in ids if art.get(i)), None)
+                    best[key] = dict(key=key, name=name_of(t), via=None, where="me", target=None, left=None,
+                                     total=None, since=0, boss=False, mob=None, count=n, peak=peak,
+                                     low=t["before"],
+                                     sprite=("item", pic, art[pic]) if pic is not None else None)
             continue
         if secs:                               # o temporizador escolhido, contado do uso
             total = secs * 1000
@@ -724,6 +787,40 @@ def _item_live(c, trackers, best):
         best[key] = dict(key=key, name=name_of(t), via=None, where="me", target=None, left=rem, total=total,
                          since=now - began, boss=False, mob=None,
                          sprite=("item", pic, art[pic]) if pic is not None else None)
+
+
+def _bag_counts(c):
+    """{item: quantos há na bolsa de quem grava} (a bolsa que a aba Produtividade segue: production.Tracker.bag)."""
+    out = {}
+    for item, qty in getattr(getattr(c, "prod", None), "bag", {}).values():
+        out[item] = out.get(item, 0) + qty
+    return out
+
+
+def _summon_live(c, t, ids, best):
+    """As invocações vivas feitas com um item acompanhado (meter.SUMMON_SKILLS): uma linha por invocação, com o nome
+    dela, o item embaixo e o tempo que a skill dá no nível usado; sem o uso à vista (ela já estava invocada), há
+    quanto tempo foi vista. Acaba quando o tempo vence, quando ela morre ou quando some por mais que o prazo do
+    motivo (SUMMON_GRACE_MS)."""
+    now = c.now
+    for job, (t0, level, aid, gone) in (getattr(c, "summons", None) or {}).items():
+        skill = meter.SUMMON_JOBS.get(job)
+        spec = meter.SUMMON_SKILLS.get(skill)
+        if spec is None or spec[1] not in ids:
+            continue
+        if gone is not None and now - gone[0] > SUMMON_GRACE_MS.get(gone[1], 0):
+            continue
+        total = left = None
+        if level:
+            total = spec[2][min(level, len(spec[2])) - 1] * 1000
+            left = total - (now - t0)
+            if left <= 0:
+                continue                       # o tempo dela acabou (o aviso de que sumiu vem em seguida)
+        key = "item:%d:%d" % (t["id"], job)
+        unit = c.entities.get(aid) if aid is not None else None
+        name = meter.monster_name(job) or (unit.name if unit is not None and unit.name else meter.skill_name(skill))
+        best[key] = dict(key=key, tk="item:%d" % t["id"], name=name, via=name_of(t), where="me", target=None,
+                         left=left, total=total, since=now - t0, boss=False, mob=job, sprite=None)
 
 
 def _status_row(c, t, aid, efst, start, total, left, seen_at, ring=None):
@@ -807,34 +904,63 @@ def sounds(cfg, trackers, watch, ended, prev_left):
     by_key = {"%s:%d" % (t["kind"], t["id"]): t for t in trackers}
     out = []
     for r in watch.started:
-        t = by_key.get(r["key"])
+        t = by_key.get(tracker_key(r))
         if t and sound_of(cfg, t) == "start":
             out.append(voice(t))
     for r in ended:
-        t = by_key.get(r["key"])
+        t = by_key.get(tracker_key(r))
         if t and sound_of(cfg, t) == "end":
             out.append(voice(t) if t.get("sound") else None)      # o padrão da aba toca o bipe de sempre
     for r in getattr(watch, "crossed", ()) + watch.started:
-        t = by_key.get(r["key"])
-        left = r.get("left")
+        t = by_key.get(tracker_key(r))
+        # quanto falta: os ms do efeito ou, na linha de quantidade, quantos há na bolsa (o aviso é com N ou menos)
+        stock = r.get("count") is not None
+        left = r["count"] if stock else r.get("left")
         if t is None or left is None or sound_of(cfg, t) != "before":
             continue
-        mark = t["before"] * 1000
+        mark = t["before"] * (1 if stock else 1000)
         before = prev_left.get(r["key"])
         if left <= mark and (before is None and r in watch.started and left > 0 or before is not None and before > mark):
             out.append(voice(t))
     for k in [k for k in prev_left if k not in {r["key"] for r in watch.crossed + watch.started}]:
         del prev_left[k]
     for r in watch.crossed + watch.started:
-        prev_left[r["key"]] = r.get("left")
+        prev_left[r["key"]] = r["count"] if r.get("count") is not None else r.get("left")
     return out
+
+
+def soon(row):
+    """A linha está no fim (fica amarela): faltam menos de 3 s ou, na de quantidade, restam `low` ou menos (o
+    número do aviso "com N ou menos")."""
+    if row.get("count") is not None:
+        return row["count"] <= row.get("low", 0)
+    left = row.get("left")
+    return left is not None and left < SOON_MS
+
+
+def frac(row):
+    """Quanto da barra da linha fica cheia, de 0 a 1: o tempo que falta sobre o total ou, na de quantidade, o que
+    há na bolsa sobre o máximo que já houve; sem duração conhecida, cheia."""
+    if row.get("count") is not None:
+        return max(0.0, min(1.0, row["count"] / float(row.get("peak") or row["count"] or 1)))
+    if row.get("left") is not None and row.get("total"):
+        return max(0.0, min(1.0, row["left"] / float(row["total"])))
+    return 1.0
+
+
+def tracker_key(row):
+    """A chave ("tipo:id") do efeito acompanhado de uma linha. Quase sempre é a da própria linha; o item que vira
+    invocação tem uma linha por invocação viva, todas do mesmo item."""
+    return row.get("tk") or row["key"]
 
 
 def time_text(row):
     """O texto do contador: "12 s", "4,2 s" nos últimos segundos, "1:05"; sem duração, há quanto tempo está ativo."""
-    from fmt import dec
+    from fmt import dec, full
     if row.get("ended") is not None:
         return _("acabou")
+    if row.get("count") is not None:
+        return "×%s" % full(row["count"])          # o item sem efeito que dura: quantos há na bolsa
     left = row.get("left")
     if left is None:
         s = int(row["since"] // 1000)

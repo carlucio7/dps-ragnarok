@@ -853,8 +853,7 @@ class BenchPage:
             row = tk.Frame(cell, bg=c["tile"])
             row.pack(fill="x")
             var = tk.StringVar(win.top, "")
-            ent = tk.Entry(row, textvariable=var, width=6, font=win.f["text"], bg=c["btn"], fg=c["fg"],
-                           insertbackground=c["fg"], relief="flat")
+            ent = tk.Entry(row, textvariable=var, width=6, font=win.f["text"], **ui_parts.field_look(c))
             ent.pack(side="left", ipady=2)
             tag = win.label(row, "", "small", "muted", "tile", anchor="w")
             tag.pack(side="left", padx=6)
@@ -883,8 +882,8 @@ class BenchPage:
                                    width=5, style="An.TCombobox", font=win.f["text"])
                 box.pack(side="left", padx=4)
                 box.bind("<<ComboboxSelected>>", lambda e: self.proc_changed())
-                tk.Entry(cell, textvariable=self.proc_n, width=5, font=win.f["text"], bg=c["btn"], fg=c["fg"],
-                         insertbackground=c["fg"], relief="flat").pack(side="left", ipady=2)
+                tk.Entry(cell, textvariable=self.proc_n, width=5, font=win.f["text"],
+                         **ui_parts.field_look(c)).pack(side="left", ipady=2)
                 self.proc_n.trace_add("write", lambda *_a: self.proc_changed())
                 win.label(cell, _("(de %d a %d)") % (pr.PROC_MIN, pr.PROC_MAX), "small", "muted",
                           "panel").pack(side="left", padx=4)
@@ -915,8 +914,8 @@ class BenchPage:
         win.label(ph, _("Preços (zeny por unidade)"), "head", "fg", "panel", anchor="w").pack(side="left")
         win.label(ph, _("Buscar item:"), "small", "muted", "panel").pack(side="left", padx=(18, 4))
         self.filter_var = tk.StringVar(win.top, "")
-        tk.Entry(ph, textvariable=self.filter_var, width=22, font=win.f["text"], bg=c["btn"], fg=c["fg"],
-                 insertbackground=c["fg"], relief="flat").pack(side="left", ipady=2)
+        tk.Entry(ph, textvariable=self.filter_var, width=22, font=win.f["text"],
+                 **ui_parts.field_look(c)).pack(side="left", ipady=2)
         self.filter_var.trace_add("write", lambda *_a: self.filter_soon())
         hint = win.label(inner, _("Vazio usa o preço do replay (a lista do NPC, já com o desconto) ou o de NPC da "
                                   "Bancada. Os produtos precisam do seu preço de venda para o lucro."),
@@ -1297,8 +1296,7 @@ class BenchPage:
                           anchor="w").grid(row=r, column=1, sticky="w", padx=(0, 10))
                 user = prices.get(str(item))
                 var = tk.StringVar(win.top, str(user) if user else "")
-                ent = tk.Entry(box, textvariable=var, width=11, font=win.f["text"], bg=col["btn"], fg=col["fg"],
-                               insertbackground=col["fg"], relief="flat")
+                ent = tk.Entry(box, textvariable=var, width=11, font=win.f["text"], **ui_parts.field_look(col))
                 ent.grid(row=r, column=2, sticky="w", pady=3)
                 var.trace_add("write", lambda *_a, i=item, v=var: self.price_changed(i, v))
                 lbl = win.label(box, self.price_text(item, is_mat, tr, disc), "small", "muted", "panel", anchor="w")
@@ -2206,8 +2204,8 @@ class CardsPage:
 
         def entry(row, key, default):
             var = fields[key] = tk.StringVar(win.top, str(p.get(key, default)))
-            tk.Entry(row, textvariable=var, width=7, font=win.f["text"], bg=col["btn"], fg=col["fg"],
-                     insertbackground=col["fg"], relief="flat").pack(side="left", padx=4, ipady=2)
+            tk.Entry(row, textvariable=var, width=7, font=win.f["text"],
+                     **ui_parts.field_look(col)).pack(side="left", padx=4, ipady=2)
 
         for title, green, yellow in ((_("Por minuto"), "green_min", "yellow_min"),
                                      (_("Por hora"), "hour_green", "hour_yellow")):

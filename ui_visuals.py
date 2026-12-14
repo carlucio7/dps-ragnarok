@@ -344,10 +344,8 @@ class VisualsTab:
         self.find_lbl = win.label(find, _("Buscar:"), "small", "muted", "panel")
         self.find_lbl.pack(side="left")
         self.query = tk.StringVar(win.top, "")
-        self.find_ent = tk.Entry(find, textvariable=self.query, font=win.f["text"], bg=c["btn"], fg=c["fg"], width=18,
-                                 insertbackground=c["fg"], relief="flat", highlightthickness=1,
-                                 highlightbackground=c["track"], highlightcolor=c["accent"],
-                                 disabledbackground=c["panel"], disabledforeground=c["muted"])
+        self.find_ent = tk.Entry(find, textvariable=self.query, font=win.f["text"], width=18,
+                                 **ui_parts.field_look(c))
         self.find_ent.pack(side="left", padx=(6, 10), ipady=2)
         self.win.trace(self.query, lambda *_a: self.search_soon())
         # a ordem da grade (por nome ou do que chegou por último) e de que lado ver as capas

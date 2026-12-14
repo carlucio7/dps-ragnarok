@@ -16,6 +16,8 @@ import sys
 import threading
 import time
 
+import selfrun
+
 ARG = "--aprender-pasta"
 RESULT = "aprendizado_pasta.json"     # o que o processo filho aprendeu (o widget junta e apaga)
 PROGRESS = "aprendizado_pasta.prog"   # andamento: {"done", "total"}
@@ -81,7 +83,7 @@ def start(cfg_dir, folders):
         flags = 0x00000040 | 0x08000000          # IDLE_PRIORITY_CLASS | CREATE_NO_WINDOW
     try:
         subprocess.Popen(args, close_fds=True, creationflags=flags, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=selfrun.env())
     except OSError:
         return False
     return True

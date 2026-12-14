@@ -811,6 +811,9 @@ class AnalysisWindow:
                       grid=_mix(bg, t["fg"], 0.12), track=_mix(bg, t["fg"], 0.08), row_alt=_mix(bg, t["fg"], 0.06),
                       tip=_mix(bg, t["fg"], 0.10), btn=t["btn"], live=t["live"],
                       tile=_mix(bg, t["fg"], 0.075 if dark else 0.05),
+                      # o campo de texto: mais fundo que a página e com contorno (ui_parts.field_look). Com a cor
+                      # dos botões e sem contorno, no tema Grafite ele sumia dentro do cartão (o usuário, 2026-12-13)
+                      field=_mix(bg, "#000000", 0.25) if dark else "#ffffff", edge=_mix(bg, t["fg"], 0.30),
                       good="#4ade80" if dark else "#15803d", bad="#f87171" if dark else "#dc2626",
                       mid="#fbbf24" if dark else "#b45309")
         fams = set(tkfont.families(app.root))
@@ -1772,8 +1775,7 @@ class AnalysisWindow:
         row.pack(fill="x", pady=(10, 2))
         self.label(row, _("Buscar item do jogo:"), bg="panel").pack(side="left")
         query = tk.StringVar(dlg, "")
-        entry = tk.Entry(row, textvariable=query, font=self.f["text"], bg=c["btn"], fg=c["fg"],
-                         insertbackground=c["fg"], relief="flat")
+        entry = tk.Entry(row, textvariable=query, font=self.f["text"], **ui_parts.field_look(c))
         entry.pack(side="left", fill="x", expand=True, padx=(8, 0), ipady=3)
         hint = self.label(box, "", "small", "muted", "panel", anchor="w")
         hint.pack(fill="x")
@@ -2030,8 +2032,8 @@ class AnalysisWindow:
             if key == "fixo":
                 self.xp_fixed = tk.StringVar(self.top, "")
                 self.trace(self.xp_fixed, lambda *_a: self.xp_save_soon())
-                ent = tk.Entry(row, textvariable=self.xp_fixed, width=6, font=self.f["text"], bg=c["btn"],
-                               fg=c["fg"], insertbackground=c["fg"], relief="flat")
+                ent = tk.Entry(row, textvariable=self.xp_fixed, width=6, font=self.f["text"],
+                               **ui_parts.field_look(c))
                 ent.pack(side="left", padx=6, ipady=2)
                 ent.bind("<Return>", lambda e: self.xp_save())
                 ent.bind("<FocusOut>", lambda e: self.xp_save())
@@ -2062,8 +2064,8 @@ class AnalysisWindow:
                                    font=self.f["text"], justify="right")
                 ent.bind("<<ComboboxSelected>>", lambda e: self.xp_save())
             else:
-                ent = tk.Entry(lst, textvariable=pv, width=5, font=self.f["text"], bg=c["btn"], fg=c["fg"],
-                               insertbackground=c["fg"], relief="flat", justify="right")
+                ent = tk.Entry(lst, textvariable=pv, width=5, font=self.f["text"], justify="right",
+                               **ui_parts.field_look(c))
             ent.grid(row=i, column=1, padx=(8, 2), ipady=1)
             self.xp_ents[bdef["key"]] = ent
             ent.bind("<Return>", lambda e: self.xp_save())
@@ -2212,6 +2214,12 @@ class AnalysisWindow:
         """O evento mostrado acompanha a faixa de nível do personagem aberto (e a troca que o automático fizer)."""
         st = xp.settings(self.app.cfg, c)["server"]
         shown = (bool(st["on"]), float(st["pct"]))
+        # o que o próprio servidor informou na sessão não se troca à mão (como os bônus vistos na gravação)
+        told = "disabled" if st.get("net") else "normal"
+        if told != getattr(self, "xp_server_state", "normal"):
+            self.xp_server_state = told
+            self.xp_checks["server"].configure(state=told)
+            self.xp_ents["server"].configure(state=told)
         if shown == getattr(self, "xp_server_shown", None):
             return
         self._xp_syncing = True
@@ -2575,7 +2583,7 @@ class AnalysisWindow:
                         text += " " + _("(%d de %d itens)") % (len(counted), len(ev))
                 self.xp_event_btn.configure(state="normal" if ev else "disabled")
             elif b["key"] == "spot":
-                spots = xp.spot_maps(cfg)
+                spots = xp.spot_maps(cfg, c)
                 listed = xp.spot_kills(c, self.rng)       # monstros da lista do evento abatidos
                 parts = ["%s +%g%%" % (", ".join(sorted(names, key=lambda n: -names[n])), pct)
                          for pct, names in sorted(listed.items(), reverse=True)]
@@ -2586,14 +2594,23 @@ class AnalysisWindow:
                                                              dec("%.0f%%" % (100 * seen["spot"])))
                     text = (text + " · " + more) if text else more
                 elif not text:
-                    text = _("%s não está marcado como spotlight (botão Mapas)") % xp.map_key(c.map or c.session.map)
+                    here = xp.map_key(c.map or c.session.map)
+                    over = xp.spot_ended(cfg, here, xp._day_of(c))
+                    if over:                     # marcado durante um evento que já tinha acabado nesta gravação
+                        text = _("%s: o spotlight de +%g%% acabou em %s") % (
+                            here, xp.spot_maps(cfg).get(here, 0.0), "%02d/%02d" % (over.day, over.month))
+                    else:
+                        text = _("%s não está marcado como spotlight (botão Mapas)") % here
             elif b["key"] == "server" and xp.server_said(c, cfg):
                 text = _("informado pelo servidor nesta sessão")
+                told = xp.net_events(c)
+                if len(told) > 1:               # o evento mudou no meio da sessão: os valores, em ordem
+                    text += ": " + " → ".join("+%g%%" % v for _t, v in told)
             elif b["status"] is None:
                 text = _("marque se valia")
             elif b["key"] == "gear":
                 at = self.rng[1] if self.rng else c.now
-                pct, who = xp.gear_bonus(c.worn_at(at), event_on, event_off=off, level=xp.level_at(c, at))
+                pct, who = xp.gear_bonus(c.worn_at(at), event_on, event_off=off, level=xp.gear_levels(c, at))
                 if xp.GEAR.loading or xp.GEAR.table is None:
                     text = _("lendo os itens do jogo…")
                     self.refresh_when("gear", "xp", lambda: not xp.GEAR.loading, 800)
@@ -2682,10 +2699,13 @@ class AnalysisWindow:
             qrows.append(dict(key="d%d" % i, when=dur(q["t"]), name=quests.row_title(q), known=q["xp"] is not None,
                               xp_txt=full(round(q["xp"])) if q["xp"] is not None else _("fora da conta"), how=how))
         for h in xp.hunts(c):
-            qrows.append(dict(key="h%d" % h["quest"], when=_("em andamento"), name=quests.title(h["quest"]), known=True,
-                              xp_txt=" · ".join("%d/%d" % p for p in h["parts"]),
-                              how=_("caça: %s feito") % dec("%.0f%%" % (100.0 * h["count"] / h["goal"]))
-                              if h["goal"] else ""))
+            how = (_("caça: %s feito") % dec("%.0f%%" % (100.0 * h["count"] / h["goal"]))) if h["goal"] else ""
+            names = xp.hunt_targets(h)
+            if any(names):                      # o alvo de cada objetivo, na ordem do jogo
+                how += " · " + ", ".join("%s %s" % (n or "?", "?" if p is None else "%d/%d" % p)
+                                         for n, p in zip(names, h["parts"]))
+            qrows.append(dict(key="h%d" % h["quest"], when=_("para entregar") if h["done"] else _("em andamento"),
+                              name=quests.title(h["quest"]), known=True, xp_txt=xp.hunt_text(h), how=how))
         self.t_xp_quests.set_rows(qrows, lambda r: r["key"], lambda r: [] if r["known"] else ["warn"])
         self.refresh_xp_compare(c)
         self.xp_sim.refresh(c, est)
@@ -2739,7 +2759,12 @@ class AnalysisWindow:
                 sub.add_radiobutton(label="+%g%%" % pct, variable=var, value=pct,
                                     command=lambda n=name, p=pct: self.xp_set_spot(n, p))
             sub.add_command(label=_("Outro %…"), command=lambda n=name: self.xp_ask_spot(n))
-            m.add_cascade(label=(_("%s em spotlight (+%g%%)") % (name, cur)) if cur else name, menu=sub)
+            over = xp.spot_ended(self.app.cfg, name) if cur else None
+            if over:                               # a marca feita durante um evento da lista acabou com ele
+                label = _("%s: o spotlight de +%g%% acabou em %s") % (name, cur, "%02d/%02d" % (over.day, over.month))
+            else:
+                label = (_("%s em spotlight (+%g%%)") % (name, cur)) if cur else name
+            m.add_cascade(label=label, menu=sub)
         m.add_separator()
         ev = xp.spot_event(c) if c is not None else None
         if ev:                                     # a lista oficial do evento já está na conta, monstro a monstro
@@ -4048,8 +4073,7 @@ class AnalysisWindow:
         cb.grid(row=1, column=1, sticky="we", padx=(8, 0), pady=2)
         self.label(box, _("Rótulo:"), bg="panel").grid(row=2, column=0, sticky="w")
         label_var = tk.StringVar(dlg, "")
-        entry = tk.Entry(box, textvariable=label_var, width=58, font=self.f["text"], bg=self.c["btn"], fg=self.c["fg"],
-                         insertbackground=self.c["fg"], relief="flat")
+        entry = tk.Entry(box, textvariable=label_var, width=58, font=self.f["text"], **ui_parts.field_look(self.c))
         entry.grid(row=2, column=1, sticky="we", padx=(8, 0), pady=6, ipady=3)
         self.label(box, _("ex.: com Coroa +12, sem Impositio"), "small", "muted", "panel", anchor="w").grid(
             row=3, column=1, sticky="w", padx=(8, 0))

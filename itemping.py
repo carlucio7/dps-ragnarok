@@ -127,12 +127,27 @@ def navi(info):
     return "/navi %s %d/%d" % (info["map"], info["x"], info["y"])
 
 
+def mine(c, drop):
+    """O item que caiu é de quem grava? True ou False pelo dano no monstro que o deixou cair (a prioridade para
+    pegar é de quem mais bateu); None quando não se sabe de que monstro ele veio ou não se viu ninguém bater."""
+    kill = drop.get("kill")
+    if kill is None:
+        return None
+    try:
+        import xp
+        return xp.loot_mine(c, kill)
+    except Exception:  # noqa: BLE001 - na dúvida, avisa como antes
+        return None
+
+
 class Tracker:
     """Acha, a cada leitura do replay, os itens marcados que acabaram de cair e segue cada um até ser pego, levado
     por outro jogador ou sumir do chão. Devolve eventos (tipo, dados):
       "drop"    caiu um item marcado: dados = dict(item, count, map, x, y, t, mob, left, drop)
       "mvp"     um item marcado veio como prêmio de MVP (vai direto para a bolsa: sem lugar)
-      "left"    um que caiu saiu da vista de quem grava sem ser pego (telou, foi puxado, andou para longe)
+      "left"    um que caiu saiu da vista de quem grava sem ser pego (telou, foi puxado, andou para longe); só
+                o item que é dele: o do monstro em que outro jogador bateu mais é do outro (o usuário, 2026-12-13:
+                o cartão aparecia para o item que outra pessoa deixou no chão, e era preciso fechar um por um)
       "got"     quem grava pegou · "taken" outro jogador pegou · "expired" passou o tempo do item no chão"""
 
     def __init__(self):
@@ -194,6 +209,7 @@ class Tracker:
                     far = me is not None and max(abs(me[0] - w["x"]), abs(me[1] - w["y"])) > SIGHT_CELLS
                     if gone or moved or far:
                         w["left"] = True
-                        out.append(("left", w))
+                        if mine(c, d) is not False:
+                            out.append(("left", w))
         self.watch = keep
         return out

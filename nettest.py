@@ -22,6 +22,8 @@ import os
 import sys
 import time
 
+import selfrun
+
 ARG = "--rede-teste"
 DIR = "testes"                # subpasta das sessões com os relatórios
 VERSION = 1
@@ -140,11 +142,24 @@ def build(c, cfg, version="", source=None):
     pm = xp.party_miracles(c)
     spot_on = (sets.get("spot") or {}).get("on", True)
     states, shares, mobs, unknown, buckets = {}, {}, {}, {}, {}
+    bosses = []
     real = lista = base = missed = 0.0
     n = 0
     for r in lst["rows"]:
         g = by.get((r["t"], r["aid"]))
         b = buckets.setdefault(int(r["t"] // BUCKET_MS), [0.0, 0.0])
+        if r.get("mvp"):
+            # o chefe de quem levou o MVP: a XP exata dele são dois ganhos (o do MVP, sem o bônus dos itens, e o do
+            # abate, sem a tabela de nível). Fica à parte, com a conta da lista ao lado, para conferir a regra
+            a = parts.at(r["t"])
+            bonus = r["mvp"] * xp.factor_at(r["t"], wins, sets, None, marks, a, spots) * xp.mvp_part(a)
+            bosses.append(dict(mob=r["mob"], lv=r["lv"], min=round(r["t"] / 60000.0, 1), notice=int(r["mvp"]),
+                               table=(xp.MOB_EXP.get(r["mob"]) or [None, None])[1], real=round(g or 0),
+                               est=round(r["total"] + bonus) if r.get("total") is not None else None,
+                               attackers=r.get("attackers"), share=round(r["share"], 4), g=a["g"], k=a["k"], p=a["p"]))
+            if g:
+                b[0] += g
+            continue
         if r["xp"] is None:                          # monstro fora da tabela: só o que o servidor deu
             if g:
                 u = unknown.setdefault(r["mob"], dict(n=0, real=0.0, vals={}))
@@ -211,6 +226,7 @@ def build(c, cfg, version="", source=None):
               for mob, m in sorted(mobs.items(), key=lambda kv: -kv[1]["n"])[:30]],
         unknown=[dict(mob=mob, lv=levels.get(mob), n=u["n"], real=round(u["real"]), values=top(u["vals"]))
                  for mob, u in sorted(unknown.items(), key=lambda kv: -kv[1]["n"])[:30]],
+        bosses=bosses[:40],
         timeline=[[k * BUCKET_MS // 60000, round(v[0]), round(v[1])] for k, v in sorted(buckets.items())],
     )
 
@@ -325,7 +341,8 @@ def spawn(session_path, live=False):
     flags = (0x08000000 | 0x00000040) if os.name == "nt" else 0       # CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS
     try:
         return subprocess.Popen(command(session_path, live), close_fds=True, creationflags=flags,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env=selfrun.env())
     except OSError:
         return None
 

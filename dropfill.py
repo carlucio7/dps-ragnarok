@@ -17,6 +17,8 @@ import threading
 import time
 import zipfile
 
+import selfrun
+
 ARG = "--drops-antigos"
 JOB = "drops_antigos.todo.json"       # [{"key": chave da sessão de farm, "path": o .rrf ou o .zip}]
 RESULT = "drops_antigos.json"         # {"records": [resumos de drop], "done": [chaves lidas]}
@@ -92,7 +94,7 @@ def start(cfg_dir, todo):
         flags = 0x00000040 | 0x08000000          # IDLE_PRIORITY_CLASS | CREATE_NO_WINDOW
     try:
         subprocess.Popen(args, close_fds=True, creationflags=flags, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=selfrun.env())
     except OSError:
         return False
     return True

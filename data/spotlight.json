@@ -1,9 +1,9 @@
 {
- "_fonte": "Monster Spotlight do ROLatam (ro.gnjoyamericas.com/pt/news/event/103, imagem do evento): de 10/11/2026 (depois da manutenção) a 07/12/2026 (antes da manutenção). Só os monstros da lista rendem mais.",
+ "_fonte": "Monster Spotlight do ROLatam (ro.gnjoyamericas.com/pt/news/event/103, imagem do evento): de 10/11/2026 (depois da manutenção) a 07/12/2026 pelo anúncio; medido com a XP exata em 08/12/2026 às 14h, os da lista ainda rendiam a mais: acaba na manutenção do dia 08. Só os monstros da lista rendem mais.",
  "events": [
   {
    "from": "2026-11-10",
-   "to": "2026-12-07",
+   "to": "2026-12-08",
    "names": [
     "Guerreiro Orc (gef_fild10, +50%)",
     "Senhora Orc (gef_fild10, +50%)",

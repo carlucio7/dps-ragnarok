@@ -635,6 +635,19 @@ ARENA_HP_KEY = "lGJyDQ"       # "HP! {0}, Barreira de Aura de {1} estrelas!"
 ARENA_NEXT_MS = 30000
 SURVIVED_FRAC = 0.5           # sumiu "morto" tendo levado menos que metade da última vida mandada: saiu vivo
 HATE_SKILL = 434              # Oposição Solar, Lunar e Estelar: o nível do uso diz a casa (1, 2, 3)
+# As plantas que o Biólogo invoca gastando Frasco de Terrário: skill -> (monstro invocado, item gasto, duração em s
+# por nível, da descrição da skill no jogo). A planta nasce no instante do uso (0 a 28 ms depois, em 22 usos medidos
+# em 2026-12-14) com o AID do dono no campo GID, anda atrás dele (num teleporte reaparece 0,4 s depois, com o mesmo
+# número) e, quando o tempo acaba, some com o aviso de "saiu da tela" (a Árvore Infernal nv 5 durou 180,0 s).
+SUMMON_SKILLS = {
+    5344: (20848, 1000281, (120, 180, 240, 300, 360)),      # Cultivar Bárbaro
+    5345: (20849, 1000281, (120, 180, 240, 300, 360)),      # Cultivar Fada
+    5346: (20850, 1000281, (120, 180, 240, 300, 360)),      # Cultivar Vinha
+    5348: (20851, 1000281, (60, 90, 120, 150, 180)),        # Cultivar Árvore Infernal
+}
+SUMMON_JOBS = {v[0]: k for k, v in SUMMON_SKILLS.items()}
+SUMMON_ITEMS = frozenset(v[1] for v in SUMMON_SKILLS.values())
+SUMMON_LINK_MS = 1000         # o uso da skill e o nascer da planta chegam juntos (em qualquer ordem)
 HIDE_NAMES = False            # ligado só enquanto se copia uma imagem sem nomes: cada jogador aparece como a classe
 BOSS_ALERT_HP = 50000000      # sem marca de MVP, só avisa de chefe com pelo menos isto de HP na tabela
 MVP_REPEAT_MS = 2000          # o aviso de MVP (0x010c) chega repetido, até 70 vezes em 8 ms: um só por MVP
@@ -712,6 +725,7 @@ class Combat:
         self.ring_val = {}            # (aid, início) -> o bônus sorteado do Anel dos Nibelungos (RING_EFFECTS)
         self.status_first = {}        # (aid, efst) -> (t, ligou) do primeiro aviso visto na gravação
         self.status_total = {}        # efst -> maior duração (ms) que o servidor mandou
+        self.status_full = {}         # (efst, início) -> duração inteira (ms) da aplicação, só de quem grava
         self.me = session.aid
         self.gap_ms = gap_ms
         self.entities = {}
@@ -729,6 +743,9 @@ class Combat:
         self.closed_ms = 0            # tempo em combate dos encontros ja encerrados
         self.recent = collections.deque()   # (t, dano) do jogador, para o "DPS agora"
         self.now = 0
+        # o tempo do último registro lido. `now` é o relógio da gravação: igual a ele num arquivo já gravado; numa
+        # gravação que está sendo feita, anda sozinho entre um pacote e outro (run_clock)
+        self.last_rec = 0
         self.map = session.map
         self.map_log = [(0, session.map)]     # (t, mapa) a cada troca de mapa
         # posições (jogadores, chefes e quem grava): aid -> [(t, x de, y de, x para, y para)], tempos à parte
@@ -804,7 +821,12 @@ class Combat:
         self._area_cut = None         # instante do último teleporte/troca de mapa (fechou as células abertas)
         self.ground_cells = {}        # (t, quem usou, skill) -> (x, y) das skills usadas numa célula (estão em uses)
         self.hate_uses = []           # (t, quem usou, alvo, nível 1 Solar / 2 Lunar / 3 Estelar) da Oposição
-        self.quest_hunts = {}         # missão em andamento -> {id da caça: (contagem, meta, t)}
+        # missão com progresso nesta gravação -> {(id da caça, ordem do objetivo): (contagem, meta, t)}
+        self.quest_hunts = {}
+        # missão -> {(id da caça, ordem): [contagem, meta, monstro, mapa ou None]}: os objetivos que o jogo listou (ao
+        # entrar no servidor de mapa e ao aceitar a missão). Sem isso só se conhece o objetivo que já contou
+        self.quest_goals = {}
+        self.quest_prog = {}          # missão -> [t do primeiro progresso nesta gravação, mapa do último]
         self._mech_seen = {}          # (chefe, mecânica) -> t do último aviso
         self._maxpain_guess = {}      # chefe -> quando um reflexo denunciou a Dor Máxima sem o status ter chegado
         self._last_xy = {}            # monstro à vista -> último pacote de posição: (pid, bytes) ou (None, (x, y))
@@ -850,6 +872,9 @@ class Combat:
         self.pet = pet.Tracker()      # o mascote de quem grava: fome, lealdade, alimentações (modo Mascote)
         self.worn = {}                # bit do slot -> Item
         self.equip_log = [(0, {})]    # (t, {bit: Item}) a cada troca
+        self.items_known = False      # a bolsa e o vestido já vieram (do cabeçalho ou da lista de uma carga de mapa)
+        self._inv = None              # a lista da bolsa em montagem (rrf.inv_items)
+        self._wear_seen = False       # já houve troca de equipamento na gravação
         self.options = collections.defaultdict(list)   # aid -> [(t, opções)] (União = OPTION_FLYING)
         self.sprite_log = collections.defaultdict(list)  # aid -> [(t, forma nova)] (monstros que mudam de forma)
         self.max_hp_seen = {}
@@ -861,6 +886,9 @@ class Combat:
         self.post_delays = []         # (t, pós-conjuração de base em ms, depois das reduções em ms) de quem grava
         self.item_uses = []           # (t, quem usou, item) de cada item usado por alguém à vista
         self.item_left = []           # (t, item, quantos sobraram) de cada item que quem grava usou
+        # as invocações de quem grava (SUMMON_SKILLS): monstro -> [começo, nível do uso (0 = não visto), aid ou None,
+        # sumiu (t, "died" | "out" | "map") ou None]. Uma de cada por vez (a skill invoca "1 único")
+        self.summons = {}
         # golpes de um aliado nele mesmo: (t, aid, dano, skill). O dano que a Redenção passa para quem a usou chega
         # assim (skill 0), um pacote por golpe que o aliado protegido levou (o cartão "Redentor")
         self.self_hits = []
@@ -892,13 +920,44 @@ class Combat:
         # a sessão da rede começou com o personagem entrando no jogo (o cabeçalho trouxe bolsa, vestidos e efeitos)?
         # Numa sessão pega no meio, o equipamento não se sabe, e os efeitos só a partir do 1º mapa carregado
         self.net_fresh = False
+        self.net_old = False          # sessão da captura até a 2.3.0: o cabeçalho ficava com o estado da ÚLTIMA troca
+        self.net_head_late = False    # ...e o mapa do começo ainda não foi achado (o primeiro aviso de mapa decide)
+        self.map_moves = 0            # avisos de mapa (troca ou teleporte) já lidos
+        self.server_moves = []        # quando quem grava trocou de servidor de mapa (o jogo confere os itens de novo)
+        self.job_log = []             # (t, classe de antes, classe nova): quem grava mudou de classe na gravação
         self.net_buffs_at = None      # desde quando os efeitos de quem joga são conhecidos (0 = desde o começo)
         if session.option:
             self.options[self.me].append((0, session.option))
 
     # --- nomes ---------------------------------------------------------
 
+    def summon_used(self, t, skill, level):
+        """Quem grava usou uma skill de invocação: o tempo da planta conta daqui (a que nascer em seguida é dela;
+        a que nasceu um instante antes, também)."""
+        job = SUMMON_SKILLS[skill][0]
+        old = self.summons.get(job)
+        aid = old[2] if old is not None and old[3] is None and t - old[0] <= SUMMON_LINK_MS else None
+        self.summons[job] = [t, level, aid, None]
+        self.version += 1
+
+    def summon_seen(self, t, e):
+        """Uma invocação de quem grava apareceu: nasceu agora, voltou à tela ou já estava lá no começo da gravação."""
+        rec = self.summons.get(e.job)
+        if rec is not None:
+            if rec[2] == e.aid and rec[3] is None:
+                return                            # a mesma, andando (o pacote se repete a cada passo)
+            if (rec[2] in (None, e.aid)                              # a que o uso anunciou, ou a mesma de volta
+                    or (rec[3] is not None and rec[3][1] == "map")   # depois de uma troca de mapa (o número pode mudar)
+                    or t - rec[0] <= SUMMON_LINK_MS):                # a nova do uso de agora (a antiga ainda andava)
+                rec[2], rec[3] = e.aid, None
+                self.version += 1
+                return
+        self.summons[e.job] = [t, 0, e.aid, None]         # sem o uso à vista: não se sabe o nível, nem quanto falta
+        self.version += 1
+
     def add_entity(self, e):
+        if e.job in SUMMON_JOBS and e.gid == self.me and e.kind != "pc":
+            self.summon_seen(self.now, e)
         if e.aid in self.ground_ids:              # o número de uma unidade de chão que sumiu sem aviso: agora é isto
             self.ground_ids.discard(e.aid)
             self.owner.pop(e.aid, None)
@@ -1111,14 +1170,40 @@ class Combat:
     def feed(self, records, last_time=None):
         for t, pid, d in records:
             self.handle(t, pid, d)
-        if last_time is not None and last_time > self.now:
-            self.now = last_time
+        if last_time is not None:
+            if last_time > self.last_rec:
+                self.last_rec = last_time
+            if last_time > self.now:
+                self.now = last_time
         if self._end_pending:
-            self._flush_ends(self.now)
+            self._flush_ends(self.last_rec)
+
+    def run_clock(self, t):
+        """A gravação está sendo feita e não chegou pacote: o relógio dela anda até `t` (ms), o tempo que passou de
+        verdade desde o último registro lido. Com o personagem parado num lugar calmo o jogo só manda um pacote a
+        cada 12 s (o acerto do relógio), e até ele chegar nada andava: os contadores dos efeitos acompanhados
+        ficavam parados e pulavam, a luta não acabava, o resumo e o "acabou" de um buff esperavam o pacote seguinte.
+        True se o relógio andou."""
+        if t <= self.now:
+            return False
+        self.now = t
+        if self._end_pending:
+            self._flush_ends(t)
+        return True
+
+    def stop_clock(self):
+        """A gravação parou (ou o widget passou para outra): o relógio volta para o último registro lido, e a
+        gravação fica do tamanho que tem. True se voltou."""
+        if self.now == self.last_rec:
+            return False
+        self.now = self.last_rec
+        return True
 
     def handle(self, t, pid, d):
         if t > self.now:
-            self.now = t
+            self.now = self.last_rec = t
+        elif t > self.last_rec:
+            self.last_rec = t
         if self._end_pending:
             self._flush_ends(t)
         if pid in rrf.PROD_PACKETS:
@@ -1220,11 +1305,34 @@ class Combat:
                 quest = struct.unpack_from("<I", d, 2)[0]
                 self.quests_done.append((t, quest))
                 self.quest_hunts.pop(quest, None)
+                self.quest_goals.pop(quest, None)
+                self.quest_prog.pop(quest, None)
                 self.version += 1
         elif pid == rrf.P_QUEST_HUNT:
-            for quest, ident, goal, count in rrf.parse_quest_hunt(d):
-                self.quest_hunts.setdefault(quest, {})[ident] = (count, goal, t)
+            for quest, ident, order, goal, count in rrf.parse_quest_hunt(d):
+                key = (ident, order)
+                self.quest_hunts.setdefault(quest, {})[key] = (count, goal, t)
+                listed = self.quest_goals.get(quest)
+                if listed is not None and key in listed:
+                    listed[key][0], listed[key][1] = count, goal
+                prog = self.quest_prog.get(quest)
+                if prog is None:
+                    self.quest_prog[quest] = [t, self.map]
+                else:
+                    prog[1] = self.map
                 self.version += 1
+        elif pid == rrf.P_QUEST_LIST:
+            for quest, objs in rrf.parse_quest_list(d):
+                self.quest_goals[quest] = {(ident, order): [count, goal, mob, place]
+                                           for ident, order, mob, count, goal, place in objs}
+                self.version += 1
+        elif pid == rrf.P_QUEST_GOALS:
+            for quest, mob, goal, count in rrf.parse_quest_goals(d):
+                for obj in (self.quest_goals.get(quest) or {}).values():
+                    if obj[2] == mob and not obj[1]:           # a meta do objetivo que veio sem ela em 0x0b0c
+                        obj[0], obj[1] = count, goal
+                        self.version += 1
+                        break
         elif pid == rrf.P_SPRITE:
             if len(d) >= 11:
                 aid, _kind, cls = struct.unpack_from("<IBI", d, 2)
@@ -1275,8 +1383,21 @@ class Combat:
             # o 0x0091 e seguia no mapa antigo (ida ao salão de leilões, a Al de Baran, à entrada de uma instância)
             name = rrf.decode_name(d[2:18])
             name = name[:-4] if name.lower().endswith(".gat") else name
+            self.map_moves += 1
+            if pid != rrf.P_MAPMOVE:
+                self.server_moves.append(t)
+            if self.net_head_late and self.map_moves == 1:
+                # (captura até a 2.3.0) o mapa do cabeçalho é o do FIM da sessão. O de antes deste primeiro aviso é o
+                # próprio mapa do aviso quando ele é um 0x0091 (teleporte dentro do mapa: 98% deles); antes de uma
+                # troca de servidor de mapa não se sabe
+                first = name if pid == rrf.P_MAPMOVE else ""
+                self.map = self.session.map = first
+                self.map_log[0] = (0, first)
             self.on_map(t, name)
             self.close_areas(t)
+            for rec in self.summons.values():         # a invocação vem atrás e reaparece (ou ficou para trás)
+                if rec[3] is None:
+                    rec[3] = (t, "map")
             for gid in self.ground_ids:               # as unidades de chão da tela de antes ficaram para trás
                 self.owner.pop(gid, None)
             self.ground_ids.clear()
@@ -1295,6 +1416,11 @@ class Combat:
                 aid = struct.unpack_from("<I", d, 2)[0]
                 e = self.entities.get(aid)
                 self._last_xy.pop(aid, None)
+                if self.summons:
+                    for rec in self.summons.values():
+                        if rec[2] == aid and rec[3] is None:
+                            rec[3] = (t, "died" if d[6] == 1 else "out")
+                            self.version += 1
                 if aid in self.sight:
                     self.see(aid, t, False)
                     self.sight_out[aid].append((t, d[6]))
@@ -1356,9 +1482,11 @@ class Combat:
             if r is not None and r[0] not in self.ground:
                 map_id, item, count, x, y = r
                 fell = pid == rrf.P_ITEM_FALL
-                who = self.recent_kill(t) if fell else None
+                kill = self.recent_death(t) if fell else None
+                who = self.death_log[kill][1] if kill is not None else None
                 drop = dict(t=t, item=item, count=count, x=x, y=y, fell=fell, gone=None, mine=False, by=None,
-                            mob=self.name_of(who) if who is not None else None, mob_ent=self.entities.get(who))
+                            mob=self.name_of(who) if who is not None else None, mob_ent=self.entities.get(who),
+                            kill=kill)
                 self.ground[map_id] = drop
                 self.drop_ids[map_id] = drop
                 self.drops.append(drop)
@@ -1387,6 +1515,10 @@ class Combat:
         elif pid == rrf.P_QUEST_ADD:
             if len(d) >= 6:
                 self.quests_added.append((t, struct.unpack_from("<I", d, 2)[0]))
+                r = rrf.parse_quest_add(d)
+                if r is not None and r[1]:         # os objetivos de caça da missão aceita (a meta vem em 0x08fe)
+                    self.quest_goals[r[0]] = {(ident, order): [count, 0, mob, place]
+                                              for ident, order, mob, count, place in r[1]}
                 self.version += 1
         elif pid == rrf.P_NPC_SAY:
             ts = rrf.tomb_say(d)
@@ -1477,6 +1609,9 @@ class Combat:
         elif pid == rrf.P_LOOK:
             r = rrf.parse_look(d)
             key = rrf.LOOK_TYPES.get(r[1]) if r is not None else None
+            if r is not None and r[1] == 0 and r[0] == self.me and r[2] > 0 and self.session.job \
+                    and r[2] != self.session.job:
+                self.on_job(t, r[2])
             if key:
                 # o tipo "arma" traz a arma e, no 2º valor, o escudo. Uma parte que estava no visual e saiu fica
                 # guardada: é o que se vê, na gravação de outro jogador, do que a Quebra Aleatória tirou
@@ -1529,6 +1664,16 @@ class Combat:
                 if last and r[1] > last:
                     self.level_ups.append((t, r[1]))
                     self.version += 1
+                elif last and self.net and not self.level_ups and 1 < r[1] <= last:
+                    # (captura até a 2.3.0) o cabeçalho ficava com o nível da última troca de mapa, e as subidas de
+                    # antes eram ignoradas: a sessão que foi do 140 ao 150 era lida inteira no 150, com a tabela de
+                    # bônus por nível deslocada. O servidor só manda o nível quando ele sobe (conferido em 194
+                    # sessões): o do começo era um a menos que o primeiro que chega
+                    self.session.base_level = r[1] - 1
+                    if not self.xp_needs:
+                        self.session.next_exp = None      # a do cabeçalho era a de um nível mais alto
+                    self.level_ups.append((t, r[1]))
+                    self.version += 1
                 elif not last and r[1] > 1 and any(g[2] == rrf.EXP_BASE for g in self.xp_gains):
                     # sessão da rede pega no meio do jogo, ainda sem nível: o servidor só manda o nível quando ele
                     # muda (nunca ao carregar um mapa: conferido nas capturas), e já havia XP ganha: é uma subida, e o
@@ -1555,6 +1700,10 @@ class Combat:
             r = rrf.parse_wear(pid, d)
             if r is not None and r[3]:
                 self.on_wear(t, *r[:3])
+        elif pid in rrf.INV_PACKETS:
+            self._inv, done = rrf.inv_items(self._inv, pid, d)
+            if done is not None:
+                self.on_items(t, done)
         elif pid == rrf.P_ITEM_ADD:
             it = rrf.parse_item_add(d)
             if it is not None:
@@ -1570,6 +1719,8 @@ class Combat:
                 self.version += 1
                 if r[0] == self.me and r[2] in production.CRAFT_SKILLS:
                     self.prod.use(t, r[2], rrf.skill_use_level(pid, d))
+                if r[0] == self.me and r[2] in SUMMON_SKILLS:
+                    self.summon_used(t, r[2], rrf.skill_use_level(pid, d))
                 if r[2] == SELF_DESTRUCT and not self.is_friendly(r[0]):
                     self.booms.append((t, r[0], self.mob_xy(r[0])))
                 if r[2] in PROP_SKILLS and self.boss_like(r[0]):
@@ -1606,6 +1757,7 @@ class Combat:
                 self.item_uses.append((t, r[0], r[1]))
                 if r[0] == self.me:
                     self.item_left.append((t, r[1], r[2]))
+                    self.prod.used(struct.unpack_from("<H", d, 2)[0] - 2, r[1], r[2])
         elif pid == rrf.P_CAST_STOP:
             if len(d) >= 6:
                 self.cast_stops.append((t, struct.unpack_from("<I", d, 2)[0]))
@@ -1647,8 +1799,30 @@ class Combat:
                 return
             self.net = True
             if r[0] == rrf.EXP_BASE:
+                if not self.xp_marks and not self.level_ups:
+                    # a XP do começo da sessão é o primeiro total menos o que se ganhou até ele (o cabeçalho das
+                    # capturas até a 2.3.0 ficava com a da última troca de mapa)
+                    start = r[1] - sum(g[1] for g in self.xp_gains if g[2] == rrf.EXP_BASE)
+                    if start >= 0:
+                        self.session.base_exp = start
                 self.xp_marks.append((t, r[1]))
             elif r[0] == rrf.EXP_NEXT_BASE:
+                if not self.xp_needs and not self.level_ups and r[1] > 0:
+                    self.session.next_exp = r[1]          # idem: a XP do nível do começo
+                    head = self.session.base_level
+                    if head and r[1] != 999999999:
+                        # ...e ela diz o nível do começo pela tabela da classe: menor que o do cabeçalho = captura
+                        # até a 2.3.0 (a cópia sem o diário, que não dizia isso), com o mapa do começo ainda por achar
+                        try:
+                            import xp
+                            lv = xp.level_of_need(r[1], self.session.job or None)
+                        except Exception:  # noqa: BLE001 - sem a tabela, fica o que o cabeçalho diz
+                            lv = None
+                        if lv and lv < head:
+                            self.session.base_level = lv
+                            if not self.net_old:
+                                self.net_old = True
+                                self.net_head_late = self.map_moves == 0
                 if not self.xp_needs or self.xp_needs[-1][1] != r[1]:
                     self.xp_needs.append((t, r[1]))
                 if not self.session.base_level and not self.level_ups:
@@ -1700,6 +1874,22 @@ class Combat:
                     # já ligado pelo cabeçalho, que não traz o valor (o % do manual, do VIP...): o pacote traz
                     self.status_val[(r[0], r[1], cur[0])] = r[4]
                     self.version += 1
+
+    def on_job(self, t, job):
+        """O visual de base de quem grava mudou. Só vale como troca de classe quando a classe nova vai mais longe na
+        tabela de níveis (a 3ª classe ao chegar ao 99, a 4ª ao chegar ao 200): montar no Peco, no dragão ou no
+        Madogear também muda o visual de base, e a classe continua a mesma."""
+        try:
+            import xp
+            was, now = xp.max_level(self.session.job), xp.max_level(job)
+        except Exception:  # noqa: BLE001 - sem a tabela, a classe fica como estava
+            return
+        if was and now and now > was:
+            self.job_log.append((t, self.session.job, job))
+            self.session.job = job
+            self.session.look["job"] = job
+            self._ent_rev += 1
+            self.version += 1
 
     def adopt_identity(self, t, name=None, job=None, level=None, where=None, gid=None):
         """Numa sessão da captura de rede pega no meio do jogo, o cabeçalho pode vir sem nome, classe, nível ou
@@ -2061,6 +2251,8 @@ class Combat:
                 self.status_due.pop(key, None)
             if total and total > self.status_total.get(efst, 0):
                 self.status_total[efst] = total
+            if total and aid == self.me:
+                self.status_full[(efst, cur[0] if cur is not None else t)] = total
             if cur is None:
                 self.status_on[key] = [t, total, left]
                 self.status_val[(aid, efst, t)] = val1
@@ -2413,8 +2605,45 @@ class Combat:
                 if it.location & bit:
                     self.worn[bit] = it
         self.equip_log = [(0, dict(self.worn))]
+        self.items_known = bool(self.bag or self.worn)
+
+    def on_items(self, t, items):
+        """A lista da bolsa que o servidor reenvia a cada carga de mapa. No ROLatam cada mapa é outro servidor de
+        mapa e a bolsa volta com OUTRA numeração: sem trocar a bolsa aqui, a peça vestida depois de trocar de mapa era
+        procurada pelo número antigo (outra peça, ou nenhuma), e o bônus de XP dos itens saía errado. A lista também
+        diz o que está vestido: confere o que as trocas deixaram e, na sessão começada com o jogo já aberto (sem a
+        bolsa no cabeçalho), é a primeira notícia do equipamento, que vale desde o começo se não houve troca antes."""
+        def same(a, b):
+            # o cabeçalho das sessões da captura até a 2.3.0 não trazia as opções aleatórias: a peça é a mesma
+            return (a is not None and b is not None and a.item_id == b.item_id and a.refine == b.refine
+                    and a.grade == b.grade and a.cards == b.cards and (a.options == b.options or not a.options))
+
+        worn = {}
+        for it in items.values():
+            if not it.location:
+                continue
+            for bit, _label in EQUIP_SLOTS:
+                if it.location & bit:
+                    old = self.worn.get(bit)
+                    if same(old, it):                # a mesma peça segue o mesmo objeto (equip_moments, desde quando)
+                        if it.options and not old.options:
+                            old.options = it.options
+                        it = old
+                    worn[bit] = it
+        self.bag = items
+        changed = set(worn) != set(self.worn) or any(worn[b] is not self.worn[b] for b in worn)
+        first = not self.items_known
+        self.items_known = True
+        self.worn = worn
+        if first and not self._wear_seen and len(self.equip_log) == 1 and not self.equip_log[0][1]:
+            self.equip_log = [(0, dict(worn))]
+        elif changed:
+            self.equip_log.append((t, dict(worn)))
+        if changed or first:
+            self.version += 1
 
     def on_wear(self, t, slot, location, equipped):
+        self._wear_seen = True
         if equipped:
             it = self.bag.get(slot)
             if it is None:
@@ -2571,16 +2800,24 @@ class Combat:
 
     # --- drops -------------------------------------------------------------
 
-    def recent_kill(self, t):
-        """O monstro que morreu por último até 2 s antes (quem provavelmente deixou o item cair): o AID dele."""
-        for when, aid in reversed(self.death_log):
+    def recent_death(self, t):
+        """O monstro que morreu por último até 2 s antes (quem provavelmente deixou o item cair): a posição da morte
+        dele em death_log, ou None."""
+        log = self.death_log
+        for j in range(len(log) - 1, -1, -1):
+            when, aid = log[j]
             if when < t - LOOT_KILL_MS:
                 break
             if when <= t and not self.is_friendly(aid):
                 e = self.entities.get(aid)
                 if e is not None and e.kind == "mob":
-                    return aid
+                    return j
         return None
+
+    def recent_kill(self, t):
+        """O AID do monstro que morreu por último até 2 s antes, ou None."""
+        j = self.recent_death(t)
+        return self.death_log[j][1] if j is not None else None
 
     def drop_mob(self, d):
         """Nome de quem deixou o item cair, visto na hora de mostrar: um nome que o jogo ainda estava traduzindo
@@ -3086,15 +3323,21 @@ STAMP_AT, STAMP_LEN = 0x68, 8     # data e hora do começo da gravação, no cab
 NET_LOG_EXT = ".rede.jsonl"       # o diário que a captura de rede escreve ao lado de cada sessão (netsession.py)
 
 
-def net_started_mid(path):
-    """A sessão da captura de rede em `path` começou com o jogo já aberto (True) ou com o personagem entrando (False)?
-    É a primeira linha do diário dela; None sem diário ou sem a resposta."""
+def net_first(path):
+    """A primeira linha do diário da sessão da captura de rede em `path` (o "inicio": como ela começou), ou None sem
+    diário."""
     try:
         with open(path[:-4] + NET_LOG_EXT, encoding="utf-8") as f:
             first = json.loads(f.readline() or "{}")
     except (OSError, ValueError):
         return None
-    mid = first.get("inicio_no_meio") if isinstance(first, dict) else None
+    return first if isinstance(first, dict) else None
+
+
+def net_started_mid(path):
+    """A sessão da captura de rede em `path` começou com o jogo já aberto (True) ou com o personagem entrando (False)?
+    É a primeira linha do diário dela; None sem diário ou sem a resposta."""
+    mid = (net_first(path) or {}).get("inicio_no_meio")
     return mid if isinstance(mid, bool) else None
 KILL_XP_MS = 60                   # o aviso de XP chega até isto depois da morte do monstro que a rendeu
 
@@ -3170,9 +3413,23 @@ class ReplayFile:
                     self.combat.set_items(*rrf.items_at_start(h, buf))
                     # a sessão da rede começou com o personagem entrando no jogo? O diário diz; sem ele (cópia
                     # compartilhada), vale o cabeçalho ter trazido efeitos e itens
-                    mid = net_started_mid(self.path) if self.combat.net else None
+                    first = net_first(self.path) if self.combat.net else None
+                    mid = (first or {}).get("inicio_no_meio")
+                    mid = mid if isinstance(mid, bool) else None
                     self.combat.net_fresh = (not mid) if mid is not None else (
                         bool(sts0) and bool(self.combat.bag or self.combat.worn))
+                    self.combat.net_old = first is not None and not first.get("comeco")
+                    if self.combat.net_old:
+                        # captura até a 2.3.0: o mapa do cabeçalho é o da última troca de mapa. O do começo é o de
+                        # quem grava no retrato do grupo (esse só entra na criação do arquivo); sem grupo, o primeiro
+                        # aviso de mapa decide (Combat.handle)
+                        mine = next((m.get("map") for m in rrf.party_at_start(h, buf)
+                                     if m.get("aid") == self.session.aid and m.get("map")), None)
+                        if mine:
+                            self.combat.map = self.session.map = mine
+                            self.combat.map_log[0] = (0, mine)
+                        else:
+                            self.combat.net_head_late = True
                     if sts0:
                         self.combat.net_buffs_at = 0
                     self.combat.prod.set_bag(production.bag_at_start(h, buf))
@@ -3215,6 +3472,9 @@ class Watcher:
     """Segue a gravacao mais recente entre as pastas Replay (a escolhida e todas as que achar)."""
 
     ACTIVE_S = 15.0     # arquivo modificado ha menos que isso = gravando
+    # até quanto o relógio da gravação anda sozinho depois do último pacote (run_clock): parado, o jogo manda um a
+    # cada 12 s; mais silêncio que isso é o jogo fechado, desconectado ou a gravação parada
+    CLOCK_AHEAD_S = 13.0
     FIND_S = 30.0       # de quanto em quanto tempo procura instalações novas
     FULL_SCAN_S = 2.0   # de quanto em quanto tempo confere todos os .rrf (não só o aberto e os que apareceram)
 
@@ -3245,7 +3505,26 @@ class Watcher:
         self._active_m = {}           # ...e quando cada um mudou: caminho normalizado -> (modificado em, caminho)
         self._next_full = 0.0
 
+    def run_clock(self, now):
+        """O relógio da gravação aberta (Combat.run_clock): enquanto ela está sendo feita, anda com o tempo que
+        passou desde a última leitura que trouxe dado; quando para, volta para o último registro. True se mudou."""
+        f = self.file
+        c = f.combat if f is not None and f.ready else None
+        if c is None:
+            return False
+        if not self.recording(now):
+            return c.stop_clock()
+        ahead = min(now - self.last_change, self.CLOCK_AHEAD_S)
+        return ahead > 0 and c.run_clock(c.last_rec + int(ahead * 1000))
+
+    def _leave(self):
+        """O widget vai sair da gravação aberta: o relógio dela para no último registro."""
+        f = self.file
+        if f is not None and f.combat is not None:
+            f.combat.stop_clock()
+
     def open(self, path):
+        self._leave()
         self.file = ReplayFile(path, self.gap_ms, self.targets)
         self.pinned = True
         # o que já estava gravando quando a pessoa abriu este replay não é novidade: ela escolheu sair de lá
@@ -3262,6 +3541,7 @@ class Watcher:
         self.pinned = False
         self.pin_skip = set()
         self.offered = None
+        self._leave()
         self.file = ReplayFile(path, self.gap_ms, self.targets) if path else None
 
     def skip(self, path):
@@ -3361,6 +3641,7 @@ class Watcher:
         if not self.pinned:
             path = self.scan(now)
             if path and (self.file is None or os.path.normcase(path) != os.path.normcase(self.file.path)):
+                self._leave()
                 self.file = ReplayFile(path, self.gap_ms, self.targets)
         else:
             self.offered = self.offer(now)

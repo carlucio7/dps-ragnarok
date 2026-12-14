@@ -239,11 +239,13 @@ def group_cards():
     k = full(1000)
     return [
         dict(title=_("Dividido individualmente"), sub=_("quem bateu ganha pela parte do dano que deu"),
-             segs=[(0.6, (_("você · 60%"), "60%"), full(750), True),
-                   (0.4, (_("outro jogador · 40%"), _("outro · 40%")), full(500), False)],
-             items=[_("Bônus de atacantes: +25% para cada jogador a mais que bateu no monstro (até 12)."),
+             segs=[(0.6, (_("você · 60%"), "60%"), full(630), True),
+                   (0.4, (_("outro jogador · 40%"), _("outro · 40%")), full(420), False)],
+             items=[_("Bônus de atacantes: +5% para cada jogador a mais que bateu no monstro."),
                     _("Exemplo: um monstro de %s XP; você deu 60%% do dano e outro jogador, 40%%. Você ganha %s × "
-                      "60%% × 1,25 = %s; o outro, %s.") % (k, k, full(750), full(500))]),
+                      "60%% × 1,05 = %s; o outro, %s.") % (k, k, full(630), full(420)),
+                    _("Só divide quem bateu nos últimos segundos antes de o monstro morrer: o monstro que outro "
+                      "jogador acertou e largou rende a XP inteira para quem mata.")]),
         dict(title=_("Dividido igualmente"),
              sub=_("a XP é dividida entre os membros que estão no mesmo mapa, mesmo quem não bateu nem se mexeu"),
              segs=[(0.25, (_("você"),), full(400), True)] + [(0.25, (), full(400), False)] * 3,
@@ -396,7 +398,10 @@ def known_items():
         _("Quando você morre e se estava protegido contra perder XP (Seguro Estendido gasto na morte, Seguro de Vida ou "
           "a proteção da conta): o replay mostra. Sem proteção, cada morte tira 5% da XP do nível, e o programa "
           "desconta."),
-        _("A EXP de MVP: o jogo manda o valor exato."),
+        _("A EXP de MVP: o jogo manda o valor exato. Ela é uma parte da XP do chefe e vem sem o bônus dos itens; o "
+          "resto vem como abate, sem a penalidade de nível."),
+        _("A divisão com outro atacante (a parte do dano, +5% por jogador a mais, só entre quem bateu nos últimos "
+          "segundos): medida com a XP exata do jogo."),
     ]
 
 
@@ -405,7 +410,6 @@ def presumed_items():
         _("O evento do servidor: o replay não mostra. Vale o que você marcar, ou o que o modo Automático deduz da XP "
           "exata."),
         _("A ordem do quadro dos bônus: medida com a XP exata do jogo, mas nem toda combinação de bônus foi vista."),
-        _("O bônus de atacantes (+25% por jogador a mais que bateu): a regra do rAthena."),
         _("A divisão igual do grupo (+20% por membro no mapa): a regra da browiki, ainda não conferida com a XP exata "
           "do LATAM."),
         _("A saída de alguém do grupo: nas gravações de farm em grupo ninguém saiu, então o aviso que o jogo manda "

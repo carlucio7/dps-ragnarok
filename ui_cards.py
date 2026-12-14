@@ -38,6 +38,7 @@ SYS_SOUNDS = {"miracle": ("miracle_sound", "miracle_volume", "chime"), "fusion":
 BETEL, AQUILA, AQUILA_OVER, PORING = 20994, 21531, 21588, 1002
 ATROCE = 1785                 # o "Curar" do monstro (dano que vira cura), como no Laboratório Central
 PREVIEW_TRIES = 12            # redesenhos enquanto os desenhos do jogo carregam
+STOCK_DEMO = 30               # a quantidade de exemplo do item que mostra quantos há na bolsa
 TICK_MS = 150                 # a prévia anima a esse passo enquanto a aba está à vista
 IDLE_MS = 700                 # ...e confere com essa calma quando não está
 SESSION_REST_S = 3.0          # na prévia do resumo da sessão, o cartão fica parado isto entre uma animação e outra
@@ -159,6 +160,16 @@ class CardPreview(tk.Canvas):
         some um instante antes de recomeçar. Sem duração conhecida: "há N s" subindo. None = inativo agora."""
         total = r.get("total")
         off = r.get("off", 0)
+        if r.get("count") is not None:
+            # a quantidade na bolsa: desce de uma em uma até acabar, pisca "acabou" e recomeça
+            peak, step = r.get("peak") or r["count"], 400.0
+            ph = (el + off) % (peak * step + (cards.FLASH_S + 1.5) * 1000)
+            if ph < peak * step:
+                return dict(r, count=peak - int(ph // step))
+            gone = (ph - peak * step) / 1000.0
+            if gone < cards.FLASH_S and self.win.app.cfg.get("tracker_flash", True):
+                return dict(r, count=0, ended=gone)
+            return None
         if not total or r.get("left") is None:
             return dict(r, since=(el + off) % 120000 + 4000)
         cycle = total + (cards.FLASH_S + 1.5) * 1000
@@ -536,11 +547,10 @@ class CardsTab:
 
     def build_effects(self, page):
         win, c = self.win, self.win.c
-        note2 = win.label(page, _("Enquanto um efeito da lista está ativo, o widget mostra o tempo que falta (ou há "
-                                  "quanto tempo está ativo), só durante a gravação. Escolha um efeito em "
-                                  "Acompanhando para mudar como ele aparece, o temporizador e o som.")
-                          + " " + _("Consumíveis: procure pelo nome do item. O contador começa quando você usa; "
-                                    "sem efeito com duração, escolha um temporizador."),
+        # (curta: cada linha da nota é uma linha a menos nas duas listas, que dividem a altura que sobra)
+        note2 = win.label(page, _("Enquanto um efeito da lista está ativo, o widget mostra o tempo que falta, só "
+                                  "durante a gravação. O consumível sem efeito com duração mostra quantos há na "
+                                  "bolsa."),
                           "small", "muted", "tile", anchor="w", justify="left")
         note2.pack(fill="x", padx=10, pady=(8, 6))
         ui_parts.follow_wrap(page, note2, 24, 200)
@@ -557,8 +567,7 @@ class CardsTab:
         bar.pack(fill="x", padx=10)
         win.label(bar, _("Buscar:"), color="muted", bg="tile").pack(side="left")
         self.query = tk.StringVar(win.top, "")
-        ent = tk.Entry(bar, textvariable=self.query, width=22, font=win.f["text"], bg=c["btn"], fg=c["fg"],
-                       insertbackground=c["fg"], relief="flat")
+        ent = tk.Entry(bar, textvariable=self.query, width=22, font=win.f["text"], **ui_parts.field_look(c))
         ent.pack(side="left", padx=6, ipady=3)
         win.trace(self.query, lambda *_a: self.fill_results())
         self.group = tk.StringVar(win.top, _(ALL))
@@ -603,7 +612,8 @@ class CardsTab:
         self.remove_btn.pack(side="right")
 
         def box(row, col, label, var, values, width, on_pick, editable=False):
-            win.label(each, label, color="muted", bg="panel").grid(row=row, column=col, sticky="w", padx=(0, 6), pady=1)
+            b_lbl = win.label(each, label, color="muted", bg="panel")
+            b_lbl.grid(row=row, column=col, sticky="w", padx=(0, 6), pady=1)
             b = ttk.Combobox(each, textvariable=var, state="disabled", width=width, values=values,
                              style="An.TCombobox", font=win.f["text"])
             b.grid(row=row, column=col + 1, sticky="w", padx=(0, 14), pady=1)
@@ -611,6 +621,7 @@ class CardsTab:
             if editable:
                 b.bind("<Return>", lambda e: on_pick())
                 b.bind("<FocusOut>", lambda e: on_pick())
+            b.label = b_lbl
             return b
         self.show_var = tk.StringVar(win.top, "")
         self.show_box = box(1, 0, _("Aparece como:"), self.show_var, [_(cards.SHOW_TEXT[m]) for m in cards.SHOWS],
@@ -619,7 +630,7 @@ class CardsTab:
         self.where_box = box(1, 2, _("Onde olhar:"), self.where_var, [], 14, self.where_selected)
         self.timer_var = tk.StringVar(win.top, "")
         self.timer_box = box(2, 0, _("Temporizador:"), self.timer_var,
-                             [_("do jogo")] + [cards.timer_text(dict(secs=s)) for s in cards.TIMER_CHOICES], 8,
+                             [_("do jogo")] + [cards.timer_text(dict(secs=s)) for s in cards.TIMER_CHOICES], 12,
                              self.timer_selected, editable=True)
         self.snd_var = tk.StringVar(win.top, "")
         self.snd_box = box(3, 0, _("Tocar som:"), self.snd_var,
@@ -627,6 +638,7 @@ class CardsTab:
         self.before_var = tk.StringVar(win.top, "")
         self.before_box = box(3, 2, _("Segundos antes:"), self.before_var, ["%d s" % s for s in cards.BEFORE_CHOICES],
                               7, self.sound_selected, editable=True)
+        self.before_lbl = self.before_box.label        # no item que mostra a quantidade vira "Com quantos:"
         self.kind_var = tk.StringVar(win.top, "")
         self.kind_box = box(4, 0, _("Som:"), self.kind_var, self.sound_names(), 15, lambda: self.sound_selected(play=True))
         self.tone_var = tk.StringVar(win.top, "")
@@ -641,8 +653,8 @@ class CardsTab:
         split.pack(fill="both", expand=True, padx=(8, 8), pady=(6, 2))
         found = tk.Frame(split, bg=c["tile"])
         mine = tk.Frame(split, bg=c["tile"])
-        split.add(found, weight=1)
-        split.add(mine, weight=1)
+        split.add(found, weight=3)                # a da busca tem a lista inteira (mais de mil linhas): fica maior
+        split.add(mine, weight=2)
         self.t_found = Table(found, win, [("mark", "", 26, "center", "text"), ("name", _("Efeito"), 250, "w", "text"),
                                           ("group_txt", _("Tipo"), 170, "w", "text")], height=3,
                              on_select=lambda r: self.show_preview(("trackers", (r["kind"], r["id"])) if r else None))
@@ -773,11 +785,25 @@ class CardsTab:
                 name, via = meter.ring_effect(ring), meter.status_name(meter.RING_EFST)
                 total = (t.get("secs") or 0) * 1000 or meter.RING_MS
                 lft = min(total, 41000)
+            more = {}
+            mode = cards.item_mode(t)
+            if mode == "stock":
+                # o item sem efeito que dura: a quantidade na bolsa, descendo
+                total = lft = None
+                more = dict(count=STOCK_DEMO, peak=STOCK_DEMO, low=t.get("before", cards.DEFAULT_BEFORE))
+            elif mode == "summon":
+                # o item que vira invocação: a invocação no nome, o item embaixo e o tempo dela
+                e = cards.entry(t["kind"], t["id"])
+                ids = e["ids"] if e else [t["id"]]
+                job, _item, secs = next(v for v in meter.SUMMON_SKILLS.values() if v[1] in ids)
+                name, via, mob = meter.monster_name(job) or name, name, job
+                total = secs[-1] * 1000
+                lft = min(total, left[i % len(left)])
             rows.append(dict(key="%s:%d" % (t["kind"], t["id"]), name=name, where=t["where"], via=via,
                              target="Betelgeuse" if t["where"] == "target" else None,
                              left=lft, total=total, off=(total - lft) if total else i * 7000,
                              since=42000, boss=False, mob=mob,
-                             show=t.get("show", "counter")))
+                             show=t.get("show", "counter"), **more))
         if pick is not None:
             rows = rows[:1]                        # um efeito escolhido: a prévia mostra só ele, no modo dele
         fixed = self.fixed()
@@ -1109,6 +1135,13 @@ class CardsTab:
         for b in boxes:
             b.configure(state="readonly")
         self.timer_box.configure(state="normal")           # dá para digitar outro número de segundos
+        # sem temporizador escolhido: o tempo do jogo, a quantidade na bolsa (item sem efeito que dura) ou o tempo
+        # da invocação (item que vira invocação)
+        stock = cards.item_mode(row["t"]) == "stock"
+        self.timer_box.configure(values=[cards.timer_text(dict(row["t"], secs=0))]
+                                 + [cards.timer_text(dict(secs=s)) for s in cards.TIMER_CHOICES])
+        self.before_lbl.configure(text=_("Com quantos:") if stock else _("Segundos antes:"))
+        self.before_box.configure(values=[("%d" if stock else "%d s") % s for s in cards.BEFORE_CHOICES])
         for b in (self.play_btn, self.remove_btn):
             b.configure(state="normal")
         t = row["t"]
@@ -1119,7 +1152,7 @@ class CardsTab:
         self.where_var.set(cards.where_text(t))
         self.timer_var.set(cards.timer_text(t))
         self.snd_var.set(_(cards.SOUND_TEXT[t["sound"]]) if t["sound"] else _("padrão da aba"))
-        self.before_var.set("%d s" % t["before"])
+        self.before_var.set(("%d" if stock else "%d s") % t["before"])
         self.before_box.configure(state="normal" if t["sound"] == "before" else "disabled")
         self.kind_box.configure(values=self.sound_names())
         self.kind_var.set(_(sounds.NAMES[t["snd"]]) if t["snd"] in sounds.NAMES else sounds.label(t["snd"]))
@@ -1154,7 +1187,7 @@ class CardsTab:
             return
         text = self.timer_var.get().strip()
         secs = 0
-        if text and text != _("do jogo"):
+        if text and text not in (_("do jogo"), _("quantidade"), _("da invocação")):
             secs = cards.parse_secs(text, 1, cards.MAX_TIMER_S)
             if secs is None:
                 self.timer_var.set(cards.timer_text(row["t"]))
@@ -1174,7 +1207,7 @@ class CardsTab:
         snd = self.sound_key(self.kind_var.get())
         before = cards.parse_secs(self.before_var.get(), 1, cards.MAX_BEFORE_S)
         if before is None:
-            self.before_var.set("%d s" % row["t"]["before"])
+            self.before_var.set(("%d" if cards.item_mode(row["t"]) == "stock" else "%d s") % row["t"]["before"])
         self.pv_what = ("trackers", (row["kind"], row["id"]))
         self.sig = None
         if mode is None and play:                         # escolheu o som com o padrão da aba: passa a tocar

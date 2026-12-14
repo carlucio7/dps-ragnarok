@@ -37,6 +37,15 @@ def mix(a, b, t):
     return "#%02x%02x%02x" % tuple(int(round(x + (y - x) * t)) for x, y in zip(pa, pb))
 
 
+def field_look(c):
+    """As opções de cor de um campo de texto (tk.Entry) das janelas de análise, com as cores `c` da janela: fundo
+    rebaixado e contorno fino, que fica na cor de destaque enquanto o campo está em uso. Assim o campo se separa do
+    cartão em volta em todos os temas."""
+    return dict(bg=c["field"], fg=c["fg"], insertbackground=c["fg"], relief="flat", highlightthickness=1,
+                highlightbackground=c["edge"], highlightcolor=c["accent"], disabledbackground=c["panel"],
+                disabledforeground=c["muted"])
+
+
 def fit(font, text, max_w):
     """O texto cortado com reticências para caber em max_w pontos."""
     if max_w <= 0:
