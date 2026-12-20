@@ -966,6 +966,39 @@ check(row is not None and row["who"] == "Dieter (de Bioquimica)" and "2 uso(s)" 
       and alert[0]["sev"] == 0, "Cinzas Vulcânicas: linha nos debuffs e aviso de que não pegaram -> %s" % row)
 
 
+# --- o fim da luta em que o grupo já não lutava (312dasdas, 2026-12-17) ---------------
+def idle_fight(strong=0):
+    """Fase 1 do Betelgeuse (62000) com o Ceu batendo; a fase seguinte (62001) aparece e só a Lexa (suporte) bate nela,
+    13 golpes quase sem dano. strong: golpes sem dano do Ceu (quem dá o dano) na fase seguinte."""
+    lx, sk = 2401, 2402
+    ev_ = [(0, fr.spawn(TRAP, "npc", 20112, "#trap_1_0aa")), (0, fr.spawn(62000, "mob", BETEL, "Betelgeuse", boss=2)),
+           (0, fr.spawn(sk, "pc", 4302, "Ceu")), (100, fr.party_hp(sk, 50000, 50000)),
+           (0, fr.spawn(lx, "pc", 4256, "Lexa")), (100, fr.party_hp(lx, 50000, 50000)),
+           (1000, fr.skill_use(lx, 62000, 78))]
+    ev_ += [(500 + i * 500, fr.skill_damage(sk, 62000, 10000000, hits=1)) for i in range(18)]
+    ev_ += [(9500, fr.vanish(62000, 0)), (21000, fr.spawn(62001, "mob", BETEL, "Betelgeuse", boss=2))]
+    ev_ += [(21500 + i * 1500, fr.skill_damage(lx, 62001, 50, hits=1)) for i in range(13)]
+    ev_ += [(22000 + i * 1000, fr.skill_damage(sk, 62001, 0, hits=1)) for i in range(strong)]
+    c_ = combat_of(fr.build(ME, sorted(ev_, key=lambda e: e[0]), player="Eu")[0], gap_ms=15000)
+    k_ = next(f["key"] for f in dd.boss_fights(c_) if c_.entities[f["key"]].job == BETEL)
+    return c_, k_, dd.analyze(c_, k_)
+
+
+c_id, k_id, r_id = idle_fight()
+r_st = idle_fight(strong=3)[2]
+_idle_al = [a for a in r_id["alerts"] if a["what"] == "Fim sem luta"]
+check(r_id["idle"] == 1 and len(r_id["phase_names"]) == 1 and r_id["end"] < 21000 and len(_idle_al) == 1
+      and _idle_al[0]["sev"] == 0 and "13 golpe(s) (650 de dano)" in _idle_al[0]["detail"]
+      and not [a for a in r_id["alerts"] if a["phase"].startswith("Fase")]
+      and len(dd.Ctx(c_id, k_id, None).phases) == 2
+      and r_st["idle"] == 0 and len(r_st["phase_names"]) == 2,
+      "Dedo Duro: a fase seguinte em que só sobraram golpes soltos (o chefe vivo, menos de 0,5%% do HP, quem dá o dano "
+      "sem bater) fica fora da cobrança, com um aviso; a Linha do tempo segue com as duas fases; com quem dá o dano "
+      "batendo (mesmo sem tirar vida), a fase é julgada -> %s %s %s %s / %s %s" % (
+          r_id["idle"], r_id["phase_names"], r_id["end"], [(a["phase"], a["what"]) for a in r_id["alerts"]],
+          r_st["idle"], r_st["phase_names"]))
+
+
 # --- Lex Aeterna no Betelgeuse e o filtro por fase (o usuário, 2026-11-25) ------------
 def lex_fight(card=True, stand1=False, lex1=True, lex3=False):
     """Fase 1 (62000) e fase 3 (62001) do Betelgeuse; o Cardeal põe uma Lex na fase 1 (lex1) e/ou na 3 (lex3); o Ceu
@@ -2449,8 +2482,40 @@ with tempfile.TemporaryDirectory() as tsnd:
           and sndmod.custom_path(tsnd, "file:../longo.wav") is None and sndmod.valid("file:x.mp3")
           and not sndmod.valid("nada") and sndmod.label("file:Meu Som.mp3") == "♪ Meu Som"
           and cards.tracked({"trackers": [dict(kind="status", id=730, snd="file:oito.wav")]})[0]["snd"] == "file:oito.wav",
-          "sons da pasta: .wav e .mp3 da pasta (não das subpastas), WAV de 8/16/32 bits em 16 bits, cortado em 10 s; "
+          "sons da pasta: .wav e .mp3 da pasta, WAV de 8/16/32 bits em 16 bits, cortado em 10 s; "
           "o efeito acompanhado guarda o som da pasta -> %s" % secs_s)
+    # a pasta de sons exportada do jogo: perto de 3 mil arquivos, parte em subpastas (o usuário, 2026-12-15: "A lista
+    # de wavs e mp3 também parece limitada a 200 itens ... não dá pra ver a maioria dos itens")
+    import ui_sounds  # noqa: E402
+    _few, _few_n = sndmod.short_list(tsnd, ())
+    os.makedirs(os.path.join(tsnd, "effect", "a", "b", "c"))
+    for _i in range(260):
+        with open(os.path.join(tsnd, "s%03d.wav" % _i), "wb") as fh:
+            fh.write(b"RIFF")
+    for _rel in (("effect", "ef_bash.wav"), ("effect", "a", "b", "fundo.mp3"), ("effect", "a", "b", "c", "longe.wav")):
+        with open(os.path.join(tsnd, *_rel), "wb") as fh:
+            fh.write(b"RIFF")
+    _st0 = sndmod.stamp(tsnd)
+    all_s = [k for k, _n in sndmod.custom_sounds(tsnd)]
+    _short, _total = sndmod.short_list(tsnd, ("file:effect/ef_bash.wav", "sino", "file:nao_existe.wav"))
+    _rows_s = ui_sounds.names(tsnd)
+    with open(os.path.join(tsnd, "effect", "novo.wav"), "wb") as fh:
+        fh.write(b"RIFF")
+    check(len(_few) == 3 and _few_n == 3 and len(all_s) == 265 and all_s[0] == "file:float.wav"
+          and all_s[-2:] == ["file:effect/a/b/fundo.mp3", "file:effect/ef_bash.wav"]
+          and "file:s259.wav" in all_s and "file:effect/a/b/c/longe.wav" not in all_s
+          and _total == 265 and _short == [("file:effect/ef_bash.wav", "♪ effect/ef_bash")]
+          and sndmod.custom_path(tsnd, "file:effect/ef_bash.wav") == os.path.join(tsnd, "effect", "ef_bash.wav")
+          and sndmod.custom_path(tsnd, "file:effect/../longo.wav") is None
+          and sndmod.custom_path(tsnd, "file:C:/x.wav") is None
+          and sndmod.custom_path(tsnd, "file:effect/a/b/c/longe.wav") is None
+          and _st0[0] == 265 and sndmod.stamp(tsnd) != _st0 and len(sndmod.custom_sounds(tsnd)) == 266
+          and [r[0] for r in ui_sounds.match(_rows_s, "BASH")] == ["file:effect/ef_bash.wav"]
+          and [r[1] for r in ui_sounds.match(_rows_s, "s 25")][:2] == ["s025", "s125"]
+          and len(ui_sounds.match(_rows_s, "")) == 265 and not ui_sounds.match(_rows_s, "xyz"),
+          "sons da pasta: sem o limite de 200 e com as subpastas (até 3 níveis); a pasta grande some dos menus e das "
+          "caixas (ficam só os sons em uso) e a janela de busca acha pelo pedaço do nome; nada de fora da pasta "
+          "-> %d sons, curta %s" % (len(all_s), _short))
 # simulador: "e se fosse no mapa X" — os abates da pessoa no mapa dão a mistura; no próprio mapa, a XP é a do recorte
 cfg_m = {"xp_mode": "lista"}
 lrn_m = xpmod._learn(cfg_m)
@@ -6213,12 +6278,13 @@ check(row_pi is not None and row_pi["name"] == "Transformação Grand Pere" and 
       and row_pi["kind"] == "Classe/outros" and an.buff_desc(row_pi).startswith("ativou 2 vezes · +200%"),
       "Buffs: a Transformação Grand Pere entra na lista com o nome, quantas vezes ativou e o efeito -> %s" % row_pi)
 cfg_pi = {}
-cardmod.track(cfg_pi, "status", meter.TRANSFORM_EFST)
+cardmod.track(cfg_pi, "transform", meter.PIANO_MOB)
 t_pi = cardmod.tracked(cfg_pi)
 live_pi = cardmod.live(c_pi, t_pi)
-check(any(r["id"] == meter.TRANSFORM_EFST for r in cardmod.search("piano"))
-      and any(r["id"] == meter.TRANSFORM_EFST for r in cardmod.search("jitterbug"))
-      and any(r["id"] == meter.TRANSFORM_EFST for r in cardmod.search("grand pere"))
+_is_pi = lambda r: r["kind"] == "transform" and r["id"] == meter.PIANO_MOB          # noqa: E731
+check(any(_is_pi(r) for r in cardmod.search("piano"))
+      and any(_is_pi(r) for r in cardmod.search("jitterbug"))
+      and any(_is_pi(r) for r in cardmod.search("grand pere"))
       and t_pi[0]["show"] == "card" and t_pi[0]["sound"] == "start" and t_pi[0]["where"] == "me"
       and len(live_pi) == 1 and live_pi[0]["name"] == "Transformação Grand Pere"
       and live_pi[0]["mob"] == meter.PIANO_MOB
@@ -6226,9 +6292,110 @@ check(any(r["id"] == meter.TRANSFORM_EFST for r in cardmod.search("piano"))
       and cardmod.short_name(live_pi[0]["name"]) == "Transformação Grand Pere",
       "efeitos acompanhados: a busca acha a Transformação Grand Pere (também por \"piano\" e \"jitterbug\"); ela "
       "entra como cartão com som ao começar e conta os 5 s, com o desenho do Grand Pere -> %s / %s" % (t_pi, live_pi))
+# cada transformação tem o acompanhamento dela (o usuário, 2026-12-15: "Retire o 'e outras' de Transformação Grand
+# Pere ... gere acompanhamentos específicos para cada transformação"): a da Lady Branca não dispara a do Grand Pere
+LADY = 1518
+cat_tf = [r for r in cardmod.catalog() if r["kind"] == "transform"]
+_ev = [(0, fr.spawn(PB, "mob", BETEL, "Betelgeuse", boss=2)), (0, fr.spawn(QP, "pc", 4302, "Bia")),
+       (0, fr.party_member(QP, "Bia", "prt_fild08", 4302, 246))]
+_ev += [(1000 + i * 500, fr.skill_damage(ME, PB, 1000000, skill=5470, hits=1)) for i in range(12)]
+_ev += [(5000, fr.status(ME, meter.TRANSFORM_EFST, True, 3000, 3000, LADY)),
+        (5500, fr.status(QP, meter.TRANSFORM_EFST, True, 9999, 9999, meter.PIANO_MOB))]
+_ev.sort(key=lambda e: e[0])
+c_lb = combat_of(fr.build(ME, _ev, player="Aria")[0])
+cfg_lb = {}
+cardmod.track(cfg_lb, "transform", 1630)               # outro monstro de nome Lady Branca: é a mesma transformação
+t_lb = cardmod.tracked(cfg_lb)
+live_lb = cardmod.live(c_lb, t_lb)
+live_none = cardmod.live(c_lb, t_pi)                   # a do Grand Pere, só em quem grava: a de Bia não conta
+cfg_any = {}
+cardmod.track(cfg_any, "transform", meter.PIANO_MOB, where="any")
+live_any = cardmod.live(c_lb, cardmod.tracked(cfg_any))
+check(len(cat_tf) >= 30 and not any(r["kind"] == "status" and meter.TRANSFORM_EFST in r["ids"]
+                                    for r in cardmod.catalog())
+      and not any("outras" in r["name"] for r in cat_tf)
+      and cardmod.entry("transform", meter.PIANO_MOB)["name"] == "Transformação Grand Pere"
+      and any(r["kind"] == "transform" and r["id"] == LADY for r in cardmod.search("lady branca"))
+      and any(r["kind"] == "transform" and r["id"] == 3242 for r in cardmod.search("celia alde"))
+      and meter.status_name(meter.TRANSFORM_EFST) == "Transformação"
+      and meter.transform_name(3242) == "Transformação Celia Alde" and meter.transform_name(1031) == "Transformação Poporing"
+      and t_lb[0]["id"] == LADY and t_lb[0]["show"] == "card" and t_lb[0]["sound"] == "start"
+      and len(live_lb) == 1 and live_lb[0]["key"] == "transform:%d" % LADY
+      and live_lb[0]["name"] == "Transformação Lady Branca" and live_lb[0]["mob"] == LADY and live_lb[0]["total"] == 3000
+      and live_none == []
+      and len(live_any) == 1 and live_any[0]["key"] == "transform:%d" % meter.PIANO_MOB and live_any[0]["target"] == "Bia"
+      and cardmod.where_choices("transform") == ("me", "any") and cardmod.default_where("transform", LADY) == "me"
+      and cardmod.name_of(dict(kind="transform", id=LADY)) == "Transformação Lady Branca",
+      "efeitos acompanhados: uma entrada por transformação (sem \"e outras\"); a da Lady Branca dispara só a dela, a do "
+      "Grand Pere de outro jogador só com \"de qualquer um\" -> %d transformações, %s / %s / %s"
+      % (len(cat_tf), live_lb, live_none, live_any))
+# quem tinha o acompanhamento antigo (o status 665, "Transformação Grand Pere e outras") fica com o do Grand Pere, do
+# jeito que estava (cartão, som), na lista e nos fixados
+cfg_old = {"trackers": [dict(kind="status", id=meter.TRANSFORM_EFST, where="target", show="card", sound="start",
+                             snd="file:_stun.wav", tone="agudo"), dict(kind="status", id=730)],
+           "pins": ["item:501", "fx:status:%d" % meter.TRANSFORM_EFST, "fx:status:730"]}
+t_old0 = cardmod.tracked(cfg_old)                      # lida antes da troca: já vale como a do Grand Pere
+cardmod.migrate(cfg_old)
+t_old = cardmod.tracked(cfg_old)
+check(t_old0 == t_old and [(t["kind"], t["id"]) for t in t_old] == [("transform", meter.PIANO_MOB), ("status", 730)]
+      and t_old[0]["where"] == "me" and t_old[0]["show"] == "card" and t_old[0]["sound"] == "start"
+      and t_old[0]["snd"] == "file:_stun.wav" and t_old[0]["tone"] == "agudo"
+      and cfg_old["trackers"][0]["kind"] == "transform"
+      and cfg_old["pins"] == ["item:501", "fx:transform:%d" % meter.PIANO_MOB, "fx:status:730"]
+      and len(cardmod.live(c_pi, t_old)) == 1,
+      "efeitos acompanhados: o acompanhamento antigo das transformações vira o da Transformação Grand Pere, com o som "
+      "e o modo que tinha, também nos fixados -> %s %s" % (t_old[:1], cfg_old["pins"]))
 
 # --- produção: criação de itens (aba Produtividade e modo produção do widget) -----------------
 import production as prodmod  # noqa: E402
+
+
+def _ask_c(times=(), now=0):
+    return types.SimpleNamespace(prod=types.SimpleNamespace(crafts=[[t, 1, 1, 0, 0, False, ()] for t in times]), now=now)
+
+
+# a pergunta da sessão de produção: uma vez por gravação; de novo na primeira criação depois de uma pergunta feita só
+# pelo Controle de Marionete, e numa leva nova (5 min sem criar)
+_qa = _ask_c()
+_q = [prodmod.ask(_qa, None), prodmod.ask(_qa, "marionette")]
+_qa.prod_q = "marionette"
+_q.append(prodmod.ask(_qa, "marionette"))
+_qa.prod.crafts.append([1000, 1, 1, 0, 0, False, ()])
+_q.append(prodmod.ask(_qa, "craft"))
+_qa.prod_q = "craft"
+_qa.prod.crafts.append([2000, 1, 1, 0, 0, False, ()])
+_q.append(prodmod.ask(_qa, "craft"))
+_qa.prod.crafts.append([2000 + prodmod.NEW_RUN_MS - 1, 1, 1, 0, 0, False, ()])
+_q.append(prodmod.ask(_qa, "craft"))
+_qa.prod.crafts.append([2000 + 2 * prodmod.NEW_RUN_MS, 1, 1, 0, 0, False, ()])
+_q.append(prodmod.ask(_qa, "craft"))
+_qa.prod_q = "craft"
+del _qa.prod.crafts[:]                                  # o Zerar; a criação seguinte vem logo: a mesma leva
+_qa.prod.crafts.append([2500 + 2 * prodmod.NEW_RUN_MS, 1, 1, 0, 0, False, ()])
+_q.append(prodmod.ask(_qa, "craft"))
+check(_q == [False, True, False, True, False, False, True, False],
+      "produção: a pergunta vem uma vez por gravação; volta na primeira criação depois da pergunta do Controle de "
+      "Marionete e na primeira criação depois de 5 min sem nenhuma (uma leva nova); o Zerar no meio da leva não "
+      "traz a pergunta de volta -> %s" % _q)
+# o resumo da sessão que parou sai quando a pessoa volta a criar itens (na gravação nova, qualquer criação; na de
+# outro jogo que já estava produzindo, nenhuma)
+_card = dict(since=1000.0)
+_new = _ask_c((500,), now=2000)                         # começou depois do resumo e já tem uma criação
+_r_new = prodmod.resumed(_card, _new, 60000, 1010.0)
+_card2 = dict(since=1000.0)
+_busy = _ask_c((100000, 590000), now=600000)            # gravando há 10 min, em plena produção
+_r_busy = [prodmod.resumed(_card2, _busy, 60000, 1010.0)]
+_busy.prod.crafts.append([601000, 1, 1, 0, 0, False, ()])
+_r_busy.append(prodmod.resumed(_card2, _busy, 60000, 1011.0))
+_card3 = dict(since=1000.0)
+_old = _ask_c((100000,), now=600000)                    # gravando há 10 min, parada há 8
+_r_old = [prodmod.resumed(_card3, _old, 60000, 1010.0)]
+_old.prod.crafts.append([601000, 1, 1, 0, 0, False, ()])
+_r_old.append(prodmod.resumed(_card3, _old, 60000, 1011.0))
+check(_r_new is True and _r_busy == [False, False] and _r_old == [False, True],
+      "produção: com o resumo da sessão na tela, a criação na gravação que começou depois dele tira o resumo (e a "
+      "pergunta da sessão de produção pode vir); na de outro jogo, só a criação nova, e nenhuma se ele já estava "
+      "produzindo -> %s %s %s" % (_r_new, _r_busy, _r_old))
 
 
 def _skill_list(levels):
@@ -7968,6 +8135,32 @@ _rr65 = xpmod.party_rate(_lo65, _rcfg65)
 check(_rr65 and _rr65["t0"] == 4 * 60000 and abs(_rr65["rate"] * 60000 - 100) < 1e-6,
       "membros matando longe: o ritmo vai da 1ª à 2ª leitura (%s XP/min, desde %s min)" % (
           _rr65 and round(_rr65["rate"] * 60000, 3), _rr65 and _rr65["t0"] / 60000.0))
+# as subidas de nível também medem o ritmo do grupo (sessões de rede do usuário em grupo, 13 e 14/12): sem leitura, a
+# subida aos 8 min mede desde o começo exato (a XP atravessa o nível), mas a leitura ainda é pedida (u = 1: o começo
+# da gravação e um trecho curto); a entrega de missão no meio corta; com uma leitura só e o começo exato, a 2ª
+# continua sendo pedida (antes o ritmo dos primeiros 10 min valia até o fim)
+_up65 = _party65("longe")
+_ucfg65 = {}
+_nd65 = xpmod.need(_up65, _ucfg65, _up65.session.base_level)
+_up65.level_ups = [(8 * 60000, _up65.session.base_level + 1)]
+_ur65 = xpmod.party_rate(_up65, _ucfg65)
+_ue65 = xpmod.party_est(_up65, _ucfg65, xpmod.estimate(_up65, _ucfg65))
+_up65.quests_done = [(6 * 60000, 1234)]
+xpmod._CACHE.pop("prate", None)
+_uq65 = xpmod.party_rate(_up65, _ucfg65)
+_up65.quests_done = []
+_up65.level_ups = []
+xpmod._CACHE.pop("prate", None)
+_one65 = {}
+xpmod.add_reading(_up65, _one65, 10 * 60000, _up65.session.base_level, 9.0, 0.1)
+_uo65 = xpmod.party_rate(_up65, _one65)
+check(_ur65 and _ur65["t0"] == 0 and _ur65["t1"] == 8 * 60000 and _ur65["exact"] and _ur65["u"] == 1.0
+      and abs(_ur65["rate"] * 60000 * 8 - (_nd65 - 1000)) < 1.0 and _ue65.get("party") == "subidas"
+      and _uq65 is None and _uo65 and _uo65["t0"] == 0 and _uo65["u"] == 1.0,
+      "o ritmo do grupo pela subida de nível: %s XP/min de 0 a %s min (%s); com uma missão no meio, %s; com uma "
+      "leitura só, u = %s (a 2ª ainda é pedida)" % (
+          _ur65 and round(_ur65["rate"] * 60000), _ur65 and _ur65["t1"] / 60000.0, _ue65.get("party"), _uq65,
+          _uo65 and _uo65["u"]))
 
 # depois da 2.0 (replays de um jogador num grupo de 12 na clock_01, 30/11): 1) no LATAM cada saída de membro passa a
 # divisão para "cada um com a sua" e o líder religa depois (de 4 s a 7,5 min); a tela não larga o que as leituras
@@ -8558,7 +8751,8 @@ try:
           "consumíveis na busca: uma linha por nome (a versão de evento junto), o que começa com o que foi digitado "
           "na frente, e o efeito de mesmo nome fica só como item -> %s %s"
           % (_ci_pal, [(r["kind"], r["name"]) for r in _ci_gold]))
-    check(len(_ci_all) == len(cardmod.catalog()) and len(_ci_all) > 200
+    # (a lista inteira menos as skills que nenhum chefe foi visto usando: essas só vêm na busca pelo nome)
+    check(len(_ci_all) == sum(1 for r in cardmod.catalog() if not r.get("rare")) and len(_ci_all) > 200
           and {r["group"] for r in _ci_all} == set(cardmod.GROUPS)
           and _ci_order == sorted(_ci_order, key=lambda n: itemping.norm(n))
           and len(cardmod.search("", "Consumível")) == sum(1 for r in _ci_all if r["group"] == "Consumível")
@@ -9482,10 +9676,103 @@ check([s["name"] for s in ui_net.sessions(_na)] == ["Aria", ""] and _ask0 and le
 ui_net.choose(_na, os.path.normcase(_r1["path"]))
 check(_na.cfg["net_follow"] == "Aria" and _na.net["client"] == ui_net.ckey(_r1) and not _na.net["auto"],
       "rede: escolher um personagem com nome guarda o nome para as próximas vezes")
+# o único jogo aberto é escolha provisória: o personagem guardado, quando aparece em outro jogo, passa na frente
+_fs = dict(path="s", name="Bruna", client="g1", started=1, rate=3)
+_fa = dict(path="a", name="Aria", client="g2", started=2, rate=9)
+_fn = dict(client=None, choice=None, asked=False, auto=False)
+_f1 = _fn["choice"] = ui_net.follow(_fn, "Aria", dict(clients=["g1", "g2"]), {"s": _fs})
+_f1soft = _fn.get("soft")
+_f2 = _fn["choice"] = ui_net.follow(_fn, "Aria", dict(clients=["g1", "g2"]), {"s": _fs, "a": _fa})
+_fm = dict(client=None, choice=None, asked=False, auto=False)
+ui_net.follow(_fm, "Caio", dict(clients=["g1", "g2"]), {"s": _fs})
+_f3 = ui_net.follow(_fm, "Caio", dict(clients=["g1", "g2"]), {"s": _fs, "a": _fa})
+_fh = dict(client="g1", choice="s", asked=True, auto=False, soft=False)          # escolhido à mão: não troca
+_f4 = ui_net.follow(_fh, "Aria", dict(clients=["g1", "g2"]), {"s": _fs, "a": _fa})
+check((_f1, _f1soft, _f2, _fn["client"], _fn.get("soft"), _fn["asked"]) == ("s", True, "a", "g2", False, True)
+      and (_f3, _fm["client"], _fm.get("soft")) == ("s", "g1", True) and (_f4, _fh["client"]) == ("s", "g1"),
+      "rede: o jogo que entrou por ser o único aberto dá lugar ao personagem guardado quando ele aparece em outro "
+      "jogo (antes o widget ficava preso no primeiro, sem perguntar); sem o guardado aberto, e no escolhido à mão, "
+      "nada muda -> %s %s %s / %s %s / %s" % (_f1, _f2, _fn, _f3, _fm, _f4))
 ui_net.choose(_na, "")
 check(_na.net["auto"] and _na.net["client"] is None and _na.cfg["net_follow"] == ""
       and [on for _k, _t, on in ui_net.pick_items(_na)] == [False, False, True],
       "rede: \"o mais ativo\" é uma escolha: fica marcada e o widget passa a seguir quem mais recebe pacotes")
+
+
+# as sessões gravadas: as sem atividade (as que nascem ao trocar de personagem, o personagem parado) não tomam o
+# lugar das outras no menu, e a janela "Sessões de rede" mostra todas (o usuário, 2026-12-15)
+import netrun as _netrun_s  # noqa: E402
+import nettest as _nettest_s  # noqa: E402
+_tds = tempfile.mkdtemp()
+_sdir = _netrun_s.out_dir(_tds)
+os.makedirs(_nettest_s.out_dir(_sdir))
+
+
+def _ses(name, size, rep=None):
+    with open(os.path.join(_sdir, name), "wb") as fh:
+        fh.write(b"x" * size)
+    if rep is not None:
+        _rp = os.path.join(_nettest_s.out_dir(_sdir),
+                           _nettest_s.report_name(os.path.splitext(name)[0] + ".rrf", "rm"))
+        with open(_rp, "w", encoding="utf-8") as fh:
+            json.dump(dict(session=dict(rep, finished=True)), fh)
+
+
+_ses("Rede_2026-12-09_09-00-00_Aria.rrf", 3000, dict(kills=0, mins=0.4, maps=["prontera"], job=4302, level0=250))
+_ses("Rede_2026-12-10_10-00-00_Aria.rrf", 90000, dict(kills=0, mins=42.0, maps=["prontera"], job=4302, level0=250))
+_ses("Rede_2026-12-11_11-30-00_Aria.rrf", 5000, dict(kills=12, mins=30.5, maps=["prt_fild08", "prontera"], job=4302,
+                                                    level0=249, level1=250))
+_ses("Rede_2026-12-12_12-00-00_Bruna.zip", 300 * 1024, dict(kills=0, mins=55.0, maps=["alde_alche"], job=4259,
+                                                           level0=200))
+_ses("Rede_2026-12-12_18-00-00_Bruna.zip", 20 * 1024, dict(kills=0, mins=3.0, maps=["prontera"], job=4259, level0=200))
+_ses("Rede_2026-12-13_13-00-00_Caio.rrf", 4000)                                   # sem relatório e pequena
+_ses("Rede_2026-12-14_14-00-00_Dora.rrf", 2000)                                   # aberta agora
+_ses("anotacoes.txt", 10)
+_sa = _NetApp([])
+_sa.net["dir"] = _tds
+_sa.watcher.net_live = {os.path.join(_sdir, "Rede_2026-12-14_14-00-00_Dora.rrf")}
+_all_s = ui_net.session_rows(_sdir, "rm", list(_sa.watcher.net_live))
+_rec_s = ui_net.recent(_sa)
+_by_s = {r["name"]: r for r in _all_s}
+_r11 = _by_s["Rede_2026-12-11_11-30-00_Aria.rrf"]
+_cells = ui_net.session_cells(_r11)
+check([r["when"] for r in _all_s] == ["14/12 14:00", "13/12 13:00", "12/12 18:00", "12/12 12:00", "11/12 11:30",
+                                       "10/12 10:00", "09/12 09:00"]
+      and [r["busy"] for r in _all_s] == [True, False, False, True, True, False, False]
+      and [r["when"] for r in _rec_s] == ["14/12 14:00", "12/12 12:00", "11/12 11:30"]
+      and _rec_s[0]["live"] and _rec_s[1]["packed"] and _rec_s[1]["who"] == "Bruna"
+      and ui_net.session_numbers(_r11) == (1830000, 12) and ui_net.session_numbers(_by_s[
+          "Rede_2026-12-13_13-00-00_Caio.rrf"]) == (None, None)
+      and _cells[0] == "11/12/26 11:30" and _cells[1] == "Aria" and "250" in _cells[2] and _cells[3].endswith(" +1")
+      and _cells[5] == "12" and ui_net.session_cells(_r11, hide=True)[1] == "—"
+      and [r["when"] for r in ui_net.session_match(_all_s, "", False)] == [r["when"] for r in _rec_s]
+      and len(ui_net.session_match(_all_s, "", True)) == 7
+      and [r["when"] for r in ui_net.session_match(_all_s, "prt_fild08", True)] == ["11/12 11:30"]
+      and [r["when"] for r in ui_net.session_match(_all_s, "bruna", True)] == ["12/12 18:00", "12/12 12:00"]
+      and [r["when"] for r in ui_net.session_match(_all_s, "bruna", False)] == ["12/12 12:00"]
+      and ui_net.session_match(_all_s, "aria 09/12", True)[0]["when"] == "09/12 09:00",
+      "rede: a sessão sem abate e pequena (a de trocar de personagem, a do personagem parado 42 min) sai das "
+      "recentes; a com abates, a grande (criação de itens) e a aberta agora ficam; a janela lista todas e a busca "
+      "acha por personagem, mapa e data -> %s" % [(r["when"], r["busy"]) for r in _all_s])
+# com o resumo no Histórico (abates) a sessão conta, mesmo pequena e sem relatório; sem nenhuma com atividade, o menu
+# mostra as últimas como estão
+_sa.farm_history = types.SimpleNamespace(records=[dict(file="Rede_2026-12-13_13-00-00_Caio.rrf", kills=7,
+                                                         dur=600000, map="gef_fild08")])
+_rec_f = ui_net.recent(_sa)
+_tdq = tempfile.mkdtemp()
+os.makedirs(_netrun_s.out_dir(_tdq))
+with open(os.path.join(_netrun_s.out_dir(_tdq), "Rede_2026-12-01_01-00-00_Aria.rrf"), "wb") as fh:
+    fh.write(b"x" * 100)
+_sq = _NetApp([])
+_sq.net["dir"] = _tdq
+check([r["when"] for r in _rec_f] == ["14/12 14:00", "13/12 13:00", "12/12 12:00", "11/12 11:30"]
+      and ui_net.session_numbers(_rec_f[1]) == (600000, 7)
+      and [r["when"] for r in ui_net.recent(_sq)] == ["01/12 01:00"] and not ui_net.recent(_sq)[0]["busy"]
+      and ui_net.recent(_NetApp([])) == [],
+      "rede: a sessão com abates no Histórico conta; sem nenhuma sessão com atividade, o menu mostra as últimas "
+      "-> %s" % [r["when"] for r in _rec_f])
+shutil.rmtree(_tds, ignore_errors=True)
+shutil.rmtree(_tdq, ignore_errors=True)
 
 
 # o widget segue o JOGO escolhido (o processo), de sessão em sessão: trocar de personagem nele não pula para outro jogo
@@ -10087,7 +10374,7 @@ import textwrap as _tw5  # noqa: E402
 _src5 = open(os.path.join(HERE, "..", "dpsmeter.py"), encoding="utf-8").read()
 _fn5 = next(n for n in ast.walk(ast.parse(_src5)) if isinstance(n, ast.FunctionDef) and n.name == "check_alerts")
 _ns5 = dict(MIRACLE_FLASH_S=4.0, ALERT_S=5.0, DEATH_CARD_S=10.0, MECH_SECS={}, BOSS_CARD_S=5.0, SUMMARY_CARD_S=20.0,
-            play_chime=lambda *a: None, play_beep=lambda *a: None)
+            play_chime=lambda *a: None, play_beep=lambda *a: None, ui_multi=__import__("ui_multi"))
 exec(_tw5.dedent("\n".join(_src5.splitlines()[_fn5.lineno - 1:_fn5.end_lineno])), _ns5)
 _shown5 = []
 _app5 = types.SimpleNamespace(
@@ -11181,10 +11468,1446 @@ check(_ck6 == [True, True, 4000, True, 13000, False, True, True, False],
       "relógio da gravação que o widget segue: anda sozinho até 13 s além do último pacote e volta quando ela para "
       "-> %s" % _ck6)
 shutil.rmtree(_tmp6, ignore_errors=True)
+# --- Dedo Duro fora do Betelgeuse, o cartão do fim da luta e o crédito dos buffs que somam com os equipamentos
+# (o usuário, 2026-12-16) ---------------------------------------------------------------------------------------
+import fightcard  # noqa: E402
+import gearstats  # noqa: E402
+BIJOU16, CARD16, EXE16, INQ16, SOUL16 = 61001, 2301, 2302, 4262, 2303
+
+
+def _fight16(job, hits, extra=(), me_job=INQ16, party=(), end=None, boss_aid=BIJOU16, **kw):
+    """Uma luta de quem grava (classe me_job) contra o chefe `job`: hits = [(t, quem, skill, dano)]."""
+    ev16 = [(0, fr.spawn(boss_aid, "mob", job, "Chefe", boss=2))]
+    ev16 += [(0, fr.spawn(a, "pc", j, n)) for a, j, n in party]
+    ev16 += [(100, fr.party_hp(a, 50000, 50000)) for a, _j, _n in party]
+    ev16 += [(t, fr.skill_damage(a, boss_aid, d, skill=sk, hits=1)) for t, a, sk, d in hits]
+    if end is not None:
+        ev16.append((end, fr.vanish(boss_aid)))
+    c16 = combat_of(fr.build(ME, sorted(ev16 + list(extra), key=lambda e: e[0]), player="Eu", **kw)[0], gap_ms=15000)
+    c16.session.job = me_job
+    return c16
+
+
+# um golpe só: nada de preparo é cobrado, mesmo com a classe que daria tudo no grupo
+one16 = _fight16(3450, [(20000, ME, 5474, 15787396)], end=20000,
+                 party=[(CARD16, 4256, "Aria"), (EXE16, 4254, "Bruna"), (SOUL16, 4255, "Caio")],
+                 extra=[(20001, fr.mvp(ME)), (20002, fr.mvp_exp(13300))])
+r16 = dd.analyze(one16, BIJOU16)
+check(r16["quick"] and [(a["sev"], a["what"]) for a in r16["alerts"]] == [(0, "Luta rápida")]
+      and "1 golpe" in r16["alerts"][0]["detail"],
+      "chefe morto com 1 golpe: o Dedo Duro não cobra buff, debuff nem área -> %s" % [a["what"] for a in r16["alerts"]])
+_mob16 = one16.entities[BIJOU16]
+one16.mvp_items.append((20100, 985))
+one16.drops.append(dict(t=20010, item=984, count=2, fell=True, mine=False, mob="Bijou", mob_ent=_mob16))
+one16.drops.append(dict(t=9000, item=999, count=1, fell=True, mine=False, mob="Poring", mob_ent=None))
+d16 = fightcard.build(one16, BIJOU16, r16)
+t16, l16 = fightcard.lines(d16)
+txt16 = [x for x, _c in l16]
+check(t16.endswith("derrotado com 1 golpe") and txt16[0].startswith("Golpe: 15,8M") and "MVP: você · EXP de MVP 13,3K" in txt16
+      and any(x.startswith("Prêmio de MVP: ") for x in txt16) and any(x.startswith("Caiu: ") and "×2" in x for x in txt16)
+      and not any("Dedo Duro" in x or "●" in x for x in txt16),
+      "cartão do fim da luta: o golpe, o MVP, o prêmio e o que caiu, sem cobrança -> %s %s" % (t16, txt16))
+check(not {1230, 1231, 1259, 1260, 1381, 1382} & set().union(*(r_.ids for r_ in dd.BOSS_DEBUFFS)),
+      "Estigma não é debuff do grupo (só libera o combo do Inquisidor) e o que não funciona em chefe não é cobrado")
+
+# Desencantar: o que o chefe tirou não é falta de ninguém até voltar
+_hits16 = [(2000 + i * 500, ME, 5474, 60000) for i in range(120)]
+_bless16 = [(500, fr.status(ME, 10, True, 240000, 240000, 10)), (500, fr.status(ME, 12, True, 240000, 240000, 10))]
+_off16 = [(15000, fr.status(ME, 10, False)), (15000, fr.status(ME, 12, False))]
+_pal16 = [(CARD16, 4256, "Aria")]
+lost16 = dd.analyze(_fight16(1751, _hits16, _bless16 + _off16, party=_pal16), BIJOU16)
+disp16 = dd.analyze(_fight16(1751, _hits16, _bless16 + _off16 + [(15000, fr.skill_use(BIJOU16, BIJOU16, 289))],
+                             party=_pal16), BIJOU16)
+_b16 = [b for b in disp16["buffs"] if b["buff"] == meter.status_name(10) and b["me"]]
+check(any(a["what"].startswith("Faltou") and "Bênção" in a["what"] for a in lost16["alerts"])
+      and not any("Bênção" in a["what"] for a in disp16["alerts"])
+      and _b16 and "Desencantar em 00:15" in _b16[0]["note"],
+      "Bênção tirada pelo Desencantar do chefe não é falta (a tabela diz quando): com %s, sem %s; nota %s" % (
+          [a["what"] for a in disp16["alerts"]], [a["what"] for a in lost16["alerts"]], _b16 and _b16[0]["note"]))
+
+# os mantras não ficam juntos: trocar a Força pela Energia no meio da luta não é "sumiu"
+_man16 = [(500, fr.status(ME, 1160, True, 300000, 300000, 5)), (30000, fr.status(ME, 1160, False)),
+          (30000, fr.status(ME, 1161, True, 300000, 300000, 5))]
+for _m16, _want16 in ((_man16, False), (_man16[:2], True)):
+    c16 = _fight16(1751, _hits16, _m16)
+    x16 = dd.Ctx(c16, BIJOU16, None)
+    x16.phases = [dict(x16.phases[0], win=[(8000, 29000)]), dict(x16.phases[0], win=[(31000, 60000)], i=1, n=2)]
+    a16 = []
+    dd._class_buffs(x16, a16)
+    check(any("sumiu" in a["what"] for a in a16) == _want16 and dd.EXCLUSIVE_OF[1160] == {1160, 1161, 1162},
+          "Mantra da Força %s: cobrado = %s" % ("sem outro no lugar" if _want16 else "trocado pelo da Energia", _want16))
+
+full16 = [(500, fr.status(ME, 1161, True, 300000, 300000, 5)), (20000, fr.status(ME, 1160, True, 4000, 4000, 5)),
+          (24000, fr.status(ME, 1160, False))]
+x16 = dd.Ctx(_fight16(1751, _hits16, full16), BIJOU16, None)
+check([b["buff"] for b in dd._class_buffs(x16, [])] == [meter.status_name(1161)],
+      "quem lutou com o Mantra da Energia não vê o da Força na tabela do que faltou")
+check(meter.status_kind(824) == "Sistema", "o contador de cartas do dia não é um buff")
+
+# MVP que só levou um golpe de passagem, e sozinho: nada grave
+pass16 = dd.analyze(_fight16(1751, [(2000 + i * 700, ME, 5474, 100) for i in range(40)], party=_pal16), BIJOU16)
+check(pass16["quick"] and [a["what"] for a in pass16["alerts"]] == ["Quase não houve luta"],
+      "MVP que quase não apanhou e não morreu: sem cobrança -> %s" % [a["what"] for a in pass16["alerts"]])
+alone16 = dd.analyze(_fight16(1751, _hits16, [(30000, fr.vanish(ME)), (36000, fr.resurrect(ME))]), BIJOU16)
+check(alone16["solo"] and not any(a["sev"] == 2 for a in alone16["alerts"]),
+      "sozinho, buff de grupo que faltou e demora para voltar não são graves -> %s" % [
+          (a["sev"], a["what"]) for a in alone16["alerts"]])
+# debuff de elemento só quando o grupo bate com ele: o Asceta põe Assombração (fortalece Sombrio)
+_soul16 = dict(party=[(SOUL16, 4303, "Caio")])
+neu16 = dd.analyze(_fight16(1751, _hits16, **_soul16), BIJOU16)
+check(not any(meter.status_name(1125) in d["debuff"] for d in neu16["debuffs"])
+      and not any(meter.status_name(1125) in a["what"] for a in neu16["alerts"]),
+      "Assombração não é citada quando ninguém bate com Sombrio -> %s" % [d["debuff"] for d in neu16["debuffs"]])
+# o mesmo erro de várias pessoas numa linha só, e o suporte vê o dano do grupo
+_al16 = [dict(sev=2, what="Demorou para ressuscitar", who=w) for w in ("Aria", "Bruna", "Caio", "Dora")]
+_al16 += [dict(sev=1, what="Faltou X", who="Aria")]
+_rows16 = [dict(dmg=10, share=0.0, me=True, deaths=0), dict(dmg=90000000, share=1.0, me=False, deaths=2)]
+t16, l16 = fightcard.lines(fightcard.build(one16, BIJOU16, dict(r16, party=_rows16, others=[], alerts=_al16, quick=False,
+                                                                fight_ms=154000, total=90000010)))
+txt16 = [x for x, _c in l16]
+check(txt16[0].startswith("Dano do grupo: 90,0M") and "● Demorou para ressuscitar · Aria, Bruna e mais 2" in txt16
+      and txt16[-1].startswith("mais 1 no Dedo Duro") and "Mortes no grupo: 2" in txt16,
+      "cartão em grupo: dano do grupo para quem quase não bateu, o erro repetido junto -> %s" % txt16)
+check(fightcard.build(one16, BIJOU16, dict(r16, party=[dict(_rows16[0], dmg=0)], others=_rows16[1:])) is None,
+      "MVP morto por outro grupo: sem cartão")
+
+# os bônus de dano dos equipamentos lidos do texto do jogo
+check(gearstats.line_bonus("Dano físico contra oponentes de propriedade Neutro +20%.") == [("p", "ele", "Neutral", 20)]
+      and gearstats.line_bonus("Dano corpo a corpo +15%.") == [("p", "short", None, 15)]
+      and sorted(gearstats.line_bonus("Dano físico e mágico contra chefes +5%")) == [
+          ("m", "class", "boss", 5), ("p", "class", "boss", 5)]
+      and gearstats.line_bonus("Dano recebido de chefes -5%") == [],
+      "texto do item: propriedade, alcance, classe; dano recebido não conta")
+_info16 = {1: dict(identifiedDescriptionName={1: "Grau A ou mais:", 2: "A cada 3 refinos:", 3: "Dano físico à distância +2%.",
+                                              4: "---", 5: "Conjunto", 6: "[Peça B]", 7: "Dano mágico +10%."}),
+           2: dict(identifiedDescriptionName={1: "Nível base 200 ou mais:", 2: "Dano corpo a corpo +8%."})}
+_tab16 = gearstats.parse(_info16)
+_worn16 = {1: types.SimpleNamespace(item_id=1, refine=11, grade=4, cards=[], options=[(148, 7, 0)]),
+           2: types.SimpleNamespace(item_id=2, refine=0, grade=0, cards=[], options=[])}
+_sum16 = gearstats.worn_bonus(_worn16, 250, _tab16, {1: "peça a", 2: "peça b"})
+_low16 = gearstats.worn_bonus(_worn16, 150, _tab16, {1: "peça a", 2: "peça b"})
+check(_sum16[("p", "long", None)] == 6 and _sum16[("p", "short", None)] == 8 and _sum16[("p", "class", "boss")] == 7
+      and _low16[("p", "short", None)] == 0,
+      "bônus vestidos: a cada 3 refinos no grau A, nível mínimo e opção aleatória -> %s" % dict(_sum16))
+# quanto rende cada buff que soma com os equipamentos (contas conferidas com a calculadora, 2026-12-16)
+_st16 = dict(patk=210, smatk=125, atk=500, atk2=3000, matk=2000, matk2=3000)
+_c16 = types.SimpleNamespace(me=ME, equip_log=[(0, _worn16)], session=types.SimpleNamespace(base_level=250),
+                             stat_at=lambda n, t: _st16.get(n), statuses=lambda a: [], status_val={})
+_ready16 = gearstats.ready
+gearstats.ready = lambda: True
+g16 = gearstats.Gauge(_c16, 1751, "Neutral", True)
+gearstats.ready = _ready16
+g16._sum[0] = collections.Counter({("p", "short", None): 164, ("p", "long", None): 60, ("m", "my", "all"): 50,
+                                   ("p", "race", "all"): 60, ("p", "ele", "Neutral"): 100, ("m", "all", None): 80})
+_phys16, _mag16 = dict(phys=True, magic=False, short=True, el=None), dict(phys=False, magic=True, short=False, el="Fire")
+_f16 = 3000 * 1.6 * 2.0 / (3000 * 1.6 * 2.0 + 1000)
+_near16 = lambda a, b: a is not None and abs(a - b) < 0.01
+check(_near16(g16.trait(0, _phys16, 10), 100.0 * 10 / 300) and _near16(g16.trait(0, _mag16, 10), 100.0 * 10 / 215)
+      and _near16(g16.reach(0, _phys16, 25), 100.0 * 25 / 264) and _near16(g16.reach(0, _mag16, 25), 100.0 * 25 / 150)
+      and _near16(g16.element_pct(0, _phys16, 20), 100 * (1 / (1 - _f16 * (1 - 1 / 1.1)) - 1))
+      and _near16(g16.ring(0, _mag16, 3), 100.0 * 20 / 180) and g16.ring(0, _mag16, 2) is None
+      and g16.ring(0, _phys16, 11) is None and _near16(g16.flat(0, _mag16, 100), 100.0 * 100 / 4900),
+      "ganho dos buffs do Asceta, do Anel dos Nibelungos e do Despertar somado aos bônus de quem grava")
+# no crédito: o Talismã do Guerreiro só nos golpes de quem gravou; P.ATQ 110 com +10 do talismã = 10/200 = 5%
+_tal16 = [(400, fr.hp(110, var=225)), (500, fr.skill_use(SOUL16, ME, 5422))]
+_tal16 += [(600, fr.status(a, 1357, True, 300000, 300000, 10)) for a in (ME, CARD16)]
+c16 = _fight16(1751, _hits16 + [(2100 + i * 500, CARD16, 5474, 60000) for i in range(100)], _tal16,
+               party=[(SOUL16, 4303, "Caio"), (CARD16, 4262, "Aria")])
+_row16 = next((r_ for r_ in contrib.fight(c16, BIJOU16)[0] if r_["efst"] == 1357), {})
+# (o último golpe cai no instante em que a gravação, e com ela o status, acaba)
+check(_row16.get("hits") in (119, 120) and abs(_row16["contrib"] - _row16["hits"] * 60000 * 5 / 105.0) < 10,
+      "Talismã do Guerreiro: rende 5%% nos golpes de quem gravou e nada nos dos outros -> %s" % {
+          k: _row16.get(k) for k in ("hits", "contrib", "uptime")})
+check(next((r_["via"].get(1357, 0) for r_ in contrib.credit(c16, BIJOU16)[0] if r_["aid"] == SOUL16), 0) > 0,
+      "o dano do talismã vai para o Asceta que deu")
+# os buffs do Cardeal nos golpes de quem gravou: Competentia, Religio e Benedictum (o usuário, 2026-12-16)
+_st17 = dict(_st16, crate=40)
+_log17 = {"atk": [(0, 440), (1000, 500), (9000, 440)],                              # liga com 12, desliga com 12
+          "matk2": [(0, 2940), (1000, 3000), (5000, 2950), (5000, 3010), (9000, 2900)]}   # renovado: 10, depois 12
+_spans17 = [(ME, 1228, 1000, 9000), (ME, 1227, 5000, 9000)]
+_c17 = types.SimpleNamespace(me=ME, equip_log=[(0, _worn16)], session=types.SimpleNamespace(base_level=250),
+                             stat_at=lambda n, t: _st17.get(n), statuses=lambda a: _spans17, stat_log=_log17,
+                             status_val={(ME, 1228, 1000): 5, (ME, 1227, 5000): 5})
+gearstats.ready = lambda: True
+g17 = gearstats.Gauge(_c17, 1751, "Neutral", True)
+gearstats.ready = _ready16
+g17._sum[0] = g17._sum[2000] = g17._sum[6000] = g16._sum[0]
+g17.bonus = lambda t: g16._sum[0]
+_mul17 = lambda *p: 100.0 * (__import__("math").prod(1 + x / 100.0 for x in p) - 1)
+_fl17 = 1 - _f16
+_atk17 = 100.0 * (_fl17 * 60 / 500.0) / (1 - _fl17 * 60 / 500.0)
+check(g17.prayer(2000, 1228, 5) == 12 and g17.prayer(6000, 1227, 5) == 12 and g17.prayer(6000, 1228, 5) == 12,
+      "Religio e Benedictum: os pontos saem do degrau do ATQM e do ATQ, também quando o buff é renovado -> %s" % [
+          g17.prayer(2000, 1228, 5), g17.prayer(6000, 1227, 5)])
+_c18 = types.SimpleNamespace(**dict(vars(_c17), stat_log={"atk": [(0, 440), (1000, 565)]}))
+g18 = gearstats.Gauge.__new__(gearstats.Gauge)
+g18.__dict__.update(g17.__dict__, c=_c18, _pray={})
+check(g18.prayer(2000, 1228, 5) == 10 and g18.prayer(6000, 1227, None) == 10 and g18.prayer(6000, 1227, 3) == 6,
+      "sem o degrau à vista, ou com um que não pode ser do buff (+25): 2 pontos por nível")
+check(_near16(g17.trait(2000, _phys16, 50), 100.0 * 50 / 260) and _near16(g17.trait(2000, _mag16, 50), 100.0 * 50 / 175)
+      and _near16(g17.benedictum(2000, _phys16, 5), _mul17(100.0 * 6.4 / 303.6, _atk17))
+      and _near16(g17.benedictum(2000, dict(_phys16, crit=True), 5), _mul17(100.0 * 6.4 / 303.6, _atk17, 100.0 * 4 / 176))
+      and _near16(g17.benedictum(2000, _mag16, 5), 100.0 * 2.4 / 222.6)
+      and g17.religio(6000, _phys16, 5) is None
+      and _near16(g17.religio(6000, _mag16, 5), _mul17(100.0 * 4 / 221, 100.0 * 60 / 4940)),
+      "ganho de Competentia, Benedictum e Religio pelos atributos de quem grava -> %s" % [
+          g17.benedictum(2000, _phys16, 5), g17.benedictum(2000, _mag16, 5), g17.religio(6000, _mag16, 5)])
+_comp17 = [(400, fr.hp(150, var=225)), (500, fr.skill_use(SOUL16, SOUL16, 5278))]
+_comp17 += [(600, fr.status(a, 1201, True, 300000, 300000, 5)) for a in (ME, CARD16)]
+c17 = _fight16(1751, _hits16 + [(2100 + i * 500, CARD16, 5474, 60000) for i in range(100)], _comp17,
+               party=[(SOUL16, 4256, "Dora"), (CARD16, 4262, "Aria")])
+_row17 = next((r_ for r_ in contrib.fight(c17, BIJOU16)[0] if r_["efst"] == 1201), {})
+check(_row17.get("hits") in (119, 120) and abs(_row17["contrib"] - _row17["hits"] * 60000 * 25 / 125.0) < 10
+      and next((r_["via"].get(1201, 0) for r_ in contrib.credit(c17, BIJOU16)[0] if r_["aid"] == SOUL16), 0) > 0,
+      "Competentia: rende 25%% com P.ATQ 150 só nos golpes de quem gravou, e o crédito é do Cardeal -> %s" % {
+          k: _row17.get(k) for k in ("hits", "contrib", "uptime")})
+
+# 2026-12-16 (o +100% de XP acabou; um Asceta 229 num mapa medido viu a previsão 25% acima do real até subir): com o
+# evento do servidor conferido só num dia anterior do servidor (vira às 4 h), a 1ª gravação do dia pede uma leitura
+# também no mapa medido; conferido hoje, não. Depois da leitura que calibra, não pede a 2ª. Fora do automático, ou com
+# o evento em aberto (server_open, a regra de antes), nada muda
+_c16 = _calib60(7, 3000)                              # 7 min e a barra passou de 2,5%: a hora de pedir
+_c16.session.recorded_at = (2026, 12, 16, 16, 49, 0)
+_b16 = xpmod.band_of(_c16.session.base_level)
+
+
+def _cfg16(ok):
+    return {"xp_server_band": {_b16: dict(on=True, pct=100, auto=True, since="2026-12-14 20:00")},
+            "xp_server_ok": {_b16: ok},
+            "xp_corr": {str(_c16.session.gid): {"band": _b16, "samples": [
+                [1.0, 50000, "2026-12-14 20:00", "x#0", xpmod.map_key(_c16.map or _c16.session.map), 50, 0]]}}}
+
+
+_p16 = xpmod.predict(_cfg16("2026-12-15 21:00"), _c16.session.gid, xpmod.map_key(_c16.map or _c16.session.map), _b16)
+_w16 = [(xpmod.event_stale(_c16, _cfg16(_k)) is not None, xpmod.reading_wanted(_c16, _cfg16(_k)))
+        for _k in ("2026-12-15 21:00", "2026-12-16 10:00", "2026-12-16 03:00")]
+_c16.session.recorded_at = (2026, 12, 16, 3, 30, 0)   # antes das 4 h: ainda o dia 15 do servidor
+_n16 = xpmod.event_stale(_c16, _cfg16("2026-12-15 21:00"))
+_c16.session.recorded_at = (2026, 12, 16, 16, 49, 0)
+_l16 = xpmod.event_stale(_c16, dict(_cfg16("2026-12-15 21:00"), xp_mode="lista"))
+_cfg16r = _cfg16("2026-12-15 21:00")
+_x16 = xpmod.estimate(_c16, _cfg16r, (0, _c16.now))["xp"]
+xpmod.add_reading(_c16, _cfg16r, _c16.now, 240, round(100.0 * (1000 + 0.8 * _x16) / 3000, 1), 0.1)
+_r16 = (xpmod.reading_wanted(_c16, _cfg16r), xpmod.reading_state(_c16, _cfg16r)["u"] <= xpmod.READ_MAX_U,
+        xpmod.correction_kind(_c16, _cfg16r))
+check(_p16 and _p16[1] in xpmod.MEASURED and _w16 == [(True, True), (False, False), (True, True)] and _n16 is None
+      and _l16 is None and xpmod.event_stale(_c16, {}) is None and _r16 == (False, True, "leitura")
+      and xpmod.day_of(xpmod._when("2026-12-15 21:00")) == "15/12",
+      "evento do servidor de outro dia: pede a leitura no mapa medido (mapa %s; conferido 15/12, hoje 10 h, hoje 3 h: "
+      "%s); gravação às 3h30 %s; fora do automático %s; depois da leitura %s"
+      % (_p16 and _p16[1], _w16, _n16, _l16, _r16))
+
+# --- 2.5.0-teste7: a faixa aberta de cada linha, os presentes sem dano, o melhor mapa do item ----------------
+import rowinfo  # noqa: E402
+import ui_rowinfo  # noqa: E402
+import droprate as _dr7  # noqa: E402
+
+_A7, _B7, _C7 = 3001, 3002, 3003
+_ev7 = [(1000, fr.spawn(_A7, "pc", 4252, "Aria")), (2000, fr.spawn(_B7, "pc", 4253, "Bruna")),
+        (3000, fr.spawn(MOB, "mob", 1002, "Poring")),
+        (4000, fr.skill_damage(_A7, MOB, 500, skill=77, hits=1)),
+        (5000, fr.vanish(_B7, 3)),                              # teleportou
+        (6000, fr.spawn(_B7, "pc", 4253, "Bruna")),             # voltou a aparecer
+        (7000, fr.vanish(_A7, 0)),                              # saiu andando
+        (8000, mapmove("aldebaran")),                           # quem grava mudou de mapa: todos saem da vista
+        (9000, fr.spawn(_C7, "pc", 4254, "Caio")),
+        (9500, fr.skill_damage(ME, MOB, 1, skill=77, hits=1))]
+_c7 = combat_of(fr.build(ME, _ev7)[0])
+_sp7 = {a: [tuple(s) for s in _c7.pc_spans.get(a, ())] for a in (_A7, _B7, _C7)}
+check(_sp7 == {_A7: [(1000, 7000, 0)], _B7: [(2000, 5000, 3), (6000, 8000, None)], _C7: [(9000, None, None)]}
+      and sorted(_c7.present(0, 4500)) == [_A7, _B7] and _c7.present(5200, 5800) == [_A7]
+      and sorted(_c7.present(7500, 9999)) == [_B7, _C7] and _c7.present(8000, 8500) == [],
+      "presença dos jogadores: cada trecho à vista com o jeito de sair (0 andou, 3 teleportou, sem número = quem "
+      "grava mudou de mapa) e quem estava à vista num intervalo -> %s" % _sp7)
+
+_ev7 = [(0, fr.spawn(MOB, "mob", 1002, "Poring")), (0, fr.spawn(MOB2, "mob", 1031, "Poporing"))]
+for _i7, (_d7, _m7) in enumerate([(100, MOB), (300, MOB), (200, MOB2), (0, MOB), (400, MOB2)]):
+    _ev7.append((1000 + 1000 * _i7, fr.cast(ME, _m7, 77, 200)))
+    _ev7.append((1200 + 1000 * _i7, fr.skill_damage(ME, _m7, _d7, skill=77, hits=2)))
+_ev7.append((1210, fr.skill_damage(ME, MOB2, 100, skill=77, hits=2)))      # o mesmo uso acertou dois alvos
+_ev7.append((7000, fr.skill_damage(ME, MOB, 999, skill=78, hits=1)))       # outra habilidade: fica de fora
+_c7 = combat_of(fr.build(ME, sorted(_ev7, key=lambda e: e[0]))[0])
+_row7 = next(k for k in _c7.snapshot(session=True)["skills"] if k["key"] == ("", 77))
+_w7 = rowinfo.SkillWatch(_c7, ("", 77), None)
+_part7 = _w7.feed(None, budget=2)
+_done7 = _w7.feed(None)
+_l7 = rowinfo.skill_lines(_w7, _row7)
+_w7b = rowinfo.SkillWatch(_c7, ("", 77), 3000)                              # a visão começa em 3 s: só os golpes de lá
+_w7b.feed(None)
+check((_part7, _done7) == (False, True)
+      and (_w7.n, _w7.total, _w7.best, _w7.low, _w7.miss, _w7.uses, _w7.casts) == (6, 1100, 400, 100, 0, 5, 5)
+      and _w7.targets + len(_w7._seen) == 6
+      and _w7.top_target()[1] == 700 and (_w7b.n, _w7b.total) == (3, 600) and _w7.same(_c7, ("", 77), None)
+      and not _w7.same(_c7, ("", 78), None) and 1 <= len(_l7) <= rowinfo.MAX_LINES
+      and _row7["crits"] == 0 and _row7["active_ms"] > 0,
+      "faixa da habilidade: soma aos poucos (em pedaços, sem repetir), só a habilidade e a visão pedidas; usos, "
+      "erros, maior e menor golpe, alvo com mais dano -> n %d, total %d, usos %d, linhas %s"
+      % (_w7.n, _w7.total, _w7.uses, [t for t, _k in _l7]))
+
+_rows7 = [dict(label="r%d" % i, more=("xp", "k%d" % i)) for i in range(10)]
+_f7a = ui_rowinfo.fit(_rows7, 8, ("xp", "k1"), 4)
+_f7b = ui_rowinfo.fit(_rows7, 8, ("xp", "k9"), 4)
+_f7c = ui_rowinfo.fit(_rows7, 8, ("xp", "k9"), 0)
+_f7d = ui_rowinfo.fit(_rows7, 8, ("xp", "nao"), 4)
+check([r["label"] for r in _f7a] == ["r0", "r1", "r2", "r3", "r4"] and _f7a[1].get("span") == 4
+      and [r["label"] for r in _f7b] == ["r5", "r6", "r7", "r8", "r9"] and _f7b[-1].get("span") == 4
+      and sum(r.get("span", 1) for r in _f7b) == 8 and _f7c == _rows7[:8] and _f7d == _rows7[:8]
+      and "span" not in _rows7[9],
+      "faixa aberta: a linha aberta ocupa 4 e fica inteira à vista (a do fim da lista empurra as primeiras para "
+      "fora); sem espaço ou sem linha aberta, a lista de sempre -> %s / %s"
+      % ([r["label"] for r in _f7a], [r["label"] for r in _f7b]))
+
+_m7 = lambda text: 10 * len(text)                                       # cada letra com 10 de largura
+_fl7 = ui_rowinfo.flow([("aaaa · bbbb · cccc", "fg"), ("dddd", "muted")], _m7, lambda i: 120 if i == 0 else 200)
+_fl7b = ui_rowinfo.flow([("aaaa · bbbb", "fg"), ("cc", "muted"), ("dd", "muted"), ("ee", "muted")], _m7, lambda i: 60)
+_fl7c = ui_rowinfo.flow([("uma frase bem longa que não cabe", "muted")], _m7, lambda i: 100, max_lines=2)
+_fl7d = ui_rowinfo.flow([("cabe", "fg"), ("", "muted")], _m7, lambda i: 100)
+check(_fl7 == [("aaaa · bbbb", "fg"), ("cccc", "fg"), ("dddd", "muted")]
+      and _fl7b == [("aaaa", "fg"), ("cc", "muted"), ("dd", "muted"), ("ee", "muted")]
+      and _fl7c == [("uma frase", "muted"), ("bem longa…", "muted")] and _fl7d == [("cabe", "fg")],
+      "faixa aberta: o texto que não cabe desce para a linha de baixo (entre dois pedaços; numa frase, entre duas "
+      "palavras) enquanto sobra linha; sem sobra, o fim de uma linha sai antes do começo da seguinte -> %s / %s / %s"
+      % (_fl7, _fl7b, _fl7c))
+
+_cfg7 = dict(dpsmeter_defaults) if "dpsmeter_defaults" in globals() else {}
+_bad7 = []
+for _k7 in ("xp_min", "xp_hour", "xp_total", "xp_eta", "kills", "level", "xp_party", "xp_quests", "quests_out",
+            "xp_mvp", "quests_ready", "xp_next", "calib", "auto_gap", "quest:1", "outra"):
+    _est7 = xpmod.party_est(_c7, _cfg7, xpmod.estimate(_c7, _cfg7, None), None)
+    _got7 = rowinfo.xp_lines(_c7, _cfg7, _k7, None, _est7, live=False)
+    if not (isinstance(_got7, tuple) and len(_got7) == 2 and len(_got7[0]) <= rowinfo.MAX_LINES
+            and all(isinstance(t, str) and k in ("fg", "muted", "good", "bad") for t, k in _got7[0])):
+        _bad7.append(_k7)
+check(not _bad7, "faixa das linhas da XP: toda chave devolve até %d linhas (texto, tom) e os minutos do gráfico, "
+      "mesmo numa gravação quase vazia -> com problema: %s" % (rowinfo.MAX_LINES, _bad7 or "nenhuma"))
+
+
+def _rec7(key, mp, kills, drops, ms=0):
+    return dict(rec=key, map=mp, kills=kills, mobs={"1002": kills}, items={"909": {"1002": drops}}, ms=ms)
+
+
+_recs7 = [_rec7("a", "mapa_a", 2000, 20, 3600000), _rec7("b", "mapa_a", 2000, 20, 3600000),   # 1% · 20/h
+          _rec7("c", "mapa_b", 1500, 30, 7200000),                                            # 2% · 15/h
+          _rec7("d", "mapa_c", 900, 90, 600000),                                              # menos de mil abates
+          _rec7("e", "mapa_d", 5000, 0, 3600000)]                                             # o item nunca caiu
+_rows7, _mode7 = _dr7.by_map(_recs7, 909)
+_rows7b, _mode7b = _dr7.by_map(_recs7 + [_rec7("f", "mapa_b", 500, 10)], 909)                 # um resumo sem o tempo
+_rows7c, _m7c = _dr7.by_map(_recs7, 909, {"f": dict(dur=1800000, maps=[["mapa_b", 500]])}, "c",
+                            ({"mapa_b": dict(kills=1200, mobs={1002: 1200},
+                                             items={909: dict(by={1002: 60.0})})}, {"mapa_b": 3600000}))
+_line7 = _dr7.best_map_line(_rows7, lambda m: {"mapa_a": "Mapa", "mapa_b": "Mapa"}.get(m))
+_all7 = _dr7.maps_line(_rows7, _mode7)
+check(_mode7 == "hour" and [(r["map"], r["kills"], round(r["per_hour"])) for r in _rows7]
+      == [("mapa_a", 4000, 20), ("mapa_b", 1500, 15)]
+      and _mode7b == "kill" and [r["map"] for r in _rows7b] == ["mapa_b", "mapa_a"]
+      and [(r["map"], r["here"], round(r["per_hour"])) for r in _rows7c] == [("mapa_b", True, 60), ("mapa_a", False, 20)]
+      and _dr7.best_map_line(_rows7c)[1] == "good" and _dr7.best_map_line([]) is None
+      and _line7[1] == "fg" and "[mapa_a]" in _line7[0] and "mapa_a" in _all7 and "mapa_b" in _all7
+      and _dr7.maps_line([], "hour") == "" and _dr7.pct(0.000996) == "0.10%" and _dr7.pct(0.0005) == "0.050%",
+      "melhor mapa do item: só mapas com mil abates e o item; por hora quando todo resumo tem o tempo (senão pela "
+      "taxa por abate); a gravação aberta entra com a contagem de agora; mapas de nome igual levam o código -> %s | %s"
+      % (_line7[0], _all7))
+check(_all7.endswith("mapa_a 20,0 · mapa_b 15,0") and _dr7.maps_line(_rows7b, _mode7b).endswith("mapa_b 2,00% · mapa_a 1,00%"),
+      "melhores mapas na análise: por hora, só o número de cada mapa; sem o tempo de algum resumo, a taxa por abate "
+      "-> %s" % _dr7.maps_line(_rows7b, _mode7b))
+
+# --- 2.5.0-teste7: indícios de trapaça (beta) ------------------------------------------------------------------
+import indicios as _ind  # noqa: E402
+import tempfile as _tmp8  # noqa: E402
+
+_A8, _B8, _C8, _D8, _M8a, _M8b = 3101, 3102, 3103, 3104, 50101, 50102
+_ev8 = [(100, fr.spawn(_D8, "pc", 4252, "Dora", gid=9004)), (200, fr.spawn(_C8, "pc", 4253, "Caio", gid=9003)),
+        (300, fr.spawn(_B8, "pc", 4254, "Bruna", gid=9002))]
+# Aria: aparece e some por teleporte em menos de 0,8 s três vezes; na quarta fica 4 s e sai andando
+for _t8, _d8, _how8 in ((1000, 300, 3), (3000, 200, 3), (5000, 700, 3), (8000, 4000, 0)):
+    _ev8 += [(_t8, fr.spawn(_A8, "pc", 4255, "Aria", gid=9001)), (_t8 + _d8, fr.vanish(_A8, _how8))]
+# Bruna: uma rajada de 15 poções a cada 50 ms, outra de 8 a cada 150 ms, e 20 Aloe Vera a cada 30 ms (fica de fora)
+_ev8 += [(20000 + 50 * i, fr.item_use(_B8, 501, 99 - i)) for i in range(15)]
+_ev8 += [(30000 + 150 * i, fr.item_use(_B8, 501, 80 - i)) for i in range(8)]
+_ev8 += [(40000 + 30 * i, fr.item_use(_B8, 606, 50 - i)) for i in range(20)]
+# Caio: leva o Windmill da Dora, senta e levanta 50 ms depois; na segunda vez levanta 2 s depois; um sentar por
+# conta própria não é chance
+_ev8 += [(50000, fr.skill_damage(_D8, _C8, 100, skill=_ind.WINDMILL, hits=1)), (50100, fr.auto_attack(_C8, 0, 0, action=2)),
+         (50150, fr.auto_attack(_C8, 0, 0, action=3)),
+         (60000, fr.skill_damage(_D8, _C8, 100, skill=_ind.WINDMILL, hits=1)), (60100, fr.auto_attack(_C8, 0, 0, action=2)),
+         (62100, fr.auto_attack(_C8, 0, 0, action=3)),
+         (70000, fr.auto_attack(_C8, 0, 0, action=2)), (70010, fr.auto_attack(_C8, 0, 0, action=3))]
+# Dora: o primeiro golpe num monstro 100 ms depois de ele aparecer, e em outro 2 s depois
+_ev8 += [(80000, fr.spawn(_M8a, "mob", 1002, "Poring")), (80100, fr.skill_damage(_D8, _M8a, 10, skill=77, hits=1)),
+         (90000, fr.spawn(_M8b, "mob", 1031, "Poporing")), (92000, fr.skill_damage(_D8, _M8b, 10, skill=77, hits=1))]
+# a Lex Aeterna 30 vezes seguidas: a Dora a cada 250 ms (bem abaixo da parede de 620 ms), a Bruna a cada 620 ms
+_ev8 += [(100000 + 250 * i, fr.skill_use(_D8, _M8b, 78)) for i in range(30)]
+_ev8 += [(110000 + 620 * i, fr.skill_use(_B8, _M8b, 78)) for i in range(30)]
+_ev8.append((130000, fr.skill_damage(ME, _M8b, 1, skill=77, hits=1)))
+_c8 = combat_of(fr.build(ME, sorted(_ev8, key=lambda e: e[0]))[0])
+_evd8, _rates8 = _ind.evidence(_c8)
+check(_evd8.get(_A8) == {"tele": [4, 3]} and _evd8.get(_B8) == {"pot": [2, 1], "w:78": [3, 0], "w:78+": [5, 0]}
+      and _evd8.get(_C8) == {"stand": [2, 1]}
+      and _evd8.get(_D8) == {"target": [2, 1], "w:78": [3, 3], "w:78+": [5, 5]}
+      and ME not in _evd8 and _rates8 == {(_D8, 78): 250, (_B8, 78): 620},
+      "indícios (beta): cada gravação dá as chances e os casos de cada personagem (teleporte em menos de 0,8 s depois "
+      "de aparecer; rajada de poções acima do que o jogo deixa, sem o Aloe Vera; levantar na hora depois do Windmill; "
+      "a mesma habilidade repetida abaixo da parede de animação, uma chance a cada 8 intervalos e o resto no troco, "
+      "contados à parte por parede; o "
+      "primeiro golpe num alvo que acabou de aparecer); quem grava fica de fora -> %s / %s" % (_evd8, _rates8))
+
+_p8 = [round(_ind.posterior(n, k, "tele"), 4) for n, k in ((1, 1), (3, 3), (10, 10), (50, 30), (50, 15), (0, 0))]
+check(_p8[0] < 0.1 and _p8[1] < 0.5 and _p8[2] >= 0.999 and _p8[3] >= 0.99 and _p8[4] < 0.001 and _p8[5] == 0.0
+      and _ind.verdicts({"tele": [3, 3]}) == [] and _ind.verdicts({"tele": [9, 9]}) == []
+      and [v[0] for v in _ind.verdicts({"tele": [10, 10], "pot": [6, 6], "heal": [6, 6], "target": [40, 2]})] == ["tele"]
+      and _ind.verdicts({"tele": [200, 20]}) == [] and _ind.pct(0.99999) == "99.9%" and _ind.pct(0.954) == "95%"
+      and _ind.text(_ind.verdicts({"tele": [10, 10]}), lambda s: s.replace(".", ","))
+      == "Tela sempre (Bot) 99,9% (10 de 10)"
+      and _ind.text(_ind.verdicts({"tele": [10, 10], "cure": [4, 3]})) == "Tela sempre (Bot) 99.9% · autopot (cura) "
+      + _ind.pct(_ind.posterior(4, 3, "cure")),
+      "indícios (beta): um caso só não aponta ninguém; a chance cresce com as chances somadas (10 em 10 dão 99,9%%, "
+      "30 em 50 também; 15 em 50 não), nada aparece antes do mínimo de chances, e os dois sinais de autopot que um "
+      "macro de teclado imita (ritmo e reação) são contados mas não apontam ninguém -> %s" % _p8)
+
+_dir8 = _tmp8.mkdtemp()
+_st8 = _ind.Store(os.path.join(_dir8, _ind.FILE))
+_who8 = lambda aid: {_A8: (9001, 4255), _B8: (9002, 4254), _C8: (9003, 4253), _D8: (9004, 4252)}.get(aid)
+_ok8 = [_st8.absorb("g1", _evd8, _rates8, _who8), _st8.absorb("g1", _evd8, _rates8, _who8)]   # a mesma: troca, não soma
+_one8 = dict(_st8.counts(9001))
+_st8.absorb("g2", {_A8: {"tele": [4, 4]}}, {}, _who8)
+_st8.absorb("g3", {_A8: {"tele": [5, 4]}}, {}, _who8)
+_three8 = dict(_st8.counts(9001))
+_st8.absorb("g3", {_A8: {"tele": [9, 8]}}, {}, _who8)             # a sessão g3 seguiu: a parte dela é trocada
+_grown8 = dict(_st8.counts(9001))
+_view8 = _st8.view(9001, "g3", {"tele": [10, 9]})                  # a gravação aberta por cima, sem contar em dobro
+_new8 = _st8.view(9001, "g9", {"tele": [1, 1]})
+_st8.save()
+_st8b = _ind.Store(os.path.join(_dir8, _ind.FILE))
+for _i8 in range(_ind.OPEN_MAX + 1):                               # g1 deixa de ser uma das últimas: não soma de novo
+    _st8b.absorb("h%d" % _i8, {_B8: {"pot": [1, 0]}}, {}, _who8)
+_late8 = _st8b.absorb("g1", _evd8, _rates8, _who8)
+_raw8 = open(os.path.join(_dir8, _ind.FILE), encoding="utf-8").read()
+check(_ok8 == [True, True] and _one8 == {"tele": [4, 3]} and _three8 == {"tele": [13, 11]}
+      and _grown8 == {"tele": [17, 15]} and _view8 == {"tele": [18, 16]} and _new8 == {"tele": [18, 16]}
+      and _st8.marked(9001) and _st8.marked(9001)[0][0] == "tele" and not _st8.marked(9002) and not _st8.marked(123)
+      and _st8b.counts(9001) == {"tele": [17, 15]} and _late8 is False and _st8b.counts(9002)["pot"] == [11, 1]
+      and "Aria" not in _raw8 and "Bruna" not in _raw8 and _st8.base(78) == 620.0 and _st8.base(5282) == 615.0
+      and _st8.base(_ind.CHAIN) == 805.0 and _st8.base(77) is None and _st8.base(5473) is None,
+      "indícios (beta): o arquivo soma as gravações por personagem (a mesma de novo troca a parte dela; antiga, não "
+      "soma mais), a gravação aberta entra por cima sem contar em dobro, e o arquivo não guarda nomes -> %s / %s / %s"
+      % (_one8, _grown8, _view8))
+
+# --- 2.5.0-teste8: indícios (beta): bot e macro de caça, a reação do autopot e a regra dos 5 por segundo --------------
+_A9, _B9, _C9, _D9, _M9 = 3201, 3202, 3203, 3204, 50201
+_opt9 = lambda aid, hs: struct.pack("<HIHHIB", rrf.P_OPTION, aid, 0, hs, 0, 0)                 # noqa: E731
+_gone9 = lambda map_id: struct.pack("<HI", rrf.P_ITEM_GONE, map_id)                             # noqa: E731
+_ev9 = [(500, fr.spawn(_M9, "mob", 1002, "Poring")), (610, fr.spawn(_C9, "pc", 4253, "Caio", gid=9103)),
+        (620, fr.spawn(_D9, "pc", 4252, "Dora", gid=9104))]
+# Aria caça em roteiro: aparece, bate (cada vez depois de um tempo diferente) e some sempre 700 ms depois do golpe; na
+# sétima vez demora 1,5 s para sair; e numa oitava some 300 ms depois de aparecer, já tendo batido (fuga ao ser vista)
+for _i9 in range(7):
+    _t9, _f9 = 2000 + 3000 * _i9, 150 + 130 * _i9
+    _ev9 += [(_t9, fr.spawn(_A9, "pc", 4255, "Aria", gid=9101)),
+             (_t9 + _f9, fr.skill_damage(_A9, _M9, 10, skill=2001 + _i9 % 2, hits=1)),
+             (_t9 + _f9 + (1500 if _i9 == 6 else 700), fr.vanish(_A9, 3))]
+_ev9 += [(25000, fr.spawn(_A9, "pc", 4255, "Aria", gid=9101)), (25100, fr.skill_damage(_A9, _M9, 10, skill=2001, hits=1)),
+         (25300, fr.vanish(_A9, 3))]
+# Bruna some por teleporte sem fazer nada (da segunda vez usando só a habilidade Teleporte, que não é "fazer algo")
+_ev9 += [(600, fr.spawn(_B9, "pc", 4254, "Bruna", gid=9102)), (900, fr.vanish(_B9, 3)),
+         (30000, fr.spawn(_B9, "pc", 4254, "Bruna", gid=9102)), (30100, fr.skill_use(_B9, _B9, 26)),
+         (30400, fr.vanish(_B9, 3)), (40000, fr.spawn(_B9, "pc", 4254, "Bruna", gid=9102))]
+# Caio pega um item 110 ms depois de cair, e outro 2 s depois
+_ev9 += [(50000, item_fall(920001, 909, 100, 100)), (50100, pick_action(_C9, 920001)), (50110, _gone9(920001)),
+         (52000, item_fall(920002, 909, 101, 100)), (54000, pick_action(_C9, 920002)), (54010, _gone9(920002))]
+# Dora leva um golpe isolado e usa a poção 80 ms depois; outro, 900 ms depois; dois golpes colados não são chance
+_ev9 += [(60000, fr.auto_attack(_M9, _D9, 500)), (60080, fr.item_use(_D9, 501, 50)),
+         (65000, fr.auto_attack(_M9, _D9, 500)), (65900, fr.item_use(_D9, 501, 49)),
+         (70000, fr.auto_attack(_M9, _D9, 500)), (70200, fr.auto_attack(_M9, _D9, 500)),
+         (70300, fr.item_use(_D9, 501, 48))]
+# Bruna fica envenenada e usa a Poção Verde 100 ms depois; amaldiçoada, a Panaceia vem 1,5 s depois
+_ev9 += [(80000, _opt9(_B9, 0x01)), (80100, fr.item_use(_B9, 506, 9)), (80500, _opt9(_B9, 0)),
+         (85000, _opt9(_B9, 0x02)), (86500, fr.item_use(_B9, 525, 4))]
+# a mesma habilidade 12 vezes seguidas: o Caio a cada 150 ms (6,7 por segundo), a Dora a cada 300 ms; e a Bruna, a
+# cada 100 ms, uma habilidade em que a regra dos 5 por segundo ainda não vale
+_ev9 += [(90000 + 150 * i, fr.skill_damage(_C9, _M9, 10, skill=5473, hits=1)) for i in range(12)]
+_ev9 += [(100000 + 300 * i, fr.skill_damage(_D9, _M9, 10, skill=5473, hits=1)) for i in range(12)]
+_ev9 += [(110000 + 100 * i, fr.skill_damage(_B9, _M9, 10, skill=77, hits=1)) for i in range(12)]
+# o dano de uma área (id secundário, "Florescer (ataque)") a cada 100 ms não é uso: são os pulsos dela
+_ev9 += [(115000 + 100 * i, fr.skill_damage(_D9, _M9, 10, skill=5223, hits=1)) for i in range(12)]
+_ev9 += [(117000 + 100 * i, fr.skill_use(_D9, _D9, 5223)) for i in range(12)]       # ...nem quando vem sem dano
+_ev9.append((120000, fr.skill_damage(ME, _M9, 1, skill=77, hits=1)))
+_c9 = combat_of(fr.build(ME, sorted(_ev9, key=lambda e: e[0]))[0])
+_evd9 = _ind.evidence(_c9)[0]
+_all9 = _ind.evidence(_c9, None, lambda skill: True)[0]
+check(_evd9.get(_A9) == {"tele": [8, 1], "hunt": [8, 6]} and _evd9.get(_B9) == {"tele": [2, 2], "cure": [2, 1]}
+      and _evd9.get(_C9) == {"loot": [2, 1], "delay": [1, 1]} and _evd9.get(_D9) == {"heal": [2, 1], "delay": [1, 0]}
+      and _all9.get(_B9) == {"tele": [2, 2], "cure": [2, 1], "delay": [1, 1]} and ME not in _evd9
+      and _all9.get(_D9) == {"heal": [2, 1], "delay": [1, 0]} and _ind.secondary(5223) and not _ind.secondary(5473)
+      and list(_c9.health) == [(80000, _B9, 1), (85000, _B9, 2)],
+      "indícios (beta): quem bate e sai teleportando sempre no mesmo tempo depois do último golpe entra no roteiro do "
+      "bot de caça (não importa quando nem com que habilidade bateu); sumir por teleporte em menos de 0,8 s depois de "
+      "aparecer é fuga, tenha batido ou não; o item pego em menos de 0,3 s; a poção em menos de 0,15 s depois de um "
+      "golpe isolado; o item de "
+      "cura em menos de 0,2 s depois do estado negativo; e a mesma habilidade a 5 ou mais por segundo, uma chance por "
+      "gravação e só na habilidade em que a regra vale (o dano em pulsos de uma área não é uso) -> %s / %s"
+      % (_evd9, list(_c9.health)))
+
+_seen9 = _ind.presence(_c9)
+_who9 = lambda aid: {_A9: (9101, 4255), _B9: (9102, 4254), _C9: (9103, 4253), _D9: (9104, 4252)}.get(aid)   # noqa: E731
+_st9 = _ind.Store(os.path.join(_tmp8.mkdtemp(), _ind.FILE))
+for _i9 in range(5):
+    _st9.absorb("p%d" % _i9, {}, {}, _who9, seen=_seen9, day="2026-12-%02d" % (_i9 + 1))
+_st9.absorb("p4", {}, {}, _who9, seen=_seen9, day="2026-12-05")           # a mesma de novo não conta outra vez
+_st9b = _ind.Store(os.path.join(_tmp8.mkdtemp(), _ind.FILE))
+for _k9 in ("q1", "q2"):
+    _st9b.absorb(_k9, {}, {}, _who9, seen=_seen9, day="2026-12-01")       # duas gravações no mesmo dia: um dia só
+_st9b.absorb("q3", {}, {(i, 77): 300 + 10 * i for i in range(1, 6)}, lambda aid: (aid, 4252))
+_st9b.absorb("q4", {}, {(i, 83): (100 if i < 3 else 300) for i in range(1, 6)}, lambda aid: (aid, 4252))
+check(sorted(_seen9) == [_A9, _B9, _C9, _D9] and _seen9[_A9] == ["prt_fild08"]
+      and _st9.maps(9101) == {"prt_fild08": [5, 5, "2026-12-05"]} and _st9.boost(9101) and not _st9.boost(555)
+      and _st9b.maps(9101) == {"prt_fild08": [2, 1, "2026-12-01"]} and not _st9b.boost(9101)
+      and _ind.verdicts({"tele": [12, 8]}) == [] and [v[0] for v in _ind.verdicts({"tele": [12, 8]}, True)] == ["tele"]
+      and _ind.verdicts({"pot": [5, 3]}, True) == _ind.verdicts({"pot": [5, 3]})
+      and _st9b.fast_ok(5473) and _st9b.fast_ok(77) and not _st9b.fast_ok(83) and not _st9b.fast_ok(999),
+      "indícios (beta): o arquivo conta em quantas gravações e dias cada personagem foi visto em cada mapa de caça; "
+      "com 5 dias no mesmo mapa os sinais de bot (e só eles) partem de mais alto, e a presença sozinha não aponta "
+      "ninguém; a regra dos 5 por segundo só vale na habilidade já medida em 5 personagens em que menos de um terço "
+      "chega a esse ritmo -> %s / %s" % (_seen9, _st9.maps(9101)))
+
+# --- 2.5.0-teste9: o no-delay pelas paredes de animação (Lex Aeterna, Benedictum, a cadeia do Estigma) ----------------
+import types as _ty11  # noqa: E402
+import ui_indicios as _uind  # noqa: E402
+
+_A11, _B11, _M11 = 3301, 3302, 50301
+_ev11 = [(100, fr.spawn(_M11, "mob", 1002, "Poring")), (200, fr.spawn(_A11, "pc", 4262, "Aria", gid=9201)),
+         (300, fr.spawn(_B11, "pc", 4262, "Bruna", gid=9202))]
+# a cadeia do Inquisidor 25 vezes: da Aria o Toque Intercessor sai 300 ms depois do Estigma; da Bruna, 820 ms depois
+for _i11 in range(25):
+    _ev11 += [(10000 + 2000 * _i11, fr.skill_damage(_A11, _M11, 10, skill=5245, hits=1)),
+              (10300 + 2000 * _i11, fr.skill_damage(_A11, _M11, 10, skill=5250, hits=1)),
+              (70000 + 2000 * _i11, fr.skill_damage(_B11, _M11, 10, skill=5245, hits=1)),
+              (70820 + 2000 * _i11, fr.skill_damage(_B11, _M11, 10, skill=5250, hits=1))]
+# quem grava repete a Lex Aeterna 25 vezes a cada 250 ms
+_ev11 += [(130000 + 250 * i, fr.skill_use(ME, _M11, 78)) for i in range(25)]
+_ev11.append((140000, fr.skill_damage(ME, _M11, 1, skill=77, hits=1)))
+_c11 = combat_of(fr.build(ME, sorted(_ev11, key=lambda e: e[0]))[0])
+_why11 = []
+_evd11, _rates11 = _ind.evidence(_c11, None, None, _why11)
+_own11 = _ind.evidence(_c11, own=True)[0]
+_del11 = lambda ev, aid: {k: v for k, v in (ev.get(aid) or {}).items()   # noqa: E731
+                          if k == "delay" or k.startswith(_ind.WALL_SIG)}
+_w11k = _ind.WALL_SIG + _ind.CHAIN
+check(_del11(_evd11, _A11) == {_w11k: [3, 3], _w11k + "+": [1, 1]}
+      and _del11(_evd11, _B11) == {_w11k: [3, 0], _w11k + "+": [1, 0]} and ME not in _evd11
+      and _rates11.get((_A11, _ind.CHAIN)) == 300 and _rates11.get((_B11, _ind.CHAIN)) == 820
+      and _rates11.get((_A11, 5245)) == 2000 and not any(k[0] == ME for k in _rates11)
+      and [w[:5] for w in _why11] == [(_A11, _ind.CHAIN, 805.0, 8, 8)] * 3
+      and _own11.get(ME) == {"w:78": [3, 3]} and _del11(_own11, _A11) == _del11(_evd11, _A11)
+      and [v[0] for v in _ind.verdicts(_own11[ME])] == ["delay"] and _ind.verdicts(_del11(_evd11, _B11)) == [],
+      "no-delay pela cadeia do Inquisidor: do Estigma à próxima da cadeia em menos de 60%% da espera fixa é rápido "
+      "demais; cada 8 intervalos são uma chance (um caso com 3 deles rápidos) e o que sobra vai no troco; quem grava "
+      "só entra quando pedido, e só no no-delay -> %s / %s / %s" % (_evd11, _own11.get(ME), _why11))
+
+_R11 = _ind.WALL_SIG + "78+"
+_f11 = [_ind.fold(x) for x in ({"delay": [1, 0], _R11: [17, 16]}, {_R11: [7, 7]}, {"tele": [3, 1]}, None,
+                               {_R11: [24, 3]}, {_R11: [5, 5], _ind.WALL_SIG + "233+": [5, 5]},
+                               {"w:78": [2, 2], _w11k: [3, 3], "delay": [1, 1]})]
+_f11b = _ind.fold({"w:78": [2, 2], _w11k: [3, 3], _w11k + "+": [9, 9], "delay": [1, 1]}, lambda k: k != _ind.CHAIN)
+check(_f11[0] == {"delay": [3, 2]} and _f11[1] == {} and _f11[2] == {"tele": [3, 1]} and _f11[3] == {}
+      and _f11[4] == {"delay": [3, 0]} and _f11[5] == {} and _f11[6] == {"delay": [6, 6]} and _f11b == {"delay": [3, 3]}
+      and [v[0] for v in _ind.verdicts({_R11: [24, 24]})] == ["delay"] and _ind.verdicts({_R11: [24, 3]}) == []
+      and _ind.verdicts({_R11: [16, 16]}) == [] and [v[0] for v in _ind.verdicts({_w11k: [3, 3]})] == ["delay"]
+      and _ind.verdicts({_w11k: [3, 3]}, ok=lambda k: k != _ind.CHAIN) == []
+      and _ind.merge({_R11: [5, 5]}, {_R11: [4, 3], "delay": [1, 1]}) == {_R11: [9, 8], "delay": [1, 1]},
+      "no-delay: cada parede conta à parte; o troco de várias gravações soma, e cada 8 intervalos dele viram uma "
+      "chance (casos quando 30%% do troco foi rápido demais), sem misturar o troco de duas paredes; com 3 chances o "
+      "indício aparece; e o que foi contado por uma parede que deixou de valer não soma -> %s / %s" % (_f11, _f11b))
+
+_w11 = [_ind.wall([], 620.0), _ind.wall([600] * 20), _ind.wall([250] * 8, 620.0),
+        _ind.wall([100, 300, 500, 700, 900, 1100, 1300, 1500], 620.0),
+        _ind.wall([200, 210, 220, 230, 300, 320, 340, 900], 620.0), _ind.wall([250] * 7, 620.0)]
+_st11b = _ind.Store(os.path.join(_tmp8.mkdtemp(), _ind.FILE))
+_st11b.absorb("w1", {}, dict([((i, 99999), 600 + 5 * i) for i in range(1, 9)] + [((i, 2041), 418) for i in range(1, 9)]
+                             + [((i, 78), 250) for i in range(1, 9)] + [((i, 233), 250) for i in range(1, 8)]),
+              lambda aid: (aid, 4252))
+check(_w11 == [620.0, None, None, 620.0, None, 620.0]
+      and _st11b.base(99999) is None and _st11b.base(2041) is None and _st11b.base(78) is None
+      and _st11b.base(233) == 615.0 and _st11b.base(_ind.CHAIN) == 805.0 and _st11b.base(5282) == 615.0,
+      "no-delay: só há parede nas habilidades medidas no estudo (a parede não é aprendida sozinha: a Clementia a "
+      "0,42 s em 8 personagens não vira parede); a medida deixa de valer quando 8 personagens foram medidos e três "
+      "quartos deles passam abaixo do limite -> %s" % _w11)
+
+# a parede olha os últimos 12 medidos e, desmentida, leva junto o que já tinha contado (o jogo mudou: o kRO trocou a
+# animação fixa do Estigma pela de ataque)
+_st11c = _ind.Store(os.path.join(_tmp8.mkdtemp(), _ind.FILE))
+_st11c.absorb("x1", {9: {_w11k: [3, 3], "w:78": [3, 3]}}, {(i, _ind.CHAIN): 820 for i in range(1, 9)},
+              lambda aid: (aid, 4262))
+_wc11 = [_st11c.base(_ind.CHAIN), [v[:1] + v[2:] for v in _st11c.marked(9)]]
+_st11c.absorb("x2", {}, {(i, _ind.CHAIN): 300 for i in range(11, 19)}, lambda aid: (aid, 4262))
+_wc11 += [_st11c.base(_ind.CHAIN), [v[:1] + v[2:] for v in _st11c.marked(9)]]
+_st11c.absorb("x3", {}, {(19, _ind.CHAIN): 300}, lambda aid: (aid, 4262))
+_wc11 += [_st11c.base(_ind.CHAIN), [v[:1] + v[2:] for v in _st11c.marked(9)], len(_st11c.data["wall"][_ind.CHAIN]),
+          [v[:1] + v[2:] for v in _st11c.listing()[0][1]], _st11c.base(78)]
+check(_wc11 == [805.0, [("delay", 6, 6)], 805.0, [("delay", 6, 6)], None, [("delay", 3, 3)], _ind.WALL_KEEP,
+                [("delay", 3, 3)], 620.0],
+      "no-delay: a parede vale enquanto menos de três quartos dos últimos 12 medidos passam abaixo do limite (8 lentos "
+      "e depois 8 rápidos: ainda vale; com o nono rápido, não); quando deixa de valer, o que ela contou some de todos, "
+      "também o de antes, e as outras paredes seguem -> %s" % _wc11)
+
+_st11 = _ind.Store(os.path.join(_tmp8.mkdtemp(), _ind.FILE))
+_err11 = []
+_app11 = _ty11.SimpleNamespace(cfg={"cheat_beta": True}, _cheat_live=None, cheat_store=lambda: _st11,
+                               cheat_seen=set(), log_error=lambda *a: _err11.append(a))
+_me11 = _uind.of(_app11, _c11, ME)
+_aria11 = _uind.of(_app11, _c11, _A11)
+_uind.add(_app11, _c11)
+_me11b = _uind.of(_app11, _c11, ME)
+_app11.cfg["cheat_beta"] = False
+_off11 = _uind.of(_app11, _c11, ME)
+check(not _err11 and [v[0] for v in _me11] == ["delay"] and _me11[0][2:] == (3, 3)
+      and [v[0] for v in _aria11] == ["delay"] and _uind.of(_app11, _c11, _B11) == [] and _off11 == []
+      and [v[0] for v in _me11b] == ["delay"] and _uind.mark(_app11, _c11, ME) == ""
+      and sorted(_st11.data["chars"]) == ["9201", "9202"]
+      and _st11.counts(9201) == {_w11k: [3, 3], _w11k + "+": [1, 1]}
+      and "78" not in _st11.data["base"] and sorted(_st11.data["base"]["5245>"]) == ["9201", "9202"]
+      and sorted(x[0] for x in _st11.data["wall"]["5245>"]) == ["9201", "9202"] and "78" not in _st11.data["wall"],
+      "no-delay de quem grava: aparece na faixa dele pela gravação aberta, e nada dele vai para o arquivo (nem as "
+      "contagens, nem o ritmo) -> %s / %s / %s" % (_me11, sorted(_st11.data["chars"]), _err11))
+
+# --- 2.5.0-teste10: bot de caça x macro em loop, e a cadeia do Estigma sem os falsos positivos ------------------------
+_A12, _B12, _C12, _D12, _E12, _F12, _G12, _M12 = 3401, 3402, 3403, 3404, 3405, 3406, 3407, 50401
+_ev12 = [(500, fr.spawn(_M12, "mob", 1002, "Poring"))]
+# Aria roda um macro em loop: aparece, usa duas habilidades em si mesma e sai 550 ms depois da última, com ou sem
+# monstro; numa das vezes usa a Ganância (o item que some junto não foi pego um a um) e na última demora 1,5 s
+for _i12 in range(6):
+    _t12 = 2000 + 5000 * _i12
+    _ev12 += [(_t12, fr.spawn(_A12, "pc", 4257, "Aria", gid=9301)), (_t12 + 400, fr.skill_use(_A12, _A12, 5471)),
+              (_t12 + 2200, fr.skill_use(_A12, _A12, 425)), (_t12 + (3700 if _i12 == 5 else 2750), fr.vanish(_A12, 3))]
+_ev12 += [(7900, item_fall(930001, 909, 100, 100)), (8000, fr.skill_use(_A12, _A12, 1013)),
+          (8050, pick_action(_A12, 930001)), (8060, _gone9(930001))]
+# Bruna é bot de caça: aparece, bate de ataque básico num monstro (cada vez depois de um tempo diferente) e sai sempre
+# 700 ms depois; numa sétima visita só usa uma habilidade em si mesma (às cegas) e sai no mesmo relógio
+for _i12 in range(6):
+    _t12 = 40000 + 4000 * _i12
+    _ev12 += [(_t12, fr.spawn(_B12, "pc", 4255, "Bruna", gid=9302)),
+              (_t12 + 900 + 150 * _i12, fr.auto_attack(_B12, _M12, 50)),
+              (_t12 + 1600 + 150 * _i12, fr.vanish(_B12, 3))]
+_ev12 += [(70000, fr.spawn(_B12, "pc", 4255, "Bruna", gid=9302)), (71000, fr.skill_use(_B12, _B12, 34)),
+          (71700, fr.vanish(_B12, 3))]
+# Caio joga de teleporte segurando uma tecla: também age às cegas, mas sai cada vez depois de um tempo diferente
+for _i12, _x12 in enumerate((300, 900, 1500, 2400, 4000)):
+    _t12 = 80000 + 6000 * _i12
+    _ev12 += [(_t12, fr.spawn(_C12, "pc", 4257, "Caio", gid=9303)), (_t12 + 500, fr.skill_use(_C12, _C12, 5473)),
+              (_t12 + 500 + _x12, fr.vanish(_C12, 3))]
+# Dora sai sempre no mesmo relógio, mas numa das visitas pegou um item um a um (mirou em algo): essa não é do macro, e
+# com menos de 6 visitas não há roteiro de bot
+for _i12 in range(4):
+    _t12 = 120000 + 5000 * _i12
+    _ev12 += [(_t12, fr.spawn(_D12, "pc", 4257, "Dora", gid=9304)), (_t12 + 600, fr.skill_use(_D12, _D12, 5473)),
+              (_t12 + 1100, fr.vanish(_D12, 3))]
+_ev12 += [(120100, item_fall(930002, 909, 101, 100)), (120900, pick_action(_D12, 930002)), (120910, _gone9(930002))]
+# três Inquisidores. Elis usa a rotação de caça: a Técnica da Mão Explosiva 250 ms antes de cada Estigma e o Toque
+# Intercessor 300 ms depois (a Técnica corta a espera: não é no-delay). Gil vai do Estigma à Palma Fervorosa em 850 ms
+# e a Fogueira do conjunto sai sozinha 20 ms depois da Palma: o intervalo medido é até a Palma. Fabi aparece e 100 ms
+# depois já usa o Estigma, com o Toque 300 ms depois (a Técnica pode ter sido usada fora da tela)
+_ev12 += [(200000, fr.spawn(_E12, "pc", 4262, "Elis", gid=9305)), (200001, fr.spawn(_G12, "pc", 4262, "Gil", gid=9307))]
+for _i12 in range(12):
+    _t12 = 210000 + 3000 * _i12
+    _ev12 += [(_t12, fr.skill_damage(_E12, _M12, 10, skill=5244, hits=1)),
+              (_t12 + 250, fr.skill_damage(_E12, _M12, 10, skill=5245, hits=1)),
+              (_t12 + 550, fr.skill_damage(_E12, _M12, 10, skill=5250, hits=1)),
+              (_t12 + 1000, fr.skill_damage(_G12, _M12, 10, skill=5245, hits=1)),
+              (_t12 + 1850, fr.skill_damage(_G12, _M12, 10, skill=5248, hits=1)),
+              (_t12 + 1870, fr.skill_damage(_G12, _M12, 10, skill=5252, hits=1))]
+for _i12 in range(12):
+    _t12 = 260000 + 3000 * _i12
+    _ev12 += [(_t12, fr.spawn(_F12, "pc", 4262, "Fabi", gid=9306)),
+              (_t12 + 100, fr.skill_damage(_F12, _M12, 10, skill=5245, hits=1)),
+              (_t12 + 400, fr.skill_damage(_F12, _M12, 10, skill=5250, hits=1)), (_t12 + 2000, fr.vanish(_F12, 0))]
+# Hugo e Iris saem sempre no mesmo relógio e a área deles às vezes acerta um monstro sem mirar. Hugo acerta em 5 de 6
+# visitas (é bot de caça: só uma foi às cegas); Iris em 3 de 6 (metade às cegas: é o roteiro do macro acertando por
+# acaso, e as visitas com acerto não contam para nenhum dos dois)
+_H12, _I12 = 3408, 3409
+for _i12 in range(6):
+    _t12 = 310000 + 4000 * _i12
+    _ev12 += [(_t12, fr.spawn(_H12, "pc", 4257, "Hugo", gid=9308)), (_t12 + 100, fr.spawn(_I12, "pc", 4257, "Iris", gid=9309)),
+              (_t12 + 500, fr.skill_damage(_H12, _M12, 10, skill=5473, hits=1) if _i12 else fr.skill_use(_H12, _H12, 5473)),
+              (_t12 + 600, fr.skill_damage(_I12, _M12, 10, skill=5473, hits=1) if _i12 % 2 else fr.skill_use(_I12, _I12, 5473)),
+              (_t12 + 1100, fr.vanish(_H12, 3)), (_t12 + 1200, fr.vanish(_I12, 3))]
+_ev12.append((340000, fr.skill_damage(ME, _M12, 1, skill=77, hits=1)))
+_c12 = combat_of(fr.build(ME, sorted(_ev12, key=lambda e: e[0]))[0])
+_evd12, _rates12 = _ind.evidence(_c12)
+check(_evd12.get(_A12) == {"tele": [6, 0], "macro": [6, 5], "loot": [1, 1]}
+      and _evd12.get(_B12) == {"tele": [7, 0], "hunt": [6, 6], "macro": [1, 1]}
+      and _evd12.get(_C12) == {"tele": [5, 0], "macro": [5, 0]}
+      and _evd12.get(_D12) == {"tele": [4, 0], "macro": [3, 3], "loot": [1, 0]}
+      and [v[0] for v in _ind.verdicts(_evd12[_A12])] == ["macro"]
+      and _ind.text(_ind.verdicts(_evd12[_A12])).startswith("macro em loop 99") and _ind.label("hunt") == "Bot"
+      and _ind.label("tele") == "Tela sempre (Bot)" and _ind.text(_ind.verdicts({"hunt": [12, 12]})) == "Bot 99.9% (12 de 12)"
+      and _ind.verdicts(_evd12[_B12]) == [] and _ind.verdicts(_evd12[_C12]) == [] and _ind.verdicts(_evd12[_D12]) == []
+      and [v[0] for v in _ind.verdicts({"hunt": [12, 12], "macro": [2, 2]})] == ["hunt"]
+      and {k: v for k, v in _evd12.get(_H12).items() if k != "tele"} == {"hunt": [5, 5], "macro": [1, 1]}
+      and {k: v for k, v in _evd12.get(_I12).items() if k != "tele"} == {"macro": [3, 3]}
+      and "hunt" in _ind.BOOSTED and "macro" in _ind.BOOSTED and "loop" not in _ind.SIG,
+      "indícios (beta): macro em loop = a visita às cegas (agiu sem alvo, não acertou nada, item só com a Ganância) "
+      "que acaba em teleporte no mesmo instante das outras; quem age às cegas mas sai cada vez num tempo diferente "
+      "não é caso; a visita em que ele mirou em algo (ataque básico, item pego um a um) é do bot de caça, que precisa "
+      "de 6 visitas na gravação; a visita em que a área acertou algo sem mirar também é do bot, a não ser que um "
+      "terço das visitas seja às cegas -> %s" % {k: _evd12.get(k) for k in (_A12, _B12, _C12, _D12, _H12, _I12)})
+check(_E12 not in _evd12 and (_E12, _ind.CHAIN) not in _rates12
+      and _evd12.get(_G12) == {_w11k: [1, 0], _w11k + "+": [4, 0]} and _rates12.get((_G12, _ind.CHAIN)) == 850
+      and _evd12.get(_F12) == {"tele": [12, 0]} and (_F12, _ind.CHAIN) not in _rates12
+      and 5248 in _ind.CHAIN_TO,
+      "no-delay pela cadeia do Inquisidor: o Estigma com a Técnica da Mão Explosiva (ou outra habilidade de fora da "
+      "cadeia) nos 2 s de antes não conta, porque ela corta a espera sem trapaça; nem o de quem acabou de aparecer; "
+      "e com a Palma Fervorosa na cadeia a Fogueira que o conjunto solta sozinha não encurta o intervalo -> %s / %s"
+      % ({k: _evd12.get(k) for k in (_E12, _F12, _G12)}, {k: v for k, v in _rates12.items() if k[1] == _ind.CHAIN}))
+
+# --- 2.5.0-teste8: as faixas da XP por minuto, por hora, do próximo nível e dos abates --------------------------------
+import types as _ty10  # noqa: E402
+
+_fk10 = _ty10.SimpleNamespace(me=1, act_t=[1000, 1500, 2000, 20000, 20100], pos_t={1: [5000, 30000]},
+                              pos_ev={1: [(5000, 10, 10, 20, 10), (30000, 20, 10, 20, 10)]}, speed={1: 200},
+                              death_log=[(40000, 1), (41000, 2)])
+_sp10 = rowinfo.time_split(_fk10, 0, 60000)
+_sp10b = rowinfo.time_split(_fk10, 1200, 6000)
+check(_sp10 == dict(fight=2100, walk=2000, dead=20000, idle=35900) and _sp10b == dict(fight=1300, walk=1000, dead=0, idle=2500)
+      and rowinfo.time_split(_fk10, 5, 5) == dict(fight=0, walk=0, dead=0, idle=0)
+      and [b[0] for b in rowinfo.bands(_sp10)] == ["fight", "walk", "idle", "dead"]
+      and [b[0] for b in rowinfo.bands(_sp10b)] == ["fight", "walk", "idle"]
+      and rowinfo._minus([[0, 10], [20, 30]], [[5, 22], [25, 26]]) == [[0, 5], [22, 25], [26, 30]]
+      and rowinfo._merge([[5, 9], [0, 6], [20, 20], [9, 12]]) == [[0, 12]],
+      "onde foi o tempo: batendo (ações a menos de 3 s uma da outra, mais 0,5 s), andando sem bater, morto (da morte "
+      "até voltar a agir) e o resto parado; as quatro partes somam o trecho e só o trecho pedido entra -> %s / %s"
+      % (_sp10, _sp10b))
+
+_solo10 = [i * 3000 for i in range(25)]
+_wave10 = [i * 3000 + j * 100 for i in range(10) for j in range(3)]
+_why10 = rowinfo.slow(None, dict(fight=30, walk=10, dead=10, idle=50), _solo10)
+_why10b = rowinfo.slow(None, dict(fight=90, walk=5, dead=0, idle=5), _wave10)
+_why10c = rowinfo.slow(None, dict(fight=50, walk=30, dead=0, idle=10), _wave10)
+_jk10 = [rowinfo.kill_joke(v, job=4256, job_name="Cardeal") for v in (1.7, 19.9, 20, 39.9, 40, 59.9, 60, 79.9, 80, 300)]
+_jg10 = [rowinfo.kill_joke(v, True, 4256, "Cardeal") for v in (1.7, 9.9, 10, 19.9, 20, 29.9, 30, 49.9, 50, 300)]
+check(rowinfo.waves([0, 100, 300, 5000, 9000, 9500]) == (3, 1) and rowinfo.waves([]) == (0, 0)
+      and rowinfo.waves(_solo10) == (25, 25) and rowinfo.waves(_wave10) == (10, 0)
+      and _why10 == ("O que segura o ritmo: 50% do tempo parado · 10% do tempo morto · 100% dos abates de um monstro "
+                     "por vez", "bad")
+      and _why10b == ("Ritmo cheio: 90% do tempo batendo", "good") and _why10c is None
+      and rowinfo.slow(None, dict(fight=0, walk=0, dead=0, idle=0), []) is None
+      and _jk10[0] == _jk10[1] == ("Tá tentando procar milagre de Cardeal LOL?", "bad")
+      and _jk10[2] == _jk10[3] and _jk10[4] == _jk10[5] and _jk10[6] == _jk10[7] and _jk10[8] == _jk10[9]
+      and [t for t, _k in _jk10[2::2]] == ["Farmando fofo, fofinho.", "Ainda não impressiona, mas aceitável.",
+                                           "Corre Forrest, corre.", "Tá, mas e as namoradinhas?"]
+      and _jk10[8][1] == "good"
+      and [t for t, _k in _jg10[::2]] == ["Vão te chutar do grupo.", "Ritmo de passeio: coitado do seu grupo.",
+                                          "Ok. O papo tá bom pelo menos?", "Salvando a XP do grupo.",
+                                          "Se você sair o Cardeal chora."]
+      and all(_jg10[i] == _jg10[i + 1] for i in range(0, 10, 2))
+      and rowinfo.kill_joke(5, True, 4256, "Cardeal", turn=1) == _jk10[0]
+      and rowinfo.kill_joke(5, True, 4302, "Mestre Celestial", turn=1) == ("Vão te chutar do grupo.", "bad")
+      and rowinfo.kill_joke(5, False, 4302, "Mestre Celestial") == ("Poderia ser pior, só que não.", "bad")
+      == rowinfo.kill_joke(19.9, False, 4239, "Mestre Estelar")
+      and rowinfo.kill_joke(25, False, 4302, "Mestre Celestial") == _jk10[2]
+      and rowinfo.kill_joke(1.6, False, 4256, "Cardeal") is None and rowinfo.kill_joke(1.6, True, 4256, "Cardeal") is None
+      and rowinfo.kill_joke(None) is None
+      and rowinfo.in_group(_p58, 0, _p58.now) is True and rowinfo.in_group(_p58, 0, 0) is False
+      and rowinfo.in_group(type("SemGrupo", (), {})(), 0, 600000) is False,
+      "faixas: os abates em levas (os que caem a menos de 0,6 s um do outro), o que segura o ritmo (parado 20%%, "
+      "andando 35%%, morto 5%%, metade dos abates um por vez) e o comentário dos abates (os textos do usuário de "
+      "2026-12-20): solo em 20, 40, 60 e 80 por minuto, em grupo em 10, 20, 30 e 50; a frase do milagre leva o nome "
+      "da classe e, em grupo abaixo de 10, reveza com a do grupo; nas classes do Milagre entra 'Poderia ser pior' "
+      "(solo) ou só as do grupo; abaixo de 100 abates por hora, nenhum comentário; em grupo = a divisão igual com outro "
+      "membro no mapa em metade da visão -> %s / %s / %s"
+      % (_why10, [t for t, _k in _jk10[::2]], [t for t, _k in _jg10[::2]]))
+
+import sprites as _spr12
+check(_spr12.cloth_pal(_spr12.DORAM, "summoner", "남", 2) == "data\\palette\\도람족\\body\\묘족_남_2.pal"
+      and _spr12.cloth_pal(_spr12.DORAM, "spirit_handler", "여", 3) == "data\\palette\\도람족\\body\\spirit_handler_여_3.pal"
+      and _spr12.cloth_pal(_spr12.HUMAN, "초보자", "남", 1) == "data\\palette\\몸\\초보자_남_1.pal"
+      and _spr12.hair_pal(_spr12.DORAM, 4, "여", 5) == "data\\palette\\도람족\\머리\\머리4_여_5.pal"
+      and _spr12.hair_pal(_spr12.HUMAN, 4, "여", 5) == "data\\palette\\머리\\머리4_여_5.pal",
+      "desenho do personagem: as cores de cabelo e de roupa do Doram saem da pasta dele (a de roupa do Invocador com "
+      "o nome próprio); as do humano seguem na pasta comum")
+
+# um farm de 75 min, um abate a cada 2 s (30 por minuto), com uma pausa de 4 min no meio
+_ev10 = []
+for _i10 in range(2250):
+    if 900 <= _i10 < 1020:
+        continue
+    _t10, _a10 = _i10 * 2000, 60000 + _i10
+    _ev10 += [(_t10, fr.spawn(_a10, "mob", 1124, "Goblin")), (_t10 + 300, fr.skill_damage(ME, _a10, 5000)),
+              (_t10 + 400, fr.vanish(_a10, 1))]
+_c10 = combat_of(fr.build(ME, _ev10, xp=(7209, 0, 10 ** 9))[0])
+_cfg10 = dict(dpsmeter_defaults) if "dpsmeter_defaults" in globals() else {}
+_est10 = xpmod.party_est(_c10, _cfg10, xpmod.estimate(_c10, _cfg10, None), None)
+_job10, _map10 = _c10.session.job, xpmod.map_key(_c10.map)
+_h10 = [dict(key="a", map=_map10, job=_job10, kills=900, dur=1800000, kills_per_min=20.0, per_hour=1000.0),
+        dict(key="b", map=_map10, job=_job10, kills=900, dur=1800000, kills_per_min=40.0, per_hour=3000.0),
+        dict(key="c", map=_map10, job=_job10 + 1, kills=900, dur=1800000, kills_per_min=99.0, per_hour=9000.0),
+        dict(key="d", map="outro_mapa", job=_job10, kills=900, dur=1800000, kills_per_min=99.0, per_hour=9000.0),
+        dict(key="e", map=_map10, job=_job10, kills=5, dur=1800000, kills_per_min=99.0, per_hour=9000.0),
+        dict(key="aberta", map=_map10, job=_job10, kills=900, dur=1800000, kills_per_min=99.0, per_hour=9000.0)]
+_hr10 = rowinfo.map_history(_c10, _h10, "aberta")
+_ho10 = rowinfo.map_history(_c10, [r for r in _h10 if r["key"] == "c"], None)
+_lm10, _xm10 = rowinfo.xp_lines(_c10, _cfg10, "xp_min", None, _est10, hist=_h10, skip="aberta")
+_lh10, _xh10 = rowinfo.xp_lines(_c10, _cfg10, "xp_hour", None, _est10, hist=_h10, skip="aberta")
+_le10, _xe10 = rowinfo.xp_lines(_c10, _cfg10, "xp_eta", None, _est10, live=False, hist=_h10, skip="aberta")
+_lk10, _xk10 = rowinfo.xp_lines(_c10, _cfg10, "kills", None, _est10, hist=_h10, skip="aberta")
+_lk10b = rowinfo.xp_lines(_c10, _cfg10, "kills", None, _est10, hist=[], skip=None)[0]
+_tm10, _th10 = [t for t, _k in _lm10], [t for t, _k in _lh10]
+check(len(_c10.act_t) == 2130 and [r["key"] for r in _hr10[0]] == ["a", "b"] and _hr10[1] is True
+      and [r["key"] for r in _ho10[0]] == ["c"] and _ho10[1] is False
+      and not set(_tm10) & set(_th10) and len(_tm10) >= 3 and len(_th10) >= 3
+      and any(t.startswith("Melhor minuto: ") for t in _tm10) and any(t.startswith("A conta: ") for t in _tm10)
+      and _th10[0].startswith("Hora a hora: 1ª ") and "2ª " in _th10[0] and "(em 15 min)" in _th10[0]
+      and any(t.startswith("Neste mapa com esta classe, 2 sessões: média ") for t in _th10)
+      and any(t.startswith("Caçando ") and "pausas" in t for t in _th10)
+      and len(_xm10["chart"]) == 30 and _xm10["recent"] == 10 and len(_xh10["chart"]) == 8 and _xh10["recent"] == 1,
+      "faixas da XP por minuto e por hora: nenhuma linha em comum; a do minuto fala dos minutos (o melhor, a conta "
+      "abates × XP de cada um; o gráfico de 30 min) e a da hora fala das horas (hora a hora, o histórico do mapa só "
+      "com as sessões da mesma classe, as pausas; o gráfico em blocos de 10 min) -> %s | %s" % (_tm10, _th10))
+_te10, _tk10 = [t for t, _k in _le10], [t for t, _k in _lk10]
+_bd10 = _xe10.get("bands") or []
+check(_te10[0].startswith("Se você mantiver o ritmo dos últimos 10 min: ") and " até o nível " in _te10[0]
+      and _le10[0][1] == "good" and "sobe por volta" not in _te10[0]
+      and _te10[1] == "O que segura o ritmo: 100% dos abates de um monstro por vez" and _le10[1][1] == "bad"
+      and _te10[2].startswith("Faltam ") and [b[0] for b in _bd10] == ["fight"] and _bd10[0][2] == 600000
+      and _lk10[:2] == [("28,4 abates por minuto", "fg"), ("Farmando fofo, fofinho.", "muted")]
+      and _tk10[2] == ("Neste mapa com esta classe, 2 sessões: média 30,0/min · melhor 40,0/min · esta: ▼ 5% abaixo "
+                       "da média") and _lk10[2][1] == "bad"
+      and "Goblin" in _tk10[3] and _tk10[4].startswith("Últimos 10 min: 30,") and _tk10[4].endswith("Melhor minuto: 30 abates")
+      and _lk10b[2] == ("Ainda sem outras sessões deste mapa no histórico.", "muted")
+      and _xk10 == dict(max_lines=rowinfo.KILLS_LINES) and max(len(t) for t, _k in _jk10) <= 48,
+      "faixa do próximo nível: a frase do ritmo de que a previsão depende, a barra de onde foi o tempo dos últimos "
+      "10 min e o que segura o ritmo; faixa dos abates: o ritmo, o comentário numa linha só dele (curto: cabe "
+      "inteiro), o histórico do mapa (a média e a melhor sessão), por monstro e o melhor minuto -> %s | %s | %s"
+      % (_te10, _bd10, _tk10))
+_rows10 = [dict(label="r%d" % i, more=("xp", "k%d" % i), **({"slots": 5} if i == 3 else {})) for i in range(10)]
+check([r.get("span", 1) for r in ui_rowinfo.fit(_rows10, 8, ("xp", "k3"), 4)] == [1, 1, 1, 5]
+      and [r.get("span", 1) for r in ui_rowinfo.fit(_rows10, 8, ("xp", "k1"), 4)] == [1, 4, 1, 1, 1]
+      and [r.get("span", 1) for r in ui_rowinfo.fit(_rows10, 4, ("xp", "k3"), 4)] == [4]
+      and [r.get("span", 1) for r in ui_rowinfo.fit(_rows10, 8, ("xp", "k3"), 0)] == [1] * 8,
+      "faixa aberta: a linha do próximo nível pede uma faixa mais alta (5 linhas) e as outras seguem com 4; sem "
+      "espaço para as 5, fica com as que cabem")
+
+# --- 2.5.0-teste8: os avisos dos jogos abertos (venda na loja, Rodex, mensagem particular) ----------------------------
+import multi as multimod  # noqa: E402
+import sounds as _sndm  # noqa: E402
+import ui_multi  # noqa: E402
+
+
+def _shop_mine(items):
+    """0x0b40: a loja aberta de quem grava; items = [(índice no carrinho, quantidade, preço, item)]."""
+    body = b"".join(struct.pack("<IhhBI", price, index, amount, 0, item) + bytes(45)
+                    for index, amount, price, item in items)
+    return struct.pack("<HHI", rrf.P_SHOP_MINE, 8 + len(body), 0) + body
+
+
+def _shop_sold(index, amount, zeny):
+    """0x09e5: um item da loja foi vendido."""
+    return struct.pack("<HHHIII", rrf.P_SHOP_SOLD, index, amount, 150001, 1766000000, zeny)
+
+
+def _mail_unread():
+    return struct.pack("<HB", rrf.P_MAIL_UNREAD, 1)
+
+
+def _whisper(who, text):
+    """0x09de: mensagem particular recebida."""
+    name, body = who.encode("utf-8"), text.encode("utf-8")
+    return struct.pack("<HHI", rrf.P_WHISPER, 33 + len(body), 150002) + name + bytes(24 - len(name)) + b"\0" + body
+
+
+check(len(_shop_sold(1, 1, 1)) == 18 and (len(_shop_mine([(1, 1, 1, 501)] * 12)) - 8) % 58 == 0
+      and rrf.ALERT_PACKETS <= rrf.WANTED and rrf.ALERT_PACKETS <= petmod.LIGHT_PACKETS,
+      "avisos dos jogos: os quatro pacotes entram no leitor completo e no leitor leve dos outros jogos")
+_mt = multimod.Tracker()
+_mt.feed(1000, rrf.P_SHOP_MINE, _shop_mine([(2, 500, 50000, 12434), (17, 807, 40000, 1000281)]))
+_mt.feed(2000, rrf.P_SHOP_SOLD, _shop_sold(2, 130, 6500000))
+_mt.feed(3000, rrf.P_SHOP_SOLD, _shop_sold(17, 600, 24000000))
+_mt.feed(4000, rrf.P_SHOP_SOLD, _shop_sold(5, 3, 999))            # índice que a loja vista não tem
+_mt.feed(5000, rrf.P_SHOP_SOLD, _shop_sold(2, 10, 1))             # preço × quantidade não bate: outro item
+check([(k, i["item"], i["amount"], i["zeny"]) for _t, k, i in _mt.events]
+      == [("sale", 12434, 130, 6500000), ("sale", 1000281, 600, 24000000), ("sale", None, 3, 999), ("sale", None, 10, 1)]
+      and _mt.shop[2][1] == 370 and _mt.shop[17][1] == 207 and (_mt.sold, _mt.zeny) == (4, 30501000),
+      "avisos dos jogos: a venda diz o item quando preço × quantidade bate com a loja vista, e sem a loja (ou sem "
+      "bater) sai sem o nome -> %s" % [(i["item"], i["amount"]) for _t, k, i in _mt.events])
+_mm = multimod.Tracker()
+for _t in (800, 600800, 1200900):                 # a carta que já estava lá: na entrada e de 10 em 10 min
+    _mm.feed(_t, rrf.P_MAIL_UNREAD, _mail_unread())
+_quiet = list(_mm.events)
+_mm.feed(1500000, rrf.P_MAIL_UNREAD, _mail_unread())              # fora da grade: carta nova
+_mm.feed(1800700, rrf.P_MAIL_UNREAD, _mail_unread())              # a repetição da primeira
+_mm.feed(2100200, rrf.P_MAIL_UNREAD, _mail_unread())              # a repetição da nova
+_one = [e[:2] for e in _mm.events]
+_mm.feed(5100200, rrf.P_MAIL_UNREAD, _mail_unread())              # a mesma fase 50 min depois: a série acabou, é outra
+check(not _quiet and _one == [(1500000, "mail")] and [e[0] for e in _mm.events] == [1500000, 5100200],
+      "avisos dos jogos: o Rodex não avisa das cartas da entrada nem das repetições de 10 em 10 min, só da carta "
+      "nova (e de novo quando a série antiga já tinha acabado) -> %s" % [e[0] for e in _mm.events])
+_mw = multimod.Tracker()
+_mw.feed(7000, rrf.P_WHISPER, _whisper("Bruna", "|00oi, vende por quanto?"))
+_mw.feed(8000, rrf.P_WHISPER, _whisper("Caio", "sem prefixo"))
+check(_mw.events == [(7000, "whisper", dict(who="Bruna", text="oi, vende por quanto?")),
+                     (8000, "whisper", dict(who="Caio", text="sem prefixo"))],
+      "avisos dos jogos: a mensagem particular com quem mandou e o texto (sem o prefixo de idioma) -> %s" % _mw.events)
+_ml = multimod.Tracker()
+for _i in range(multimod.EVENTS_MAX + 5):
+    _ml.feed(_i * 10, rrf.P_SHOP_SOLD, _shop_sold(1, 1, _i))
+check(len(_ml.events) == multimod.EVENTS_MAX and _ml.count == multimod.EVENTS_MAX + 5
+      and [i["zeny"] for _t, _k, i in _ml.since(_ml.count - 2)] == [multimod.EVENTS_MAX + 3, multimod.EVENTS_MAX + 4]
+      and not _ml.since(_ml.count) and len(_ml.since(0)) == multimod.EVENTS_MAX,
+      "avisos dos jogos: a lista de cada jogo guarda só os mais novos e os novos saem pela contagem")
+check([e[0] for e in multimod.fresh([(1000, "mail", {}), (50000, "mail", {})], 1000.0, 1060.0)] == [50000]
+      and multimod.fresh([(1000, "mail", {})], None, 1060.0) == [],
+      "avisos dos jogos: só o que acabou de acontecer avisa (sessão antiga ou leitura atrasada ficam quietas)")
+check(ui_multi.text_of("Aria", "sale", [dict(item=501, amount=3, zeny=1500)]) == "Aria vendeu 3× %s por 1.500 z" % meter.item_name(501)
+      and ui_multi.text_of("Aria", "sale", [dict(item=None, amount=1, zeny=999)]) == "Aria vendeu 1 item por 999 z"
+      and ui_multi.text_of("Aria", "sale", [dict(item=None, amount=4, zeny=999)]) == "Aria vendeu 4 itens por 999 z"
+      and ui_multi.text_of("Aria", "sale", [dict(item=501, amount=130, zeny=6500000), dict(item=None, amount=3, zeny=999)])
+      == "Aria vendeu 133 itens em 2 vendas por 6.500.999 z"
+      and ui_multi.text_of("Aria", "mail", [{}, {}]) == "Aria: carta não lida no Rodex"
+      and ui_multi.text_of("Aria", "whisper", [dict(who="Bruna", text="oi")]) == "Aria recebeu de Bruna: oi"
+      and ui_multi.text_of("Aria", "whisper", [dict(who="Bruna", text="oi")], True) == "Aria recebeu uma mensagem particular"
+      and ui_multi.text_of("Aria", "whisper", [dict(who="Bruna", text="oi")] * 2, True) == "Aria recebeu 2 mensagens particulares",
+      "avisos dos jogos: os textos da venda (com e sem o item, várias juntas), do Rodex e da mensagem particular "
+      "(sem quem mandou nem o texto com os nomes escondidos)")
+_cfgm = {}
+check(ui_multi.shows(_cfgm, "sale") and ui_multi.voice(_cfgm, "sale") is None and ui_multi.voice(_cfgm, "whisper") is None
+      and ui_multi.settings(_cfgm)["volume"] == 50 and "multi" in _keys40,
+      "avisos dos jogos: nascem aparecendo e sem som (só o Milagre toca por padrão)")
+with tempfile.TemporaryDirectory() as _tpm:
+    _end = 900000                                 # 15 min de jogo aberto
+    # Aria (o jogo seguido): uma mensagem de 10 min atrás e uma de agora
+    _pma, _kma, _bma = _live_rec(_tpm, 1, [(1000, fr.skill_damage(ME, 30000, 100)), (300000, _whisper("Caio", "velha")),
+                                          (_end - 2000, _whisper("Caio", "|00tem poção?"))], _end, "Aria")
+    # Bruna (a mercadora, noutro jogo): a carta da entrada, a loja, uma venda antiga, duas de agora e uma carta nova
+    _pmb, _kmb, _bmb = _live_rec(_tpm, 2, [(500, _mail_unread()), (1000, _shop_mine([(2, 500, 50000, 501), (9, 10, 7000, 502)])),
+                                          (200000, _shop_sold(9, 1, 7000)), (_end - 3000, _shop_sold(2, 130, 6500000)),
+                                          (_end - 2500, _shop_sold(2, 20, 1000000)), (_end - 1000, _mail_unread())],
+                                 _end, "Bruna")
+    _psm = petmod.Peers(threaded=False)
+    _psm.sync([(_pma, "", False), (_pmb, "", False)])
+    _psm.drain()
+    _rfm = meter.ReplayFile(_pma)
+    _rfm.poll()
+    _cm = _rfm.combat
+    _cm.finished = False
+    _sndp, _errm = [], []
+    _appm = types.SimpleNamespace(watcher=types.SimpleNamespace(pinned=False, file=_rfm), pet_view=None, cfg={},
+                                  pet_peers=_psm, dirty=False, alert=None, save=lambda: None,
+                                  play_multi_sound=lambda vc: _sndp.append(tuple(vc)),
+                                  log_error=lambda *a: _errm.append(a[1]))
+    ui_multi.watch(_appm, _cm, time.time())
+    _logm = [(k, t) for _w, k, t in _appm.multi_log]
+    check(len(_cm.multi.events) == 2 and _logm == [("whisper", "Aria recebeu de Caio: tem poção?"),
+                                                   ("mail", "Bruna: carta não lida no Rodex"),
+                                                   ("sale", "Bruna vendeu 150 itens em 2 vendas por 7.500.000 z")]
+          and _appm.alert[:2] == ("Bruna vendeu 150 itens em 2 vendas por 7.500.000 z", "sale") and _appm.dirty
+          and not _sndp and not _errm,
+          "avisos dos jogos: o jogo seguido e o outro jogo avisam do que é de agora (a mensagem e a venda antigas "
+          "não), cada aviso uma vez, a venda por último e sem som -> %s %s" % (_logm, _errm))
+    ui_multi.watch(_appm, _cm, time.time())
+    check(len(_appm.multi_log) == 3, "avisos dos jogos: sem novidade, nada se repete")
+    ui_multi.settings(_appm.cfg)["sounds"]["sale"] = [_sndm.KEYS[0], "medio"]
+    _t = int((time.time() - _bmb) * 1000)
+    _more(_pmb, _kmb, [(_t, _shop_sold(9, 2, 14000))])
+    _psm.pump()
+    ui_multi.watch(_appm, _cm, time.time())
+    check(_appm.alert[0] == "Bruna vendeu 2× %s por 14.000 z" % meter.item_name(502) and _sndp == [(_sndm.KEYS[0], "medio")]
+          and len(_appm.multi_log) == 4,
+          "avisos dos jogos: a venda nova de outro jogo aparece com o item e toca o som escolhido -> %s %s"
+          % (_appm.alert[0], _sndp))
+    ui_multi.toggle(_appm, "sale")
+    _more(_pmb, _kmb, [(_t + 50, _shop_sold(9, 1, 7000))])
+    _psm.pump()
+    ui_multi.watch(_appm, _cm, time.time())
+    check(not ui_multi.shows(_appm.cfg, "sale") and len(_appm.multi_log) == 4 and len(_sndp) == 1 and not _errm,
+          "avisos dos jogos: o tipo desligado não aparece nem toca")
+    ui_multi.toggle(_appm, "sale")
+    meter.HIDE_NAMES = True
+    try:
+        _more(_pma, _kma, [(_t + 80, _whisper("Caio", "segredo"))])
+        while _rfm.poll():
+            pass
+        ui_multi.watch(_appm, _cm, time.time())
+        _hid = _appm.alert[0]
+    finally:
+        meter.HIDE_NAMES = False
+    check(ui_multi.shows(_appm.cfg, "sale") and "Caio" not in _hid and "segredo" not in _hid and "Aria" not in _hid
+          and _appm.alert[1] == "whisper",
+          "avisos dos jogos: com os nomes escondidos, a mensagem particular não mostra quem mandou, o texto nem o "
+          "personagem -> %s" % _hid)
+
+# --- 2.5.0-teste8: o chefe em tempo real (HP, precisão necessária, crítico e as skills do chefe) ---------------
+import bosslive as blive  # noqa: E402
+
+_bst = blive.mob_stats(BETEL)
+check(_bst == dict(level=250, agi=211, luk=108, dex=279, hit=661, flee=699) and blive.req_hit(_bst) == 661
+      and blive.req_hit(blive.mob_stats(1956)) == 359 and blive.mob_stats(1002) is None
+      and len(blive._TABLE["stats"]) >= 270 and all(len(r) == 6 and all(isinstance(v, int) for v in r)
+                                                    for r in blive._TABLE["stats"].values()),
+      "chefe ao vivo: a tabela dos chefes dá a precisão necessária (200 + nível + AGI): Betelgeuse 661, Naght "
+      "Sieger 359; monstro comum fica de fora -> %s" % _bst)
+check(blive.req_hit(_bst, True) == 1222 and blive.req_hit(_bst, False, True) == 673
+      and blive.req_hit(dict(level=173, agi=137), True) == 920
+      and blive.hit_chance(629, 510) == 100 and blive.hit_chance(576, 920) == 5 and blive.hit_chance(600, 661) == 39,
+      "chefe ao vivo: o Aumentar Agilidade de monstro dobra a esquiva (Deleter 510 -> 920: com 576 de precisão sobra "
+      "o piso de 5%, como medido) e o comum soma 12 de AGI")
+check(abs(blive.crit_chance(46, dict(luk=223)) - 1.4) < 1e-6 and abs(blive.crit_chance(119, dict(luk=223)) - 74.4) < 1e-6
+      and blive.crit_chance(150, dict(luk=223)) == 100.0 and blive.crit_chance(20, dict(luk=223)) == 0.0,
+      "chefe ao vivo: a chance de crítico é o Crítico menos SOR / 5 do monstro (46 contra SOR 223 = 1,4%; medido 0,3% "
+      "e 0,7%)")
+check(set(blive.boss_skills().get(BETEL, [])) >= {708, 483, 768, 777} and 350 in blive.boss_skills().get(1038, []),
+      "chefe ao vivo: a lista das skills que cada chefe foi visto usando (Betelgeuse: Cometa, Ganbantein...)")
+
+
+def _boss_play(events):
+    """Uma gravação inventada lida aos poucos, como o widget lê: (combate, leitor, chaves)."""
+    data = fr.build(ME, sorted(events, key=lambda e: e[0]))[0]
+    h = rrf.Header(data)
+    c = meter.Combat(rrf.Session(h, data), 10000)
+    for e in rrf.initial_entities(h, data):
+        c.add_entity(e)
+    r = rrf.StreamReader(h.keys, rrf.WANTED)
+    c.feed(r.feed(data[h.stream_offset:]), r.last_time)
+    return c, r, h.keys
+
+
+def _boss_more(c, r, keys, events):
+    c.feed(r.feed(b"".join(fr.record(t, p, keys) for t, p in sorted(events, key=lambda e: e[0]))), r.last_time)
+
+
+def _boss_rows(c, tr):
+    rows = cardmod.live(c, tr)
+    assert getattr(c, "_bosslive_err", None) is None, c._bosslive_err
+    return [(r.get("tk") or r["key"], cardmod.time_text(r), r.get("via")) for r in rows], rows
+
+
+_bcfg = {}
+check(all(cardmod.track(_bcfg, "boss", i) for i in (1, 2, 3)) and cardmod.track(_bcfg, "bskill", 708)
+      and cardmod.track(_bcfg, "bskill", 350)
+      # (o Aumentar Agilidade de monstro, 350, e o de jogador, 29, têm o mesmo nome: são uma linha só da lista)
+      and [(t["kind"], t["id"], t["where"], t["show"], t["sound"]) for t in cardmod.tracked(_bcfg)] == [
+          ("boss", 1, "target", "counter", "off"), ("boss", 2, "target", "counter", "off"),
+          ("boss", 3, "target", "counter", "off"), ("bskill", 708, "target", "counter", "off"),
+          ("bskill", 29, "target", "counter", "off")]
+      and cardmod.is_tracked(_bcfg, "bskill", 350) and {29, 350} <= set(cardmod.entry("bskill", 350)["ids"])
+      and cardmod.tracked(dict(trackers=[dict(kind="boss", id=9), dict(kind="bskill", id=99999999),
+                                         dict(kind="boss", id=1, where="me")])) == [
+          dict(kind="boss", id=1, where="target", show="counter", sound=None, before=cardmod.DEFAULT_BEFORE,
+               snd="sino", tone=cardmod.DEFAULT_TONE, secs=0)]
+      and cardmod.where_choices("boss") == ("target",) and cardmod.where_choices("bskill") == ("target",),
+      "chefe ao vivo: as três linhas e as skills do chefe entram nos efeitos acompanhados olhando o alvo, como "
+      "contador e sem som; o que não existe sai da lista -> %s" % [(t["kind"], t["id"]) for t in cardmod.tracked(_bcfg)])
+check([(r["kind"], r["id"]) for r in cardmod.search("hp", "Chefe")] == [("boss", 1)]
+      and [(r["kind"], r["id"]) for r in cardmod.search("req hit")] == [("boss", 2)]
+      and ("bskill", 708) in [(r["kind"], r["id"]) for r in cardmod.search("cometa")]
+      and {"Cometa", "Ganbantein", "Julgamento Infernal"} <= {r["name"] for r in cardmod.search("betelgeuse", "Skill do chefe")}
+      and all(r["users"] for r in cardmod.search("", "Skill do chefe"))
+      and 100 < len(cardmod.search("", "Skill do chefe")) < 400
+      and cardmod.name_of(dict(kind="boss", id=2)) == "Precisão necessária do chefe"
+      and cardmod.name_of(dict(kind="bskill", id=708)) == "Cometa",
+      "chefe ao vivo: a busca acha as linhas do chefe (\"req hit\" também) e as skills pelo nome do chefe que usa; "
+      "sem busca, só as que algum chefe foi visto usando (%d)" % len(cardmod.search("", "Skill do chefe")))
+
+_btr = cardmod.tracked(_bcfg)
+_BOSS = 61000
+_bev = [(0, fr.spawn(_BOSS, "mob", BETEL, "Betelgeuse", boss=2)), (100, fr.hp(600, 49)), (100, fr.hp(60, 52))]
+_bev += [(1000 + i * 500, fr.skill_damage(ME, _BOSS, 8000000, skill=5470, hits=1)) for i in range(10)]
+_bev += [(6000, fr.skill_use(_BOSS, _BOSS, 350)), (7000, fr.cast(_BOSS, ME, 708, 3000)), (8000, fr.hp(601, 49))]
+_bc, _br, _bk = _boss_play(_bev)
+_ba, _bra = _boss_rows(_bc, _btr)
+check(_ba == [("boss:1", "~91% · 726M", "Nível 1"), ("boss:2", "1222 · acerto 5% · 28 s", "Aumentar Agilidade"),
+              ("boss:3", "38%", None), ("bskill:708", "2,0 s", "conjurando"), ("bskill:29", "há 2 s", None)]
+      and abs(cardmod.frac(_bra[0]) - 0.907) < 1e-6 and cardmod.frac(_bra[1]) == 0.05
+      and [r["name"] for r in _bra[:3]] == ["HP", "Precisão necessária", "Chance de crítico"]
+      and all(r["target"] == "Betelgeuse" and r["where"] == "target" for r in _bra)
+      and cardmod.soon(_bra[1]) and not cardmod.soon(_bra[0]) and _bra[3]["key"] == "bskill:708:7000",
+      "chefe ao vivo: 80M de dano em 800M com a regeneração dá ~91%%; depois do Aumentar Agilidade a precisão "
+      "necessária dobra (661 -> 1222, acerto 5%%, em amarelo) por 30 s; o Cometa aparece conjurando -> %s" % _ba)
+_bw = cardmod.Watch()
+_bw.update(_bra, 8.0)
+_boss_more(_bc, _br, _bk, [(10100, fr.skill_damage(_BOSS, ME, 5000, skill=708, hits=1)), (12000, fr.hp(600, 49))])
+_bb, _brb = _boss_rows(_bc, _btr)
+_bshown, _bended = _bw.update(_brb, 12.0)
+check(_bb == [("boss:1", "~91% · 729M", "Nível 1"), ("boss:2", "1222 · acerto 5% · 24 s", "Aumentar Agilidade"),
+              ("boss:3", "38%", None), ("bskill:29", "há 6 s", None), ("bskill:708", "há 1 s", None)]
+      and _brb[4]["key"] == "bskill:708:7000" and not _bw.started and not _bended,
+      "chefe ao vivo: o golpe que fecha a conjuração é o mesmo episódio (a linha não troca nem toca de novo) e o HP "
+      "regenera 0,1%% por segundo -> %s" % _bb)
+_b20 = [dict(t, secs=20, sound="start") if t["id"] == 708 else t for t in _btr]
+_bb20, _brb20 = _boss_rows(_bc, _b20)
+check(("bskill:708", "18 s", None) in _bb20 and next(r for r in _brb20 if r["key"].startswith("bskill:708"))["left"] == 18100,
+      "chefe ao vivo: com temporizador, a skill do chefe conta o tempo escolhido desde o uso -> %s" % _bb20)
+# a mesma gravação lida de uma vez dá o mesmo (os golpes, os usos e as conjurações são listas separadas)
+_bc2, _br2, _bk2 = _boss_play(_bev + [(10100, fr.skill_damage(_BOSS, ME, 5000, skill=708, hits=1)),
+                                      (12000, fr.hp(600, 49))])
+check(_boss_rows(_bc2, _btr)[0] == _bb,
+      "chefe ao vivo: lida de uma vez ou aos poucos, a gravação dá as mesmas linhas")
+# o som da skill do chefe: uma vez por episódio (a conjuração), nunca de novo no uso
+_bc3, _br3, _bk3 = _boss_play(_bev[:-2] + [(6500, fr.hp(601, 49))])
+_bw3, _bl3 = cardmod.Watch(), {}
+_bs = []
+_x, _e = _bw3.update(cardmod.live(_bc3, _b20), 6.5)
+_bs += cardmod.sounds({}, _b20, _bw3, _e, _bl3)
+_boss_more(_bc3, _br3, _bk3, [(7000, fr.cast(_BOSS, ME, 708, 3000)), (8000, fr.hp(600, 49))])
+_x, _e = _bw3.update(cardmod.live(_bc3, _b20), 8.0)
+_bs += cardmod.sounds({}, _b20, _bw3, _e, _bl3)
+_boss_more(_bc3, _br3, _bk3, [(10100, fr.skill_damage(_BOSS, ME, 5000, skill=708, hits=1)), (12000, fr.hp(601, 49))])
+_x, _e = _bw3.update(cardmod.live(_bc3, _b20), 12.0)
+_bs += cardmod.sounds({}, _b20, _bw3, _e, _bl3)
+check(_bs == [("sino", cardmod.DEFAULT_TONE)],
+      "chefe ao vivo: com o som ligado, a skill do chefe toca uma vez quando ele começa a conjurar -> %s" % _bs)
+# depois dos 30 s o Aumentar Agilidade acaba; o Aumentar Agilidade comum (status no chefe) soma 12 de AGI
+_boss_more(_bc, _br, _bk, [(39000, fr.skill_damage(ME, _BOSS, 8000000, skill=5470, hits=1)), (40000, fr.hp(600, 49))])
+_bcc = _boss_rows(_bc, _btr)[0]
+_boss_more(_bc, _br, _bk, [(41000, fr.status(_BOSS, 12, True, 240000, 240000, 10)), (42000, fr.hp(601, 49))])
+_bdd = _boss_rows(_bc, _btr)[0]
+check(_bcc == [("boss:1", "~93% · 743M", "Nível 1"), ("boss:2", "661 · acerto 39%", None), ("boss:3", "38%", None)]
+      and _bdd[1] == ("boss:2", "673 · acerto 28%", "Aumentar Agilidade"),
+      "chefe ao vivo: passados os 30 s a precisão necessária volta a 661 (acerto 39%% com 600); com o Aumentar "
+      "Agilidade comum no chefe, 673 -> %s %s" % (_bcc[1], _bdd[1]))
+# a fase que cai: o chefe de várias fases fica na linha por 15 s; depois, sem golpe novo, some (sem piscar "acabou")
+_boss_more(_bc, _br, _bk, [(43000, fr.vanish(_BOSS, 1)), (44000, fr.hp(600, 49))])
+_bee, _bre = _boss_rows(_bc, _btr)
+_bw.update(_bre, 44.0)
+_boss_more(_bc, _br, _bk, [(60000, fr.hp(601, 49))])
+_bff, _brf = _boss_rows(_bc, _btr)
+_bshown, _bended = _bw.update(_brf, 60.0)
+check([k for k, _t, _v in _bee] == ["boss:1", "boss:2", "boss:3"] and _bff == [] and _bshown == [] and len(_bended) == 3,
+      "chefe ao vivo: a fase do Betelgeuse caiu e as linhas ficam (vem outra fase); 17 s depois sem golpe, somem "
+      "sem piscar")
+# chefe sem tabela de vida: a vida cheia é a da base; se o dano passa dela e ele segue de pé, só o dano aparece
+_bo = [(0, fr.spawn(_BOSS, "mob", 1038, "Osíris", boss=2)), (100, fr.hp(300, 49)), (100, fr.hp(20, 52))]
+_bo += [(1000 + i * 500, fr.skill_damage(ME, _BOSS, 200000, skill=5470, hits=1)) for i in range(4)] + [(3000, fr.hp(301, 49))]
+_oc, _or, _ok = _boss_play(_bo)
+_o1 = _boss_rows(_oc, _btr)[0]
+_boss_more(_oc, _or, _ok, [(3500 + i * 500, fr.skill_damage(ME, _BOSS, 200000, skill=5470, hits=1)) for i in range(4)]
+           + [(6000, fr.hp(300, 49))])
+_o2 = _boss_rows(_oc, _btr)[0]
+_boss_more(_oc, _or, _ok, [(6500, fr.vanish(_BOSS, 1)), (7000, fr.hp(301, 49))])
+_o3 = _boss_rows(_oc, _btr)[0]
+check(_o1 == [("boss:1", "~32% · 376K", None), ("boss:2", "367 · acerto 34%", None), ("boss:3", "6,6%", None)]
+      and _o2[0] == ("boss:1", "? · 1,60M de dano", None) and _o3 == [],
+      "chefe ao vivo: Osíris (vida da base 1.175.840): 800K de dano = ~32%%; com 1,6M de dano e ele de pé, só o dano; "
+      "morto, as linhas somem -> %s %s" % (_o1[0], _o2[0]))
+# o ajudante (chefe menor) não toma a linha do MVP; sem MVP na luta, ele é o chefe; monstro comum nunca
+_bh = [(0, fr.spawn(_BOSS, "mob", BETEL, "Betelgeuse", boss=2)), (0, fr.spawn(62000, "mob", 1038, "Ajudante", boss=1)),
+       (0, fr.spawn(63000, "mob", 1002, "Poring")), (100, fr.hp(600, 49)),
+       (1000, fr.skill_damage(ME, _BOSS, 8000000, skill=5470, hits=1)),
+       (2000, fr.skill_damage(ME, 62000, 100000, skill=5470, hits=1)),
+       (2500, fr.skill_damage(ME, 63000, 50, skill=5470, hits=1)), (2600, fr.skill_use(63000, 63000, 350)),
+       (3000, fr.hp(601, 49))]
+_hc, _hr, _hk = _boss_play(_bh)
+_h1, _hr1 = _boss_rows(_hc, _btr)
+_boss_more(_hc, _hr, _hk, [(34000, fr.skill_damage(ME, 62000, 100000, skill=5470, hits=1)), (35000, fr.hp(600, 49))])
+_h2, _hr2 = _boss_rows(_hc, _btr)
+_pc, _pr, _pk = _boss_play([(0, fr.spawn(63000, "mob", 1002, "Poring")), (100, fr.hp(600, 49)),
+                            (1000, fr.skill_damage(ME, 63000, 50, skill=5470, hits=1)),
+                            (1500, fr.skill_use(63000, 63000, 350)), (2000, fr.hp(601, 49))])
+check(_h1[0] == ("boss:1", "~99% · 794M", "Nível 1") and _hr1[0]["target"] == "Betelgeuse"
+      and _h2[0] == ("boss:1", "~83% · 976K", None) and _hr2[0]["target"] == "Ajudante"
+      and _boss_rows(_pc, _btr)[0] == [] and not blive.of(_pc).by_boss,
+      "chefe ao vivo: o ajudante não toma a linha do MVP; sem o MVP há 30 s, o chefe menor é o da luta; monstro comum "
+      "não tem linha nem skill guardada -> %s %s" % (_h1[0], _h2[0]))
+# a gravação já fechada não mostra nada (o widget só acompanha ao vivo) e um erro aqui não derruba os outros contadores
+_er = cardmod.live(_bc2, _btr + [dict(kind="status", id=730, where="target", show="counter", secs=0)])
+_old_of = blive.of
+blive.of = lambda c: 1 / 0
+try:
+    _er2 = cardmod.live(_bc2, _btr)
+finally:
+    blive.of = _old_of
+check(len(_er) == 5 and _er2 == [] and "ZeroDivisionError" in _bc2._bosslive_err,
+      "chefe ao vivo: um erro na conta do chefe deixa os outros contadores de pé")
+
+# --- 2.5.0-teste8: o checklist de efeitos (o gatilho é um chefe ou uma skill de quem grava) -------------------
+import checklist as chkmod  # noqa: E402
+import ui_checklist  # noqa: E402
+
+
+def _chk(c, cfg):
+    st = chkmod.state(c, chkmod.lists(cfg))
+    return st and (st["kind"], st["key"], st["name"], st["n"], st["done"], st["left"],
+                   [(i["id"], i["on"], i["left"]) for i in st["items"]])
+
+
+_ccfg = {}
+check([chkmod.toggle(_ccfg, "mob", BETEL, i) for i in (1142, 1402, 1183)] == [True, True, True]
+      and chkmod.toggle(_ccfg, "mob", BETEL, 99999999) is None and chkmod.toggle(_ccfg, "mob", 987654321, 1142) is None
+      and chkmod.toggle(_ccfg, "skill", 987654321, 10) is None and chkmod.toggle(_ccfg, "outro", BETEL, 10) is None
+      and chkmod.lists(_ccfg) == [dict(kind="mob", id=BETEL, effects=[1142, 1402, 1183], where="target", secs=30,
+                                       keep=False, on=True, tick=None, done=None)]
+      and chkmod.lists(dict(checklists=[dict(id=BETEL, effects=[1142, "x", 1142, 99999999]), "lixo",
+                                        dict(kind="mob", id=BETEL, effects=[10]), dict(kind="skill", id="a"),
+                                        dict(kind="skill", id=5073, effects=[10], where="longe", secs=99999,
+                                             tick="nao-existe", done=_sndm.KEYS[0], on=0)])) == [
+          dict(kind="mob", id=BETEL, effects=[1142], where="target", secs=30, keep=False, on=True, tick=None,
+               done=None),
+          dict(kind="skill", id=5073, effects=[10], where="me", secs=chkmod.MAX_SECS, keep=False, on=False, tick=None,
+               done=_sndm.KEYS[0])]
+      and "checklists" in _keys40,
+      "checklist: a lista nasce com o primeiro efeito; chefe, skill ou efeito que não existe não entra; o que está "
+      "guardado errado é consertado na leitura (a lista antiga, sem tipo, é de chefe) -> %s" % chkmod.lists(_ccfg))
+_ccfg9 = {}
+check(all(chkmod.toggle(_ccfg9, "skill", 5073, r["id"]) for r in cardmod.search("", "Buff de grupo")[:chkmod.MAX_EFFECTS])
+      and chkmod.toggle(_ccfg9, "skill", 5073, 1142) is None
+      and chkmod.toggle(_ccfg9, "skill", 5073, chkmod.lists(_ccfg9)[0]["effects"][0]) is False
+      and len(chkmod.lists(_ccfg9)[0]["effects"]) == chkmod.MAX_EFFECTS - 1
+      and chkmod.set_field(_ccfg9, "skill", 5073, "where", "target") and chkmod.set_field(_ccfg9, "skill", 5073, "secs", 10)
+      and chkmod.set_field(_ccfg9, "skill", 5073, "tick", _sndm.KEYS[0])
+      and chkmod.set_field(_ccfg9, "skill", 5073, "on", False) and not chkmod.set_field(_ccfg9, "skill", 5073, "nada", 1)
+      and not chkmod.set_field(_ccfg9, "mob", BETEL, "on", False)
+      and [(r["where"], r["secs"], r["tick"], r["done"], r["on"]) for r in chkmod.lists(_ccfg9)] == [
+          ("target", 10, _sndm.KEYS[0], None, False)]
+      and chkmod.toggle(_ccfg9, "mob", BETEL, 1142) and not chkmod.set_field(_ccfg9, "mob", BETEL, "where", "me")
+      and chkmod.remove(_ccfg9, "skill", 5073) and not chkmod.remove(_ccfg9, "skill", 5073)
+      and [(r["kind"], r["id"]) for r in chkmod.lists(_ccfg9)] == [("mob", BETEL)],
+      "checklist: até %d efeitos por lista; onde olhar e o tempo aberto são da lista de skill (a do chefe olha o "
+      "chefe); os sons nascem desligados; remover tira a lista" % chkmod.MAX_EFFECTS)
+check([r["name"] for r in chkmod.bosses("betel")] == ["Betelgeuse"] and len(chkmod.bosses()) > 200
+      and all(r["name"] and r["id"] for r in chkmod.bosses())
+      and [(r["id"], r["name"]) for r in chkmod.skills("conven")] == [(5073, "Convenio")] and len(chkmod.skills()) > 1000
+      and chkmod.skill_ids(5073) == {5073} and {29, 350} <= chkmod.skill_ids(350)
+      and chkmod.trigger_name("mob", BETEL) == "Betelgeuse" and chkmod.trigger_name("skill", 5073) == "Convenio"
+      and [chkmod.effect_name(i) for i in (1142, 1402, 1183)] == ["Cometa", "Avanço Sísmico", "Pólen"],
+      "checklist: a busca dos chefes e das skills do gatilho; as skills de mesmo nome valem juntas")
+
+# o gatilho é o chefe: aparece quando ele chega, marca e desmarca com os efeitos, some quando ele morre
+_CB = 61000
+_cc, _cr, _ck = _boss_play([(0, fr.spawn(_CB, "mob", BETEL, "Betelgeuse", boss=2)), (500, fr.hp(600, 49))])
+_c0 = _chk(_cc, _ccfg)
+_boss_more(_cc, _cr, _ck, [(2000, fr.status(_CB, 1142, True, 30000, 30000)), (2500, fr.hp(601, 49))])
+_c1 = _chk(_cc, _ccfg)
+_boss_more(_cc, _cr, _ck, [(3000, fr.status(_CB, 1402, True, 20000, 20000)), (4000, fr.status(_CB, 1183, True, 0, 0)),
+                           (4500, fr.hp(600, 49))])
+_c2 = _chk(_cc, _ccfg)
+_boss_more(_cc, _cr, _ck, [(20000, fr.status(_CB, 1402, False)), (20500, fr.hp(601, 49))])
+_c3 = _chk(_cc, _ccfg)
+check(_c0 == ("mob", ("mob", _CB), "Betelgeuse", 0, False, None, [(1142, False, None), (1402, False, None), (1183, False, None)])
+      and _c1 == ("mob", ("mob", _CB), "Betelgeuse", 1, False, None, [(1142, True, 29500), (1402, False, None), (1183, False, None)])
+      and _c2 == ("mob", ("mob", _CB), "Betelgeuse", 3, True, None, [(1142, True, 27500), (1402, True, 18500), (1183, True, None)])
+      and _c3 == ("mob", ("mob", _CB), "Betelgeuse", 2, False, None, [(1142, True, 11500), (1402, False, None), (1183, True, None)]),
+      "checklist do chefe: aparece quando o chefe chega (0/3), marca cada efeito que cai nele com o tempo que falta, "
+      "completa com os três e desmarca o que acabou -> %s" % (_c3,))
+_boss_more(_cc, _cr, _ck, [(100000, fr.hp(600, 49))])
+_c4 = _chk(_cc, _ccfg)
+_boss_more(_cc, _cr, _ck, [(101000, fr.status(_CB, 1183, False)), (101500, fr.hp(601, 49))])
+_c5 = _chk(_cc, _ccfg)
+_boss_more(_cc, _cr, _ck, [(102000, fr.skill_damage(ME, _CB, 1000000, skill=5470, hits=1)), (102500, fr.hp(600, 49))])
+_c6 = _chk(_cc, _ccfg)
+check(_c4 is not None and _c4[3] == 1 and _c5 is None and _c6 is not None and _c6[3] == 0,
+      "checklist do chefe: parado há mais de %d s, o chefe só mantém o cartão com um efeito da lista nele; sem "
+      "efeito e sem golpe o cartão sai, e volta no primeiro golpe" % (chkmod.APPEAR_MS // 1000))
+_boss_more(_cc, _cr, _ck, [(110000, fr.vanish(_CB, 1)), (112000, fr.hp(601, 49))])
+_c7 = _chk(_cc, _ccfg)
+_boss_more(_cc, _cr, _ck, [(130000, fr.hp(600, 49))])
+_c8 = _chk(_cc, _ccfg)
+_boss_more(_cc, _cr, _ck, [(131000, fr.spawn(_CB + 1, "mob", BETEL, "Betelgeuse", boss=2)), (131500, fr.hp(601, 49))])
+_c9 = _chk(_cc, _ccfg)
+check(_c7 is not None and _c8 is None and _c9 is not None and _c9[1] == ("mob", _CB + 1)
+      and chkmod.state(_cc, chkmod.lists(dict(checklists=[dict(r, on=False) for r in chkmod.lists(_ccfg)]))) is None
+      and chkmod.state(_cc, []) is None and chkmod.state(None, chkmod.lists(_ccfg)) is None,
+      "checklist do chefe: na troca de fase do Betelgeuse o cartão fica; morto de vez, sai; outro Betelgeuse é outra "
+      "luta (o cartão fechado volta); a lista desligada não aparece")
+
+# o gatilho é uma skill de quem grava: abre no uso, olha os buffs em quem grava e fecha sozinho
+_ccfg2 = {}
+[chkmod.toggle(_ccfg2, "skill", 5073, i) for i in (10, 12)]
+_cc, _cr, _ck = _boss_play([(0, fr.spawn(2002, "pc", 4063, "Bruna")), (500, fr.hp(600, 49)),
+                            (800, fr.skill_use(2002, 2002, 5073))])
+_s0 = _chk(_cc, _ccfg2)
+_boss_more(_cc, _cr, _ck, [(1000, fr.skill_use(ME, ME, 5073)), (1500, fr.hp(601, 49))])
+_s1 = _chk(_cc, _ccfg2)
+_boss_more(_cc, _cr, _ck, [(2000, fr.status(ME, 10, True, 240000, 240000)), (2500, fr.hp(600, 49))])
+_s2 = _chk(_cc, _ccfg2)
+_boss_more(_cc, _cr, _ck, [(3000, fr.status(ME, 12, True, 240000, 240000)), (3500, fr.hp(601, 49))])
+_s3 = _chk(_cc, _ccfg2)
+_boss_more(_cc, _cr, _ck, [(8000, fr.hp(600, 49))])
+_s4 = _chk(_cc, _ccfg2)
+_ccfg2k = dict(checklists=[dict(r) for r in chkmod.lists(_ccfg2)])
+_keep_ok = chkmod.set_field(_ccfg2k, "skill", 5073, "keep", True)
+_s4k = _chk(_cc, _ccfg2k)
+check(_s0 is None
+      and _s1 == ("skill", ("skill", 5073, 1000), "Convenio", 0, False, 29500, [(10, False, None), (12, False, None)])
+      and _s2 == ("skill", ("skill", 5073, 1000), "Convenio", 1, False, 28500, [(10, True, 239500), (12, False, None)])
+      and _s3 == ("skill", ("skill", 5073, 1000), "Convenio", 2, True, 4000, [(10, True, 238500), (12, True, 239500)])
+      and _s4 is None,
+      "checklist de skill: a skill usada por outro jogador não abre; usada por quem grava, abre por 30 s olhando os "
+      "buffs em quem grava; completo, fica mais %d s e fecha -> %s" % (chkmod.DONE_KEEP_MS // 1000, _s3))
+_boss_more(_cc, _cr, _ck, [(20000, fr.skill_use(ME, ME, 5073)), (20500, fr.hp(601, 49))])
+_s5 = _chk(_cc, _ccfg2)
+_boss_more(_cc, _cr, _ck, [(26000, fr.status(ME, 12, False)), (26500, fr.hp(600, 49))])
+_s6 = _chk(_cc, _ccfg2)
+_boss_more(_cc, _cr, _ck, [(51000, fr.hp(601, 49))])
+_s7 = _chk(_cc, _ccfg2)
+_s7k = _chk(_cc, _ccfg2k)
+_ckm = {}
+chkmod.toggle(_ckm, "mob", BETEL, 10)
+check(_keep_ok and chkmod.lists(_ccfg2k)[0]["keep"] is True and chkmod.lists(_ccfg2)[0]["keep"] is False
+      and _s4 is None and _s4k is not None and _s4k[3:6] == (2, True, 23000) and _s7k is None
+      and not chkmod.set_field(_ckm, "mob", BETEL, "keep", True) and chkmod.lists(_ckm)[0]["keep"] is False
+      and chkmod.lists(dict(checklists=[dict(kind="mob", id=BETEL, effects=[10], keep=True)]))[0]["keep"] is False,
+      "checklist de skill com 'Manter aberto depois de completar': completo há mais de 4 s segue na tela com o tempo "
+      "que falta da duração escolhida, e some no fim dela; desligada (o padrão) fecha como antes; no de chefe a "
+      "opção não existe -> %s" % (_s4k,))
+check(_s5 is not None and _s5[1] == ("skill", 5073, 20000) and _s5[4] and _s5[5] == 4000
+      and _s6 is not None and _s6[3:6] == (1, False, 23500) and _s7 is None,
+      "checklist de skill: cada uso é um cartão novo; um buff perdido dentro do tempo traz o cartão de volta, e "
+      "passado o tempo escolhido ele fecha")
+
+# a skill olhando o alvo, e os dois gatilhos valendo: o da skill vai na frente
+_ccfg3 = {}
+[chkmod.toggle(_ccfg3, "mob", BETEL, i) for i in (1142, 1402)]
+chkmod.toggle(_ccfg3, "skill", 5073, 1142)
+chkmod.set_field(_ccfg3, "skill", 5073, "where", "target")
+chkmod.set_field(_ccfg3, "skill", 5073, "secs", 10)
+_cev = [(0, fr.spawn(_CB, "mob", BETEL, "Betelgeuse", boss=2)), (500, fr.hp(600, 49)),
+        (1000, fr.skill_damage(ME, _CB, 1000000, skill=5470, hits=1)), (1500, fr.hp(601, 49))]
+_cev2 = [(2000, fr.skill_use(ME, ME, 5073)), (2500, fr.hp(600, 49)),
+         (3000, fr.status(_CB, 1142, True, 30000, 30000)), (3500, fr.hp(601, 49))]
+_cc, _cr, _ck = _boss_play(_cev)
+_t0 = _chk(_cc, _ccfg3)
+_boss_more(_cc, _cr, _ck, _cev2[:2])
+_t1 = _chk(_cc, _ccfg3)
+_boss_more(_cc, _cr, _ck, _cev2[2:])
+_t2 = _chk(_cc, _ccfg3)
+_boss_more(_cc, _cr, _ck, [(8000, fr.hp(600, 49))])
+_t3 = _chk(_cc, _ccfg3)
+_cc2 = _boss_play(_cev + _cev2)[0]
+check(_t0 is not None and _t0[0] == "mob" and _t0[3] == 0
+      and _t1 == ("skill", ("skill", 5073, 2000), "Convenio", 0, False, 9500, [(1142, False, None)])
+      and _t2 == ("skill", ("skill", 5073, 2000), "Convenio", 1, True, 4000, [(1142, True, 29500)])
+      and _t3 == ("mob", ("mob", _CB), "Betelgeuse", 1, False, None, [(1142, True, 25000), (1402, False, None)])
+      and _chk(_cc2, _ccfg3) == _t2,
+      "checklist: com os dois gatilhos valendo aparece o da skill (olhando o chefe da luta quando é \"no alvo\"); "
+      "fechado, volta o do chefe; lida de uma vez ou aos poucos a gravação dá o mesmo -> %s" % (_t3,))
+
+# o widget: a primeira leitura não toca nem anima; cada marca nova anima e toca; fechado, fica calado até outro uso
+chkmod.set_field(_ccfg2, "skill", 5073, "tick", _sndm.KEYS[0])
+chkmod.set_field(_ccfg2, "skill", 5073, "done", _sndm.KEYS[1])
+_csnd, _cerr, _cjobs = [], [], []
+_capp = types.SimpleNamespace(cfg=_ccfg2, checklist=None, dirty=False, _chk_job=None,
+                              play_fx_sound=lambda v: _csnd.append(v[0]), log_error=lambda *a: _cerr.append(a[1]),
+                              root=types.SimpleNamespace(after=lambda ms, fn: _cjobs.append(ms) or "job"))
+_cc, _cr, _ck = _boss_play([(500, fr.hp(600, 49)), (900, fr.status(ME, 10, True, 240000, 240000)),
+                            (1000, fr.skill_use(ME, ME, 5073)), (1500, fr.hp(601, 49))])
+ui_checklist.watch(_capp, _cc, 100.0)
+_w0 = (_capp.checklist["n"], dict(_capp.checklist["marks"]), list(_csnd), _capp.dirty, ui_checklist.moving(_capp, 100.0))
+_boss_more(_cc, _cr, _ck, [(2000, fr.status(ME, 12, True, 240000, 240000)), (2500, fr.hp(600, 49))])
+ui_checklist.watch(_capp, _cc, 101.0)
+_w1 = (_capp.checklist["n"], dict(_capp.checklist["marks"]), list(_csnd), _capp.checklist["done_at"],
+       ui_checklist.moving(_capp, 101.2), ui_checklist.moving(_capp, 101.0 + ui_checklist.DONE_S + 0.1), list(_cjobs))
+check(_w0 == (1, {}, [], True, False)
+      and _w1 == (2, {12: ("on", 101.0)}, [_sndm.KEYS[1]], 101.0, True, False, [ui_checklist.FRAME_MS]) and not _cerr,
+      "checklist no widget: o efeito que já estava ao abrir não anima nem toca; a marca nova anima, e quando ela "
+      "completa a lista toca o som de completar (uma vez) -> %s %s" % (_w0, _w1))
+_capp._chk_job = None
+_boss_more(_cc, _cr, _ck, [(3000, fr.status(ME, 12, False)), (3100, fr.hp(601, 49))])
+ui_checklist.watch(_capp, _cc, 102.0)
+_boss_more(_cc, _cr, _ck, [(3200, fr.status(ME, 12, True, 240000, 240000)), (3300, fr.hp(600, 49))])
+del _csnd[:]
+ui_checklist.watch(_capp, _cc, 103.0)
+_w2 = (list(_csnd), _capp.checklist["marks"].get(12))
+ui_checklist.close(_capp)
+_boss_more(_cc, _cr, _ck, [(3400, fr.status(ME, 12, False)), (3500, fr.status(ME, 10, False)), (3600, fr.hp(601, 49))])
+ui_checklist.watch(_capp, _cc, 104.0)
+_boss_more(_cc, _cr, _ck, [(3700, fr.status(ME, 12, True, 240000, 240000)), (3800, fr.hp(600, 49))])
+del _csnd[:]
+ui_checklist.watch(_capp, _cc, 105.0)
+_w3 = (list(_csnd), _capp.checklist["closed"], ui_checklist.moving(_capp, 105.0))
+_boss_more(_cc, _cr, _ck, [(5000, fr.skill_use(ME, ME, 5073)), (5100, fr.hp(601, 49))])
+ui_checklist.watch(_capp, _cc, 106.0)
+_w4 = (_capp.checklist["closed"], _capp.checklist["key"])
+_cc.finished = True
+ui_checklist.watch(_capp, _cc, 107.0)
+_w5 = _capp.checklist
+_cc.finished = False
+_capp.cfg = {}
+ui_checklist.watch(_capp, _cc, 108.0)
+check(_w2 == ([_sndm.KEYS[1]], ("on", 103.0)) and _w3 == ([], True, False) and _w4 == (False, ("skill", 5073, 5000))
+      and _w5 is None and _capp.checklist is None and not _cerr,
+      "checklist no widget: perder um efeito e pôr de novo completa (e toca) outra vez; fechado no ✕ fica calado "
+      "até o próximo uso; gravação terminada ou sem lista nenhuma, não há cartão -> %s %s %s" % (_w2, _w3, _w4))
+_cs0, _cs1, _cs2 = (ui_checklist.sample(["a", "b", "c"], el, 100.0) for el in (0.5, 2.0, 4.0))
+_cha = types.SimpleNamespace(s=1.0, cfg=dict(rows=8), tracker_n=0, rows_y0=lambda: 102)
+_chb = types.SimpleNamespace(s=1.0, cfg=dict(rows=3), tracker_n=0, rows_y0=lambda: 102)
+check((_cs0["n"], _cs0["done"], _cs1["n"], _cs2["n"], _cs2["done"]) == (0, False, 1, 3, True)
+      and abs(_cs2["done_at"] - 99.9) < 1e-6 and set(_cs2["marks"]) == {0, 1, 2}
+      and ui_checklist.height(_cha, 3) == (1, 3, 72.0) and ui_checklist.height(_cha, 10) == (2, 5, 104.0)
+      and ui_checklist.height(_chb, 2) == (1, 2, 56.0) and ui_checklist.height(_chb, 10) == (2, 5, 104.0)
+      and ui_checklist.height(_chb, 1) == (1, 1, 40.0),
+      "checklist no widget: o exemplo da prévia marca um efeito de cada vez e completa; o cartão usa duas colunas "
+      "quando uma não cabe nas linhas -> %s %s" % (ui_checklist.height(_cha, 10), ui_checklist.height(_chb, 10)))
+
+# --- 2.5.0-teste11: skill de deslocamento não é golpe, um Aumentar Agilidade só, o letreiro dos avisos -------------
+# a divisão do tempo: o golpe é luta, a skill que só desloca é andar; cada um vale até o instante seguinte
+_fk11 = _ty10.SimpleNamespace(me=1, act_t=[1000, 2000, 6000], hop_t=[3000, 4000, 5000, 20000], pos_t={1: []},
+                              pos_ev={1: []}, speed={1: 150}, death_log=[])
+_fk11b = _ty10.SimpleNamespace(me=1, act_t=[1000], hop_t=[12000], pos_t={1: []}, pos_ev={1: []}, speed={1: 150},
+                               death_log=[(10000, 1)])
+_sp11, _sp11b = rowinfo.time_split(_fk11, 0, 30000), rowinfo.time_split(_fk11b, 0, 30000)
+check(_sp11 == dict(fight=2500, walk=3500, dead=0, idle=24000)
+      and _sp11b == dict(fight=500, walk=500, dead=2000, idle=27000)
+      and rowinfo.time_split(_fk11, 2500, 5500) == dict(fight=500, walk=2500, dead=0, idle=0),
+      "divisão do tempo: a skill de deslocamento entre dois golpes conta como andar (antes era tudo luta) e quem "
+      "morreu volta a agir também com ela -> %s %s" % (_sp11, _sp11b))
+_ev11 = [(1000, fr.spawn(30000, "mob", 1002, "Poring")),
+         (2000, fr.cast(ME, ME, 264, 0)), (2600, fr.skill_damage(ME, 30000, 100)),
+         (3400, fr.cast(ME, ME, 264, 0)), (3500, fr.skill_use(ME, ME, 26)), (4200, fr.cast(ME, ME, 2564, 0)),
+         (4800, fr.skill_use(ME, 30000, 5244)), (9000, fr.cast(ME, 30000, 5244, 0))]
+_c11 = combat_of(fr.build(ME, _ev11)[0])
+_sp11c = rowinfo.time_split(_c11, 0, 10000)
+check(_c11.hop_t == [2000, 3400, 3500, 4200] and _c11.act_t == [2600, 4800, 9000]
+      and _sp11c["fight"] == (3400 - 2600) + 500 + 500 and _sp11c["walk"] == (2600 - 2000) + (4800 - 3400)
+      and all(meter.skill_name(i) for i in meter.MOVE_SKILLS) and 5244 not in meter.MOVE_SKILLS
+      and meter.skill_name(264) == "Passo Etéreo" and meter.skill_name(426) == "Salto"
+      and meter.skill_name(2564) == "Salto Etéreo",
+      "medidor: Passo Etéreo, Teleporte e Salto Etéreo (conjurados ou usados) vão para a lista do deslocamento e o "
+      "ataque para a dos golpes -> %s %s %s" % (_c11.hop_t, _c11.act_t, _sp11c))
+# o catálogo: os dois códigos do "Aumentar Agilidade" (12, do Noviço; 99, o dos monstros) são uma entrada só
+_ag11 = [r for r in cardmod.search("aumentar agilidade") if r["kind"] == "status" and r["name"] == "Aumentar Agilidade"]
+_nm11 = collections.Counter(r["name"] for r in cardmod.catalog()
+                            if r["kind"] == "status" and r["group"] not in ("Debuff no alvo", "Consumível"))
+check(len(_ag11) == 1 and {12, 99} <= set(_ag11[0]["ids"]) and _ag11[0]["id"] == 12
+      and _ag11[0]["group"] == "Buff de grupo" and cardmod.entry("status", 99) is _ag11[0]
+      and not [n for n, k in _nm11.items() if k > 1]
+      and chkmod.lists(dict(checklists=[dict(kind="skill", id=5282, effects=[99, 12])]))[0]["effects"] == [12],
+      "catálogo: um Aumentar Agilidade só, que vê o do Noviço e o dos monstros; a lista que tinha os dois fica com "
+      "um -> %s %s" % ([(r["id"], r["ids"], r["group"]) for r in _ag11], [n for n, k in _nm11.items() if k > 1]))
+check(dict(blive.ROWS)[blive.HP] == "HP do chefe (estimado)" and cardmod.entry("boss", blive.HP)["name"] == "HP do chefe (estimado)"
+      and blive.SHORT[blive.HP] == "HP",
+      "chefe em tempo real: o HP diz na lista que é estimado (na linha do widget segue \"HP\", com o ~)")
+# o letreiro dos avisos: opção desligada por padrão; ligado, o aviso fica até o texto passar duas vezes
+_cfg11 = {}
+_app11 = types.SimpleNamespace(cfg=_cfg11, alert=None, dirty=False, save=lambda: None, H=400, W=300, s=1.0)
+_n11 = ui_multi.marquee_need(400, 290, 490, 55.0)
+check(not ui_multi.marquee_on(_cfg11) and ui_multi.alert_s(_app11) == ui_multi.ALERT_S
+      and ui_multi.draw_marquee(_app11, 370) is False and _app11.multi_marq is None
+      and abs(_n11 - (290 + 400 + 490) / 55.0) < 1e-9,
+      "letreiro dos avisos: desligado por padrão (o aviso segue só no rodapé, 15 s) -> %s" % _n11)
+ui_multi.toggle_marquee(_app11)
+_ex11 = _app11.alert
+_app11.multi_marq_need = _n11
+_long11 = ui_multi.alert_s(_app11)
+_app11.multi_marq_need = 500.0
+check(ui_multi.marquee_on(_cfg11) and _cfg11["multi"]["marquee"] is True and _ex11[1] == "sale"
+      and _ex11[0].startswith("Exemplo") and abs(_long11 - _n11) < 1e-9 and _long11 > ui_multi.ALERT_S
+      and ui_multi.alert_s(_app11) == ui_multi.MARQ_MAX_S,
+      "letreiro dos avisos: ao ligar passa um exemplo; o aviso dura o tempo de o texto passar duas vezes, no "
+      "máximo 45 s -> %.1f s" % _long11)
+_app11.alert = ("Bruna vendeu 3 itens", "death", time.time())
+check(ui_multi.draw_marquee(_app11, 370) is False,
+      "letreiro dos avisos: só os avisos dos jogos abertos passam nele (os outros seguem no rodapé)")
+ui_multi.toggle_marquee(_app11)
+check(not ui_multi.marquee_on(_cfg11) and ui_multi.alert_s(_app11) == ui_multi.ALERT_S,
+      "letreiro dos avisos: desligar volta ao aviso de 15 s no rodapé")
+
 # --- todo texto da interface tem tradução -------------------------------------
 import ast  # noqa: E402
 import i18n  # noqa: E402
-untranslated = []
+untranslated = ["multi.py: %s" % n for _k, n in multimod.EVENTS if n not in i18n.CATALOG]
+untranslated += ["bosslive.py: %s" % n for n in [n for _i, n in blive.ROWS] + list(blive.SHORT.values())
+                 if n not in i18n.CATALOG]
+untranslated += ["cards.py: %s" % n for n in cardmod.GROUPS if n not in i18n.CATALOG]
+untranslated += ["ui_checklist.py: %s" % n for n in list(ui_checklist.FX_HEAD.values()) if n not in i18n.CATALOG]
+untranslated += ["ui_checklist.py: %s" % n for n in [t for _k, t in ui_checklist.TRIGGERS] + [ui_checklist.NONE]
+                 + list(chkmod.WHERE_TEXT.values()) if n not in i18n.CATALOG]
 for name in sorted(os.listdir(os.path.join(HERE, ".."))):
     if name.endswith(".py"):
         tree = ast.parse(open(os.path.join(HERE, "..", name), encoding="utf-8").read())

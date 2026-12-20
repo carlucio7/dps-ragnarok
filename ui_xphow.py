@@ -430,9 +430,10 @@ def calibrate_items():
           "olhe a barra de XP do jogo e digite o % como ela mostra. Cada leitura vira um ponto de XP conhecida e calibra "
           "na hora, sem parar a gravação. Duas ou três leituras, uma a cada 10 minutos, deixam a medida firme."),
         _("Em grupo com \"Dividido igualmente\", os abates dos membros longe de você não aparecem na gravação. Aí "
-          "a XP por hora, o nível e o tempo até o próximo vêm das suas leituras da barra: a faixa \"Ajude a "
-          "calibrar\" pede também para quem não vê abate nenhum (o cardeal que só buffa). Esses trechos não "
-          "medem o mapa: a XP a mais pode ser de quem matou longe."),
+          "a XP por hora, o nível e o tempo até o próximo vêm das suas leituras da barra e das suas subidas de "
+          "nível: a faixa \"Ajude a calibrar\" pede também para quem não vê abate nenhum (o cardeal que só "
+          "buffa). O ritmo muda muito de um grupo para outro, por isso ele é medido em cada grupo. Esses "
+          "trechos não medem o mapa: a XP a mais pode ser de quem matou longe."),
         _("A melhor forma: grave sessões de 10 minutos e, ao parar uma, comece outra imediatamente (o programa aceita "
           "até 3 minutos entre as duas). Cada gravação seguida dá a XP exata do trecho anterior, e o modo Automático "
           "passa a corrigir a estimativa daquele mapa com essa medida. Trechos de menos de 10 min não contam."),

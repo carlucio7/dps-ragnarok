@@ -30,6 +30,7 @@ import threading
 import time
 
 import i18n
+import multi
 import rrf
 from i18n import _
 
@@ -571,7 +572,8 @@ def gained(row, since):
 # Quem joga com mais de um jogo aberto tem um mascote em cada um (o usuário, 2026-12-07: "Esse pode ser o nosso primeiro
 # recurso multi-client"). O widget segue uma gravação por inteiro (a luta, a XP, os drops); das outras que estão sendo
 # escritas ao mesmo tempo ele lê só o mascote e a bolsa.
-LIGHT_PACKETS = PACKETS | rrf.INV_PACKETS | frozenset((rrf.P_ITEM_DEL, rrf.P_PICKUP, rrf.P_ITEM_ADD, rrf.P_ITEM_THROW))
+LIGHT_PACKETS = (PACKETS | rrf.INV_PACKETS | frozenset((rrf.P_ITEM_DEL, rrf.P_PICKUP, rrf.P_ITEM_ADD, rrf.P_ITEM_THROW))
+                 | rrf.ALERT_PACKETS)   # e os avisos de cada jogo: venda, Rodex, mensagem particular (multi.py)
 PEER_CHUNK = 1 << 20          # quanto o leitor lê de um arquivo por vez
 PEER_IDLE_S = 0.5             # com tudo em dia: de quanto em quanto tempo ele olha os arquivos
 PEER_BUSY_S = 0.01            # alcançando um arquivo: o respiro entre dois pedaços (a tela não espera por ele)
@@ -639,6 +641,7 @@ class Peer:
     def reset(self):
         self.pet = Tracker()
         self.prod = Bag()
+        self.multi = multi.Tracker()
         self.session = None
         self.now = 0                  # ms da gravação do último registro lido
         self.ready = False            # a leitura já alcançou o fim do arquivo
@@ -659,6 +662,8 @@ class Peer:
         for t, pid, d in msg.get("records") or ():
             if pid in PACKETS:
                 self.pet.feed(t, pid, d)
+            elif pid in rrf.ALERT_PACKETS:
+                self.multi.feed(t, pid, d)
             else:
                 self.prod.feed(pid, d)
         if msg.get("now", 0) > self.now:

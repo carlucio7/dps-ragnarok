@@ -1,0 +1,577 @@
+{
+ "about": "Transformações de carta ou item (ACTIVE_MONSTER_TRANSFORM): tools/build_transforms.py",
+ "list": [
+  {
+   "id": 3245,
+   "ids": [
+    3245,
+    2226
+   ],
+   "name": "Alphoccio Basil",
+   "items": [
+    4673
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 1247,
+   "ids": [
+    1247
+   ],
+   "name": "Antonio",
+   "items": [
+    19686
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 1188,
+   "ids": [
+    1188,
+    1472,
+    1611
+   ],
+   "name": "Bongun",
+   "items": [
+    27083
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 1036,
+   "ids": [
+    1036,
+    1423,
+    2011,
+    3664,
+    3665
+   ],
+   "name": "Carniçal",
+   "items": [
+    28023
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3222,
+   "ids": [
+    3222,
+    1638,
+    1723,
+    3211
+   ],
+   "name": "Cecil Damon",
+   "items": [
+    4676
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3029,
+   "ids": [
+    3029
+   ],
+   "name": "Ceifador Ankou",
+   "items": [
+    27327
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 3242,
+   "ids": [
+    3242,
+    2223,
+    3228
+   ],
+   "name": "Celia Alde",
+   "items": [
+    4671
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3243,
+   "ids": [
+    3243,
+    2224,
+    3229
+   ],
+   "name": "Chen Liu",
+   "items": [
+    4672
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 1519,
+   "ids": [
+    1519,
+    1631
+   ],
+   "name": "Chung E",
+   "items": [
+    19135,
+    19136
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 3097,
+   "ids": [
+    3097
+   ],
+   "name": "Deus Morroc",
+   "items": [
+    27321
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 1115,
+   "ids": [
+    1115,
+    3691
+   ],
+   "name": "Eddga",
+   "items": [
+    5497
+   ],
+   "secs": [
+    3
+   ]
+  },
+  {
+   "id": 3220,
+   "ids": [
+    3220,
+    1635,
+    3208,
+    20540
+   ],
+   "name": "Eremes Guile",
+   "items": [
+    4674
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 1016,
+   "ids": [
+    1016,
+    1420
+   ],
+   "name": "Esqueleto Arqueiro",
+   "items": [
+    27086
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 1150,
+   "ids": [
+    1150,
+    1814,
+    3768,
+    20293,
+    20424
+   ],
+   "name": "Flor do Luar",
+   "items": [
+    27081
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 1056,
+   "ids": [
+    1056,
+    1561
+   ],
+   "name": "Fumacento",
+   "items": [
+    19238,
+    19265,
+    400152
+   ],
+   "secs": [
+    5,
+    10
+   ]
+  },
+  {
+   "id": 3244,
+   "ids": [
+    3244
+   ],
+   "name": "Gertie Wie",
+   "items": [
+    4682
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 1040,
+   "ids": [
+    1040,
+    1540,
+    2049
+   ],
+   "name": "Golem",
+   "items": [
+    27263,
+    300190
+   ],
+   "secs": [
+    5,
+    10
+   ]
+  },
+  {
+   "id": 3073,
+   "ids": [
+    3073
+   ],
+   "name": "Grand Pere",
+   "items": [
+    27109
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3223,
+   "ids": [
+    3223
+   ],
+   "name": "Howard Alt-Eisen",
+   "items": [
+    4677
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3241,
+   "ids": [
+    3241
+   ],
+   "name": "Howard Flamel Emul",
+   "items": [
+    4681
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3224,
+   "ids": [
+    3224,
+    1639,
+    3210
+   ],
+   "name": "Kathryne Keyron",
+   "items": [
+    4678
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 1518,
+   "ids": [
+    1518,
+    1630,
+    1689,
+    3698,
+    20423
+   ],
+   "name": "Lady Branca",
+   "items": [
+    5464
+   ],
+   "secs": [
+    2
+   ]
+  },
+  {
+   "id": 1063,
+   "ids": [
+    1063,
+    1591,
+    1726,
+    2582,
+    3724
+   ],
+   "name": "Lunático",
+   "items": [
+    19239
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 3221,
+   "ids": [
+    3221,
+    1637,
+    3209
+   ],
+   "name": "Margaretha Sorin",
+   "items": [
+    4675
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3658,
+   "ids": [
+    3658,
+    3659
+   ],
+   "name": "Monarca Lich",
+   "items": [
+    28483
+   ],
+   "secs": [
+    7
+   ]
+  },
+  {
+   "id": 1026,
+   "ids": [
+    1026,
+    1610
+   ],
+   "name": "Munak",
+   "items": [
+    27085
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 1993,
+   "ids": [
+    1993,
+    2047
+   ],
+   "name": "Naga",
+   "items": [
+    450192
+   ],
+   "secs": [
+    7
+   ]
+  },
+  {
+   "id": 2449,
+   "ids": [
+    2449
+   ],
+   "name": "Nasarin",
+   "items": [
+    31040
+   ],
+   "secs": [
+    10
+   ]
+  },
+  {
+   "id": 1180,
+   "ids": [
+    1180,
+    1471
+   ],
+   "name": "Nove Caudas",
+   "items": [
+    27082
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 1930,
+   "ids": [
+    1930,
+    1947
+   ],
+   "name": "Piamette",
+   "items": [
+    19097,
+    19098
+   ],
+   "secs": [
+    3
+   ]
+  },
+  {
+   "id": 1002,
+   "ids": [
+    1002,
+    1725,
+    3721
+   ],
+   "name": "Poring",
+   "items": [
+    420752
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 2529,
+   "ids": [
+    2529,
+    2532,
+    2533,
+    2534,
+    2535
+   ],
+   "name": "Rainha Verme",
+   "items": [
+    13090
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 3240,
+   "ids": [
+    3240,
+    2221,
+    3226
+   ],
+   "name": "Randel Lawrence",
+   "items": [
+    4680
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 3190,
+   "ids": [
+    3190
+   ],
+   "name": "Sara Irine",
+   "items": [
+    27168
+   ],
+   "secs": [
+    60
+   ]
+  },
+  {
+   "id": 3225,
+   "ids": [
+    3225,
+    1634,
+    3213
+   ],
+   "name": "Seyren Windsor",
+   "items": [
+    4679,
+    15212
+   ],
+   "secs": [
+    5,
+    6
+   ]
+  },
+  {
+   "id": 1170,
+   "ids": [
+    1170
+   ],
+   "name": "Sohee",
+   "items": [
+    27084
+   ],
+   "secs": [
+    5
+   ]
+  },
+  {
+   "id": 3710,
+   "ids": [
+    3710
+   ],
+   "name": "Sombra da Guardiã",
+   "items": [
+    19575
+   ],
+   "secs": [
+    3
+   ]
+  },
+  {
+   "id": 3246,
+   "ids": [
+    3246,
+    2227,
+    3232
+   ],
+   "name": "Trentini",
+   "items": [
+    4683
+   ],
+   "secs": [
+    6
+   ]
+  },
+  {
+   "id": 2528,
+   "ids": [
+    2528
+   ],
+   "name": "Verme com Rosto",
+   "items": [
+    13089
+   ],
+   "secs": [
+    5
+   ]
+  }
+ ]
+}

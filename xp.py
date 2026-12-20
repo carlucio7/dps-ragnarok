@@ -1536,6 +1536,16 @@ def _even_in(c, t0, t1):
 
 PARTY_SAMPLE_MS = 60000           # de quanto em quanto tempo _party_in olha se havia grupo no mapa
 PARTY_RATE_MIN_MS = 5 * 60000     # o ritmo pelas leituras no grupo precisa de pelo menos isto entre os dois pontos
+# As sessões de rede do usuário em grupo na amicitia2 (13 e 14/12, níveis 230 a 240, XP exata de cada abate), lidas
+# como replay: o ritmo do grupo muda muito de um grupo para outro (~240%/h do nível num, ~110%/h e ~75%/h nos outros,
+# no mesmo mapa; o usuário: "a diferença grande entre grupos bons e ruins"), então ele tem de ser medido em cada
+# grupo. As subidas de nível são pontos exatos e não mediam nada: o ritmo só ia de leitura a leitura no mesmo nível.
+# Sem digitar a barra, a tela ficava 35 e 33 pontos do nível abaixo em média (só os abates à vista); contando as
+# subidas, 6,6 e 2,6. E com uma leitura só e o começo exato da gravação no mesmo nível a 2ª não era pedida: o ritmo dos
+# primeiros 10 min (o grupo ainda pegando ritmo) valia até o fim, 32 pontos abaixo; com as duas, 0,1
+PARTY_EXACT_OK_MS = 20 * 60000    # um trecho exato (subida a subida) com isto de "longe" mede o grupo sem leitura
+PARTY_SPAN_MS = 60 * 60000        # o ritmo vai do ponto mais antigo até isto antes da ponta (o grupo muda com o tempo)
+LEVEL_SERVICE_MS = 2 * 60000      # subida sem abate nenhum nisto antes (o serviço de nível na cidade, a entrega): corta
 
 
 def party_now(c, t=None):
@@ -1919,16 +1929,59 @@ def _party_since(c):
     return since
 
 
+def _level_base(c, cfg, lo, hi):
+    """{nível: XP de todos os níveis de `lo` até ele (sem ele)}, de lo a hi: o eixo único em que um trecho pode
+    atravessar subidas de nível. Para no primeiro nível sem tabela."""
+    acc, base = 0.0, {}
+    for lv in range(lo, hi + 1):
+        base[lv] = acc
+        nd = need(c, cfg, lv)
+        if not nd:
+            break
+        acc += nd
+    return base
+
+
+def _rate_breaks(c, cfg):
+    """Instantes antes dos quais o ritmo do grupo não pode começar: a entrega de missão (a recompensa não é dos
+    abates) e a subida de nível sem abate nenhum perto (na sessão de 14/12 do usuário, três níveis de uma vez na cidade
+    depois da Asa de Borboleta: 91,9B que nenhum grupo deu)."""
+    out = [q[0] for q in getattr(c, "quests_done", ()) or ()]
+    ts = None
+    for t, _lv in getattr(c, "level_ups", ()):
+        if ts is None:
+            ts = sorted(r["t"] for r in kills(c)[0] if r["xp"])
+        if bisect.bisect_right(ts, t) == bisect.bisect_left(ts, t - LEVEL_SERVICE_MS) and not unseen_now(c, cfg, t - 1):
+            out.append(t)
+    return sorted(out)
+
+
+def _loss_across(c, cfg, a, b):
+    """A XP que as mortes sem seguro tiraram do ponto a ao ponto b ((t, nível, XP no nível, ...)), nível a nível."""
+    lost = 0.0
+    t0, x0, lv = a[0], a[2], a[1]
+    for t, nl in getattr(c, "level_ups", ()):
+        if a[0] < t <= b[0]:
+            lost += death_loss(c, cfg, t0, x0, lv, t)[0]
+            t0, x0, lv = t, 0.0, nl
+    return lost + death_loss(c, cfg, t0, x0, lv, b[0])[0]
+
+
 def party_rate(c, cfg):
-    """O ritmo de XP do grupo medido pelas leituras, para os pedaços em que membros matam longe (cenário "longe",
-    teste65): no mesmo nível, da 1ª à última leitura (com uma só, do último ponto exato até ela), a XP que a barra andou
-    menos a dos abates à vista nos pedaços fora do "longe" (_seen_split), sobre o tempo "longe" (pelo menos
-    PARTY_RATE_MIN_MS). O nível novo ainda curto usa o anterior: a XP por abate não muda com o nível. dict(rate = XP
-    por ms, t0, t1, u incerteza relativa) ou None (sem leitura, ou as leituras não mediram um trecho "longe": com os
-    abates à vista, leech, slaves ou grupo junto, a XP vai pelos abates e a leitura corrige o fator). Vale também com
+    """O ritmo de XP do grupo para os pedaços em que membros matam longe (cenário "longe", teste65), medido entre dois
+    pontos de XP conhecida (leituras e subidas de nível): a XP que a barra andou menos a dos abates à vista nos pedaços
+    fora do "longe" (_seen_split), sobre o tempo "longe" (pelo menos PARTY_RATE_MIN_MS). A ponta é a leitura mais nova
+    ou a subida de nível com o grupo matando longe; o começo, o ponto mais antigo do farm de agora até PARTY_SPAN_MS
+    antes dela, que não seja o começo da gravação (o grupo se formando, o primeiro abate minutos depois: no replay do
+    amigo o ritmo saía 0,43% a cada 10 min contra ~0,75% do farm) quando há outro, depois da última entrega de missão e
+    da última subida sem abate (_rate_breaks). Um trecho atravessa subidas: a XP vai pelo eixo único (_level_base), e
+    a XP por abate não muda com o nível. dict(rate = XP por ms, t0, t1, u incerteza relativa, exact, longe) ou None
+    (sem dois pontos que meçam um trecho "longe": com os abates à vista, leech, slaves ou grupo junto, a XP vai pelos
+    abates e a leitura corrige o fator). u = 1 enquanto o grupo não foi medido de verdade (menos de duas leituras e
+    nenhum trecho exato de PARTY_EXACT_OK_MS fora do começo da gravação): a 2ª leitura ainda é pedida. Vale também com
     a divisão desligada agora: party_view soma cada pedaço pelo que ele foi."""
     pts = points(c, cfg)
-    if not any(p[3] > 0 for p in pts):
+    if len(pts) < 2 or not any(p[0] > 0 for p in pts):
         return None
     key = (id(c), repr(pts), len(c.death_log), len(c.hits) // 200, len(getattr(c, "exp_share", ()) or ()),
            repr([(cfg or {}).get(k) for k in EST_KEYS]))
@@ -1936,26 +1989,34 @@ def party_rate(c, cfg):
     if hit is not None and hit[0] == key:
         return hit[1]
     res = None
-    by_level = {}
-    for p in pts:
-        by_level.setdefault(p[1], []).append(p)
-    for lv in sorted(by_level, reverse=True):
-        ps = by_level[lv]
-        last = ps[-1]
-        # com duas leituras, o ritmo vai da 1ª à última: do começo da gravação (o grupo se formando, o primeiro abate
-        # minutos depois) ele saía baixo e era estendido por horas (o amigo: 0,43% a cada 10 min contra ~0,75% do
-        # farm; no fim mostrava ~23% com a barra em 27,3%). Com uma só, do último ponto exato até ela, por enquanto
-        rs = [p for p in ps if p[3] > 0]
-        start = rs[0] if len(rs) >= 2 else ps[0]
-        if last[0] - start[0] < PARTY_RATE_MIN_MS:
+    base = _level_base(c, cfg, min(p[1] for p in pts), max(p[1] for p in pts))
+    pts = [p for p in pts if p[1] in base]
+    ups = {t for t, _lv in getattr(c, "level_ups", ())}
+    brk = _rate_breaks(c, cfg)
+    cuts = _farm_cuts(c, READ_PASS_MS)
+    for j in range(len(pts) - 1, 0, -1):
+        e = pts[j]
+        if e[3] <= 0 and not (e[0] in ups and unseen_now(c, cfg, e[0] - 1)):
+            continue                      # a ponta: uma leitura, ou a subida de nível com o grupo matando longe
+        lim = max([x for x in brk if x < e[0]] + [x for x in cuts if x <= e[0]] + [0])
+        cand = [p for p in pts[:j] if p[0] >= lim and e[0] - p[0] >= PARTY_RATE_MIN_MS]
+        if not cand:
             continue
-        gain = last[2] - start[2] + death_loss(c, cfg, start[0], start[2], lv, last[0])[0]
+        later = [p for p in cand if p[0] > 0]
+        near = [p for p in later if e[0] - p[0] <= PARTY_SPAN_MS]
+        s = near[0] if near else (later[-1] if later else cand[0])
+        gain = base[e[1]] + e[2] - base[s[1]] - s[2] + _loss_across(c, cfg, s, e)
         if gain <= 0:
             continue
-        longe, other = _seen_split(c, cfg, start[0], last[0])
+        longe, other = _seen_split(c, cfg, s[0], e[0])
         if longe < PARTY_RATE_MIN_MS or gain - other <= 0:
             continue
-        res = dict(rate=(gain - other) / float(longe), t0=start[0], t1=last[0], u=(start[3] + last[3]) / gain)
+        exact = s[3] <= 0 and e[3] <= 0
+        u = (s[3] + e[3]) / gain
+        nread = sum(1 for p in pts if s[0] <= p[0] <= e[0] and p[3] > 0)
+        if nread < 2 and not (exact and s[0] > 0 and longe >= PARTY_EXACT_OK_MS):
+            u = 1.0                       # o ritmo do grupo varia de 5 em 5 min: ainda não mediu o grupo de verdade
+        res = dict(rate=(gain - other) / float(longe), t0=s[0], t1=e[0], u=u, exact=exact, longe=longe)
         break
     _CACHE["prate"] = (key, res)
     return res
@@ -2006,7 +2067,9 @@ def party_est(c, cfg, est, rng=None):
     per_min = pv["per_min"]
     if not unseen_lately(c, cfg):
         per_min = pv["xp"] * 60000.0 / c.now if c.now > 60000 else pv["per_min"]
-    out.update(xp=pv["xp"], per_min=per_min, per_hour=per_min * 60, party="leituras", party_u=pv["u"],
+    # "subidas": nenhuma leitura digitada, o ritmo veio das subidas de nível no grupo
+    src = "leituras" if readings(c, cfg) else "subidas"
+    out.update(xp=pv["xp"], per_min=per_min, per_hour=per_min * 60, party=src, party_u=pv["u"],
                per_min_pct=(100.0 * per_min / nxt) if nxt else None,
                per_hour_pct=(6000.0 * per_min / nxt) if nxt else None,
                pct=(100.0 * pv["xp"] / nxt) if nxt else None)
@@ -2084,7 +2147,8 @@ def _ask_due(c, cfg, st, rows):
 def reading_wanted(c, cfg):
     """A tela da XP pede uma leitura da barra? Gravando (não num replay que já acabou), num mapa ainda sem medida (ou com
     a medida velha: stale_hint), menos de READ_MAX leituras e a medida pelas leituras ainda larga (acima de
-    READ_GOOD_U), quando _ask_due diz que é a hora. Com membros matando longe (cenário "longe"), _party_wanted."""
+    READ_GOOD_U), quando _ask_due diz que é a hora. Com membros matando longe (cenário "longe"), _party_wanted. No mapa
+    medido, só com a faixa sem medida há dias ou o evento do servidor de outro dia (_measured_quiet)."""
     if getattr(c, "net", False) and getattr(c, "xp_gains", None):
         return False                      # a rede traz a XP exata: nada a digitar
     if (c.session.base_exp is not None and not getattr(c, "by_hand", False) and not getattr(c, "finished", False)
@@ -2095,7 +2159,7 @@ def reading_wanted(c, cfg):
         return False
     p = predict(cfg, c.session.gid, here, band_of(c.session.base_level))
     st = reading_state(c, cfg)
-    if p and p[1] in MEASURED and not stale_hint(c, cfg) and not st["n"]:
+    if _measured_quiet(c, cfg, p, st):
         return False
     if st["n"] >= READ_MAX or (st["u"] is not None and st["u"] <= READ_GOOD_U):
         return False
@@ -2130,7 +2194,7 @@ def calibrating(c, cfg, wanted=None):
         return False
     p = predict(cfg, c.session.gid, here, band_of(c.session.base_level))
     st = reading_state(c, cfg)
-    if p and p[1] in MEASURED and not stale_hint(c, cfg) and not st["n"]:
+    if _measured_quiet(c, cfg, p, st):
         return False
     if st["n"] >= READ_MAX or (st["u"] is not None and st["u"] <= READ_GOOD_U):
         return False
@@ -2415,6 +2479,65 @@ def _server_top(cfg):
     bon = dict((cfg or {}).get("xp_bonuses") or {})
     bon["server"] = dict(on=True, pct=float(max(SERVER_CHOICES)))
     return dict(cfg or {}, xp_bonuses=bon, xp_server_band={})
+
+
+# O evento do servidor acaba ou começa sem aviso, e o replay não traz a XP (2026-12-16: o +100% de XP acabou; um Asceta
+# 229 no mapa novo dele viu "150% por hora, 35 min" e levou 45, com o programa dizendo "vai subir" e 10% faltando: a
+# faixa 200+ estava conferida em +100% pelas subidas de nível dos dias anteriores, e a lista andava 25% acima da XP
+# real até a subida de nível trocar o evento). Num mapa sem medida a leitura já é pedida; num mapa medido, não: a
+# previsão ficava alta até a próxima subida (horas no nível 240+). Com o evento conferido só num dia anterior do
+# servidor, a primeira gravação do dia pede uma leitura também no mapa medido; ela corrige esta gravação na hora
+# (session_correction) e, ao fechar, a conta do evento (detect_server) confere ou troca o evento com ela.
+EVENT_DAY_H = 4               # o dia do servidor vira às 4 h (o reset das diárias)
+
+
+def _server_day(secs):
+    """O dia do servidor (datetime.date) de um instante em segundos de _when: vira às EVENT_DAY_H horas."""
+    return (datetime.datetime(2000, 1, 1) + datetime.timedelta(seconds=secs - EVENT_DAY_H * 3600)).date()
+
+
+def day_of(secs):
+    """"DD/MM" de um instante em segundos de _when (para os textos)."""
+    return (datetime.datetime(2000, 1, 1) + datetime.timedelta(seconds=secs)).strftime("%d/%m")
+
+
+def event_checked(cfg, band):
+    """Quando o evento do servidor da faixa `band` foi conferido pela última vez, em segundos de _when (None se nunca):
+    a conferência guardada (server_confirm), a troca do automático (server_since) ou a medida exata mais nova da
+    faixa (ela fecha com a lista do evento que valia)."""
+    ok = ((cfg or {}).get("xp_server_ok") or {}).get(band)
+    whens = [_when(ok) if isinstance(ok, str) else None, _when(server_since(cfg, band)), last_measure(cfg, band)]
+    whens = [w for w in whens if w is not None]
+    return max(whens) if whens else None
+
+
+def event_stale(c, cfg):
+    """O evento do servidor que vale para quem grava foi conferido só num dia anterior do servidor (event_checked)?
+    No automático, fora da captura de rede (lá o servidor diz o evento ao entrar) e com o evento já conhecido (o
+    evento em aberto é o server_open). Devolve o instante da última conferência (segundos de _when) ou None."""
+    cfg = cfg or {}
+    if (cfg.get("xp_mode") if cfg.get("xp_mode") in MODES else "auto") != "auto":
+        return None
+    if net_rates(c) is not None or net_exact(c, cfg) or not c.session.recorded_at or not c.session.base_level:
+        return None
+    rec = _when("%04d-%02d-%02d %02d:%02d" % tuple(c.session.recorded_at[:5]))
+    if rec is None or server_open(c, cfg):
+        return None
+    last = event_checked(cfg, band_of(c.session.base_level))
+    if last is None or _server_day(last) >= _server_day(rec):
+        return None
+    return last
+
+
+def _measured_quiet(c, cfg, p, st):
+    """No mapa de farm com medida exata (p de predict) nada a pedir? Sim, sem leitura nesta gravação, a não ser que a
+    faixa esteja sem medida há dias (stale_hint) ou o evento do servidor seja de outro dia (event_stale); com o evento
+    de outro dia, a leitura do dia que calibra (até READ_MAX_U) basta: o mapa já tem medida, não se pede a 2ª."""
+    if not (p and p[1] in MEASURED) or stale_hint(c, cfg):
+        return False
+    if event_stale(c, cfg) is None:
+        return not st["n"]
+    return bool(st["n"]) and st["u"] is not None and st["u"] <= READ_MAX_U
 
 
 def server_since(cfg, band):

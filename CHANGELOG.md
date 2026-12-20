@@ -2,6 +2,23 @@
 
 Português · [English](#english) · [Español](#español)
 
+## 2.5.0
+
+Detalhes em cada linha do widget, chefe em tempo real, checklist de efeitos e avisos dos outros jogos abertos.
+
+- Widget: clique em qualquer linha para abrir uma faixa com mais detalhes: os números de cada habilidade, o ritmo e o histórico do mapa na XP, e o melhor mapa de cada item nos drops.
+- Aba Dano: quem está no mapa e não causou dano aparece no fim da lista como "presente".
+- Chefe em tempo real (opcional): acompanhe o HP estimado do chefe, a precisão necessária, a sua chance de crítico e as skills dele, nos efeitos acompanhados.
+- Checklist (Análise › Cartões): escolha um chefe ou uma skill sua e os efeitos que quer cobrar. O cartão aparece na hora e marca cada efeito sozinho, com som se você quiser.
+- Indícios de trapaça (beta): o programa aponta jogadores com sinais de bot, macro em loop e no-delay. A confiança cresce a cada encontro, e a opção pode ser desligada.
+- Fim de luta: cartão novo com o resumo da luta, e o Dedo Duro mais justo fora do Betelgeuse.
+- Dano dos buffs: os buffs do Asceta, o Anel dos Nibelungos, o Despertar, Competentia, Religio e Benedictum entram na conta do seu dano.
+- Efeitos acompanhados: cada transformação tem a sua linha, como a do Grand Pere.
+- Sons: a pasta de sons aceita subpastas e milhares de arquivos, com busca.
+- XP: previsão mais certa em grupo e depois que um evento do servidor acaba, e um comentário bem-humorado sobre o seu ritmo de abates.
+- Leitura pela rede (opcional): avisos de venda, Rodex e mensagem particular dos outros jogos abertos, com letreiro opcional, e uma janela para abrir sessões antigas.
+- Correções: as skills de movimento não contam mais como tempo batendo, as cores do Doram, e a pergunta do modo de produção depois de uma pausa.
+
 ## 2.4.0
 
 Versão de correções: XP, missões, consumíveis e avisos mais certos.
@@ -392,6 +409,23 @@ Primeira versão pública.
 
 ## English
 
+### 2.5.0
+
+Details on every widget row, the boss in real time, an effect checklist and alerts from your other open games.
+
+- Widget: click any row to open a strip with more details: the numbers of each skill, your pace and the map history for XP, and the best map for each item in the drops.
+- Damage tab: players on the map who dealt no damage show at the end of the list as "present".
+- Boss in real time (optional): follow the boss's estimated HP, the Hit you need, your critical chance and its skills, in the tracked effects.
+- Checklist (Analysis › Cards): pick a boss or one of your skills and the effects you want to check. The card shows up right then and ticks each effect by itself, with a sound if you want.
+- Signs of cheating (beta): the program points out players with signs of a bot, a looping macro or no-delay. Confidence grows with every encounter, and the option can be turned off.
+- End of fight: a new card with the fight summary, and a fairer Snitch outside Betelgeuse.
+- Buff damage: the Soul Ascetic buffs, the Ring of Nibelungen, Chattering, Competentia, Religio and Benedictum are counted in your damage.
+- Tracked effects: each transformation has its own row, like the Grand Pere one.
+- Sounds: the sound folder accepts subfolders and thousands of files, with search.
+- XP: a more accurate forecast in a party and after a server event ends, and a light-hearted comment on your kill pace.
+- Network reading (optional): alerts for sales, Rodex mail and private messages from your other open games, with an optional marquee, and a window to open old sessions.
+- Fixes: movement skills no longer count as time attacking, the Doram colours, and the production mode question after a pause.
+
 ### 2.4.0
 
 A fix release: XP, quests, consumables and alerts are more accurate.
@@ -781,6 +815,23 @@ First public version.
 ---
 
 ## Español
+
+### 2.5.0
+
+Detalles en cada línea del widget, jefe en tiempo real, checklist de efectos y avisos de los otros juegos abiertos.
+
+- Widget: haz clic en cualquier línea para abrir una franja con más detalles: los números de cada habilidad, el ritmo y el historial del mapa en la XP, y el mejor mapa de cada objeto en los drops.
+- Pestaña Daño: quien está en el mapa y no causó daño aparece al final de la lista como "presente".
+- Jefe en tiempo real (opcional): sigue el HP estimado del jefe, la precisión necesaria, tu probabilidad de crítico y sus skills, en los efectos seguidos.
+- Checklist (Análisis › Tarjetas): elige un jefe o una skill tuya y los efectos que quieres controlar. La tarjeta aparece en el momento y marca cada efecto sola, con sonido si quieres.
+- Indicios de trampa (beta): el programa señala jugadores con indicios de bot, macro en bucle y no-delay. La confianza crece en cada encuentro, y la opción se puede desactivar.
+- Fin de la pelea: tarjeta nueva con el resumen de la pelea, y un Soplón más justo fuera del Betelgeuse.
+- Daño de los buffs: los buffs del Asceta, el Anillo de Nibelungen, el Parloteo, Competentia, Religio y Benedictum entran en la cuenta de tu daño.
+- Efectos seguidos: cada transformación tiene su línea, como la del Grand Pere.
+- Sonidos: la carpeta de sonidos acepta subcarpetas y miles de archivos, con búsqueda.
+- XP: previsión más exacta en grupo y después de que termina un evento del servidor, y un comentario con humor sobre tu ritmo de muertes.
+- Lectura por la red (opcional): avisos de venta, Rodex y mensaje privado de los otros juegos abiertos, con letrero opcional, y una ventana para abrir sesiones antiguas.
+- Correcciones: las skills de movimiento ya no cuentan como tiempo atacando, los colores del Doram, y la pregunta del modo de producción después de una pausa.
 
 ### 2.4.0
 

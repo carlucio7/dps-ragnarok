@@ -222,7 +222,8 @@ def boss_name(mob):
 # "Morto-Vivo"). Os monstros novos da LATAM que o rAthena não tem trazem a propriedade e o tamanho de
 # data/mob_latam.json ([propriedade, nível ou 0, tamanho], do calculador da LATAM)
 RACE_PT = {"Formless": "Amorfo", "Undead": "Morto-Vivo", "Brute": "Bruto", "Plant": "Planta", "Insect": "Inseto",
-           "Fish": "Peixe", "Demon": "Demônio", "DemiHuman": "Humanoide", "Angel": "Anjo", "Dragon": "Dragão"}
+           "Fish": "Peixe", "Demon": "Demônio", "DemiHuman": "Humanoide", "Demihuman": "Humanoide",   # (as duas grafias
+           "Angel": "Anjo", "Dragon": "Dragão"}                                              # estão na base)
 SIZE_PT = {"S": "Pequeno", "M": "Médio", "L": "Grande"}
 _RACES = {}
 _LATAM = {}

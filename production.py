@@ -841,6 +841,50 @@ def discount_seen(tr):
     return pcts.most_common(1)[0][0] if pcts else None
 
 
+NEW_RUN_MS = 5 * 60000                # criação de novo depois de 5 min sem nenhuma: outra leva de produção
+
+
+def ask(c, why):
+    """A pergunta da sessão de produção deve aparecer agora nesta gravação? `why`: o motivo de trigger (ou de
+    trigger_replay). O que já foi perguntado fica na própria gravação (c.prod_q: o motivo da última pergunta, ou
+    "craft" depois de entrar no modo produção). Pergunta de novo: na primeira criação depois de uma pergunta feita só
+    pelo Controle de Marionete (quem disse "Agora não" antes de começar a criar não ficava sem a pergunta na hora
+    de criar), e numa leva nova, a primeira criação depois de NEW_RUN_MS sem nenhuma (a sessão da captura de rede
+    dura o tempo todo em que o personagem está no jogo: uma resposta dada horas antes valia para sempre). Antes a
+    memória era o id() da gravação num conjunto do widget."""
+    if not why:
+        return False
+    tr = c.prod
+    k = len(tr.crafts)
+    seen = getattr(c, "prod_seen", None)              # (criações já vistas, a hora da última delas)
+    if seen is not None and k < seen[0]:
+        seen = (0, seen[1])                           # o Zerar apagou a lista
+    new_run = (seen is not None and seen[1] is not None and k > seen[0]
+               and tr.crafts[seen[0]][0] - seen[1] >= NEW_RUN_MS)
+    c.prod_seen = (k, tr.crafts[-1][0] if k else (seen[1] if seen is not None else None))
+    q = getattr(c, "prod_q", None)
+    return q is None or (why == "craft" and (q == "marionette" or new_run))
+
+
+def resumed(card, c, fresh_ms, now):
+    """Com o resumo de outra gravação na tela (`card`, o dicionário dele; "since": quando apareceu): a pessoa voltou a
+    criar itens nesta (`c`)? Na gravação que começou depois do resumo (a pessoa parou e voltou a gravar), qualquer
+    criação. Na que já vinha sendo gravada (outro jogo aberto), só as criações de depois que o widget chegou nela, e
+    nenhuma se ela estava em plena produção (uma criação nos últimos `fresh_ms`): é outro jogo produzindo, e as
+    criações dele não tiram o resumo que a pessoa pediu para ver. `now`: a hora do relógio."""
+    k = len(c.prod.crafts)
+    base = card.get("craft0")
+    if base is None or base[0] is not c:
+        if now - c.now / 1000.0 >= card.get("since", now) - 5.0:
+            base = (c, 0, False)
+        else:
+            base = (c, k, bool(k) and c.now - c.prod.crafts[-1][0] <= fresh_ms)
+        card["craft0"] = base
+    elif k < base[1]:
+        base = card["craft0"] = (c, k, base[2])       # o Zerar
+    return not base[2] and k > base[1]
+
+
 def trigger(c, fresh_ms):
     """Por que perguntar agora pela sessão de produção: "craft" (uma criação nos últimos `fresh_ms` da gravação),
     "marionette" (o Controle de Marionete está em quem grava, de uma classe de alquimia) ou None."""

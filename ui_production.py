@@ -2128,7 +2128,7 @@ class CardsPage:
         se refazia a cada 5 s de replay lido, e a caixa aberta fechava no meio da escolha (o usuário: "a tela de
         cartões ficava atualizando com frequência oque atrapalhava de setar os alertas")."""
         folder = self.cfg().get("sound_folder") or ""
-        sig = (folder, tuple(k for k, _n in sounds.custom_sounds(folder)))
+        sig = (folder, sounds.stamp(folder))
         if self.built and sig == self.sig:
             return
         self.sig = sig
@@ -2347,8 +2347,16 @@ class CardsPage:
     def sound_names(self):
         """A lista de sons dos avisos: "Sem som", os do programa e os da pasta de sons da pessoa (a mesma dos efeitos
         acompanhados da aba Cartões)."""
-        return [_("Sem som")] + [_(sounds.NAMES[k]) for k in sounds.KEYS] + [
-            n for _k, n in sounds.custom_sounds(self.cfg().get("sound_folder"))]
+        cfg = self.cfg()
+        used = [k for sd in pr.alert_sounds(cfg).values() for k in (sd["start"], sd["end"]) if k]
+        mine, total = sounds.short_list(cfg.get("sound_folder"), used)
+        return ([_("Sem som")] + [_(sounds.NAMES[k]) for k in sounds.KEYS] + [n for _k, n in mine]
+                + ([self.pick_entry(total)] if total > len(mine) else []))
+
+    @staticmethod
+    def pick_entry(total):
+        """A entrada das caixas de som que abre a janela de busca dos sons da pasta (a pasta grande não cabe)."""
+        return _("Escolher da pasta (%s)…") % full(total)
 
     @staticmethod
     def sound_label(key):
@@ -2374,6 +2382,20 @@ class CardsPage:
         """O som de começar, o de acabar ou o tom do buff; o som escolhido toca uma vez (como na aba Cartões)."""
         cfg = self.cfg()
         tone = next((t for t in pr.ALERT_TONES if _(TONE_TEXT[t]) == tone_var.get()), None)
+        picking = self.pick_entry(len(sounds.custom_sounds(cfg.get("sound_folder"))))
+        if which in ("start", "end") and (start_var if which == "start" else end_var).get() == picking:
+            # a pasta grande: a escolha é na janela de busca; a caixa volta ao som em uso até lá
+            var = start_var if which == "start" else end_var
+            old = pr.alert_sounds(cfg)[efst]
+            var.set(self.sound_label(old[which]))
+
+            def picked(key):
+                pr.set_alert_sound(cfg, efst, **{which: key})
+                self.owner.save()
+                self.mod_play(key, pr.alert_sounds(cfg)[efst]["tone"])
+                self.build()                        # as caixas passam a listar o som novo
+            self.win.app.pick_sound(old[which], picked, parent=self.win.top, tone=old["tone"])
+            return
         pr.set_alert_sound(cfg, efst, start=self.sound_key(start_var.get()), end=self.sound_key(end_var.get()),
                            tone=tone)
         self.owner.save()
@@ -2384,9 +2406,12 @@ class CardsPage:
         else:
             key = sd[which]
         if key:
-            # o módulo que está rodando (no exe é o __main__; um "import dpsmeter" carregaria outra cópia do programa)
-            mod = sys.modules[type(self.win.app).__module__]
-            mod.play_sound((key, sd["tone"]), cfg.get("tracker_volume", 40))
+            self.mod_play(key, sd["tone"])
+
+    def mod_play(self, key, tone):
+        # o módulo que está rodando (no exe é o __main__; um "import dpsmeter" carregaria outra cópia do programa)
+        mod = sys.modules[type(self.win.app).__module__]
+        mod.play_sound((key, tone), self.cfg().get("tracker_volume", 40))
 
     def alert_when(self, efst, var, box):
         """Quando o buff avisa (sem aviso, ao começar, ao acabar ou antes de acabar); os segundos só valem no

@@ -570,6 +570,7 @@ CATALOG = {
     "Grupo/suporte": ("Party/support", "Grupo/soporte"),
     "Consumível": ("Consumable", "Consumible"),
     "Serviço": ("Service", "Servicio"),
+    "saiu %s": ("rolled %s", "salió %s"),
     "Outro": ("Other", "Otro"),
     "Classe/outros": ("Class/other", "Clase/otros"),
     # --- análise (analysis.py) ---------------------------------------------------
@@ -1439,15 +1440,19 @@ CATALOG = {
     # buffs e debuffs: quanto cada efeito rendeu
     "Buffs e Debuffs": ("Buffs and Debuffs", "Buffs y Debuffs"),
     "Rendeu = quanto o dano cairia sem o efeito, pela fórmula de cada um (rAthena e textos do jogo), golpe a golpe e "
-    "só onde ele vale (fogo, físico, corpo a corpo...). É estimativa: os buffs cujo ganho depende de atributos que o "
-    "replay não mostra (Competentia, Benedictum, Bênção, Agilidade...) aparecem só com o tempo ativo.": (
+    "só onde ele vale (fogo, físico, corpo a corpo...). É estimativa. Os talismãs e a Reencarnação do Asceta das Almas, "
+    "Competentia, Religio, Benedictum e o Anel dos Nibelungos usam os atributos e os equipamentos de quem gravou, então "
+    "só contam nos golpes dele. Presens Acies, Argutus, Bênção e Agilidade aparecem só com o tempo ativo.": (
         "Gain = how much damage would drop without the effect, by each one's formula (rAthena and the game's texts), "
-        "hit by hit and only where it applies (fire, physical, melee...). It's an estimate: buffs whose gain depends "
-        "on stats the replay doesn't show (Competentia, Benedictum, Blessing, Agility...) only show their active time.",
+        "hit by hit and only where it applies (fire, physical, melee...). It's an estimate. The Asceta's "
+        "talismans and Reencarnação das Almas, Competentia, Religio, Benedictum and the Ring of Nibelungen use the "
+        "recorder's own stats and gear, so they only count on the recorder's hits. Presens Acies, Argutus, Blessing and "
+        "Agility only show their active time.",
         "Rindió = cuánto bajaría el daño sin el efecto, según la fórmula de cada uno (rAthena y textos del juego), "
-        "golpe a golpe y solo donde aplica (fuego, físico, cuerpo a cuerpo...). Es una estimación: los buffs cuya "
-        "ganancia depende de atributos que el replay no muestra (Competentia, Benedictum, Bendición, Agilidad...) solo "
-        "muestran el tiempo activo."),
+        "golpe a golpe y solo donde aplica (fuego, físico, cuerpo a cuerpo...). Es una estimación. Los talismanes y la "
+        "Reencarnação das Almas del Asceta, Competentia, Religio, Benedictum y el Anillo de los Nibelungos "
+        "usan los atributos y el equipo de quien grabó, así que solo cuentan en sus golpes. Presens Acies, Argutus, "
+        "Bendición y Agilidad solo muestran el tiempo activo."),
     "Rendeu": ("Gain", "Rindió"),
     "Ativo": ("Active", "Activo"),
     "Como conta": ("How it counts", "Cómo cuenta"),
@@ -2059,7 +2064,48 @@ CATALOG = {
                                           "No mostrar más el resumen de la pelea"),
     "%s: derrotado em %s": ("%s: defeated in %s", "%s: derrotado en %s"),
     "%s: não morreu": ("%s: not killed", "%s: no murió"),
-    "Você: %s do dano · %dº de %d": ("You: %s of the damage · #%d of %d", "Tú: %s del daño · %dº de %d"),
+    "%s: derrotado com 1 golpe": ("%s: defeated with 1 hit", "%s: derrotado con 1 golpe"),
+    "Você: %s · %s do dano · %dº de %d": ("You: %s · %s of the damage · #%d of %d",
+                                          "Tú: %s · %s del daño · %dº de %d"),
+    "Seu dano: %s": ("Your damage: %s", "Tu daño: %s"),
+    "Dano do grupo: %s": ("Party damage: %s", "Daño del grupo: %s"),
+    "Golpe: %s · %s": ("Hit: %s · %s", "Golpe: %s · %s"),
+    "Maior golpe: %s · %s": ("Biggest hit: %s · %s", "Golpe más alto: %s · %s"),
+    "MVP: você": ("MVP: you", "MVP: tú"),
+    "MVP: %s": ("MVP: %s", "MVP: %s"),
+    "EXP de MVP %s": ("MVP EXP %s", "EXP de MVP %s"),
+    "Prêmio de MVP: %s": ("MVP prize: %s", "Premio de MVP: %s"),
+    "Você morreu %d×": ("You died %d×", "Moriste %d×"),
+    "Mortes no grupo: %d": ("Deaths in the party: %d", "Muertes en el grupo: %d"),
+    " · você %d×": (" · you %d×", " · tú %d×"),
+    " e mais %d": (" and %d more", " y %d más"),
+    "Dedo Duro: %d de atenção (clique para abrir)": ("Snitch: %d to watch (click to open)",
+                                                     "Soplón: %d de atención (clic para abrir)"),
+    # o Dedo Duro fora do Betelgeuse (2026-12-16)
+    "Luta rápida": ("Quick fight", "Pelea rápida"),
+    "Quase não houve luta": ("Barely a fight", "Casi no hubo pelea"),
+    "Fim sem luta": ("No fight at the end", "Final sin pelea"),
+    "depois de %s o chefe só levou %d golpe(s) (%s de dano) nos %s seguintes: o grupo já não lutava, e esse trecho não é cobrado": (
+        "after %s the boss only took %d hit(s) (%s damage) in the next %s: the party was no longer fighting, and "
+        "this stretch is not charged",
+        "después de %s el jefe solo recibió %d golpe(s) (%s de daño) en los %s siguientes: el grupo ya no peleaba, y "
+        "este tramo no se cobra"),
+    "o chefe não morreu e quase não apanhou: buffs, debuffs e áreas não são cobrados": (
+        "the boss did not die and barely took damage: buffs, debuffs and areas are not charged",
+        "el jefe no murió y casi no recibió daño: no se cobran buffs, debuffs ni áreas"),
+    "o chefe morreu com 1 golpe: buffs, debuffs e áreas não são cobrados": (
+        "the boss died to 1 hit: buffs, debuffs and areas are not charged",
+        "el jefe murió con 1 golpe: no se cobran buffs, debuffs ni áreas"),
+    "o chefe morreu em %s: buffs, debuffs e áreas não são cobrados": (
+        "the boss died in %s: buffs, debuffs and areas are not charged",
+        "el jefe murió en %s: no se cobran buffs, debuffs ni áreas"),
+    "o chefe tirou com Desencantar em %s": ("the boss removed it with Dispell at %s",
+                                            "el jefe lo quitó con Desencantar en %s"),
+    "Não apareceram no chefe: %s": ("Not seen on the boss: %s", "No aparecieron en el jefe: %s"),
+    "Sem %s": ("Without %s", "Sin %s"),
+    "a própria classe tem a skill, mas o buff não apareceu na luta": (
+        "your own class has the skill, but the buff did not show up in the fight",
+        "tu propia clase tiene la skill, pero el buff no apareció en la pelea"),
     "Nada grave nem de atenção no Dedo Duro": ("Nothing serious or to watch in the Snitch",
                                                "Nada grave ni de atención en el Soplón"),
     "mais %d no Dedo Duro (clique para abrir)": ("%d more in the Snitch (click to open)",
@@ -2142,29 +2188,49 @@ CATALOG = {
     "Dano creditado a cada jogador": ("Damage credited to each player", "Daño atribuido a cada jugador"),
     "Creditado = a parte do dano que é do próprio jogador (os golpes dele sem os efeitos dos outros) mais o que os "
     "efeitos que ele pôs renderam nos golpes de todos: Cometa, Pólen, Garra Sombria, Avanço Sísmico, Lex Aeterna... "
-    "Quando vários efeitos valem no mesmo golpe, o ganho é dividido entre eles, então tudo soma 100%. Ficam de fora "
-    "os buffs cujo ganho depende de atributos que o replay não mostra (Competentia, Benedictum, Bênção, Agilidade...). "
-    "É estimativa, e só conta o que aparece no replay.": (
+    "Quando vários efeitos valem no mesmo golpe, o ganho é dividido entre eles, então tudo soma 100%. Os talismãs e a "
+    "Reencarnação do Asceta das Almas, Competentia, Religio, Benedictum e o Anel dos Nibelungos só contam nos golpes de "
+    "quem gravou: dos outros o jogo não mostra atributos nem equipamentos. Presens Acies, Argutus, Bênção e Agilidade "
+    "ficam de fora. É estimativa, e só conta o que aparece no replay.": (
         "Credited = the player's own share of the damage (their hits without the others' effects) plus what the "
         "effects they applied added to everyone's hits: Comet, Pólen, Garra Sombria, Avanço Sísmico, Lex Aeterna... "
         "When several effects count on the same hit, the gain is split between them, so everything adds up to 100%. "
-        "Buffs whose gain depends on stats the replay doesn't show (Competentia, Benedictum, Blessing, Agility...) "
-        "are left out. It's an estimate, and only counts what shows in the replay.",
-        "Atribuido = la parte del daño que es del propio jugador (sus golpes sin los efectos de los demás) más lo "
-        "que los efectos que puso aportaron a los golpes de todos: Cometa, Pólen, Garra Sombria, Avanço Sísmico, Lex "
+        "The Asceta's talismans and Reencarnação das Almas, Competentia, Religio, Benedictum and the Ring of "
+        "Nibelungen only count on the recorder's hits: the game doesn't show the others' stats or gear. Presens Acies, "
+        "Argutus, Blessing and Agility are left out. It's an estimate, and only what shows up in the replay counts.",
+        "Atribuido = la parte del daño que es del propio jugador (sus golpes sin los efectos de los demás) más lo que "
+        "los efectos que puso rindieron en los golpes de todos: Cometa, Pólen, Garra Sombria, Avanço Sísmico, Lex "
         "Aeterna... Cuando varios efectos valen en el mismo golpe, la ganancia se reparte entre ellos, así que todo "
-        "suma 100%. Quedan fuera los buffs cuya ganancia depende de atributos que el replay no muestra (Competentia, "
-        "Benedictum, Bendición, Agilidad...). Es una estimación, y solo cuenta lo que aparece en el replay."),
+        "suma 100%. Los talismanes y la Reencarnação das Almas del Asceta, Competentia, Religio, Benedictum y "
+        "el Anillo de los Nibelungos solo cuentan en los golpes de quien grabó: de los demás el juego no muestra "
+        "atributos ni equipo. Presens Acies, Argutus, Bendición y Agilidad quedan fuera. Es una estimación, y solo "
+        "cuenta lo que aparece en el replay."),
+    "P.ATQ e S.ATQM +10 por nível, pelo P.ATQ ou S.ATQM na hora do golpe (só nos golpes de quem gravou)": (
+        "P.ATK and S.MATK +10 per level, from P.ATK or S.MATK at the moment of the hit (recorder's hits only)",
+        "P.ATQ y S.ATQM +10 por nivel, según el P.ATQ o S.ATQM en el momento del golpe (solo en los golpes de quien "
+        "grabó)"),
+    "FEI +2 por nível, ou mais com o C.Mais do Cardeal: ATQM e S.ATQM no dano mágico (só nos golpes de quem gravou; sem "
+    "contar o que o FEI soma na fórmula da habilidade)": (
+        "SPL +2 per level, or more with the Cardinal's H.Plus: MATK and S.MATK on magic damage (recorder's hits only; "
+        "what SPL adds inside the skill's own formula is not counted)",
+        "SPL +2 por nivel, o más con el H.Plus del Cardenal: ATQM y S.ATQM en el daño mágico (solo en los golpes de "
+        "quien grabó; sin contar lo que el SPL suma en la fórmula de la habilidad)"),
+    "POD, CRV e CON +2 por nível, ou mais com o C.Mais do Cardeal: ATQ, P.ATQ e T.CRIT, e S.ATQM no dano mágico (só nos "
+    "golpes de quem gravou; sem contar o que o POD soma na fórmula da habilidade)": (
+        "POW, CRT and CON +2 per level, or more with the Cardinal's H.Plus: ATK, P.ATK and C.Rate, and S.MATK on magic "
+        "damage (recorder's hits only; what POW adds inside the skill's own formula is not counted)",
+        "POW, CRT y CON +2 por nivel, o más con el H.Plus del Cardenal: ATQ, P.ATQ y C.Rate, y S.ATQM en el daño mágico "
+        "(solo en los golpes de quien grabó; sin contar lo que el POW suma en la fórmula de la habilidad)"),
     "Nenhuma luta contra chefe no recorte.": ("No boss fight in the range.", "Ninguna pelea contra jefe en el recorte."),
     "(quem pôs não aparece)": ("(applier not in the replay)", "(quien lo puso no aparece)"),
     "próprio %s": ("own %s", "propio %s"),
     "cor do jogador = dano próprio": ("player color = own damage", "color del jugador = daño propio"),
     "%s do dano · %s · %s": ("%s of damage · %s · %s", "%s del daño · %s · %s"),
     "ativo %s": ("active %s", "activo %s"),
-    "%d golpes dobrados": ("%d hits doubled", "%d golpes duplicados"),
-    "dobra o próximo golpe depois de cada uso: %d golpes dobrados": (
-        "doubles the next hit after each use: %d hits doubled",
-        "duplica el próximo golpe después de cada uso: %d golpes duplicados"),
+    "golpes dobrados: %d": ("hits doubled: %d", "golpes duplicados: %d"),
+    "dobra o próximo golpe depois de cada uso (golpes dobrados: %d)": (
+        "doubles the next hit after each use (hits doubled: %d)",
+        "duplica el próximo golpe después de cada uso (golpes duplicados: %d)"),
 }
 
 # --- 1.7: gerenciador de cartões, testes lado a lado, monstros, impacto no DPS, simulador de XP, resumo
@@ -2848,9 +2914,10 @@ CATALOG.update({
     "5 s de dano total": (
         "5 s of full damage",
         "5 s de daño total"),
-    "No fim da luta: tempo, sua parte do dano e o Dedo Duro": (
-        "At the end of the fight: time, your share of the damage and the Snitch",
-        "Al final de la pelea: tiempo, tu parte del daño y el Soplón"),
+    "No fim da luta: seu dano, o maior golpe, o MVP, o que caiu, as mortes e os erros graves": (
+        "At the end of the fight: your damage, the biggest hit, the MVP, what dropped, the deaths and the serious "
+        "mistakes",
+        "Al final de la pelea: tu daño, el golpe más alto, el MVP, lo que cayó, las muertes y los errores graves"),
     "O cartão com o mapa e as coordenadas (o som é à parte)": (
         "The card with the map and coordinates (the sound is separate)",
         "La tarjeta con el mapa y las coordenadas (el sonido va aparte)"),
@@ -2902,7 +2969,7 @@ CATALOG.update({
     "Crítico": (
         "CRIT",
         "Crítico"),
-    "C.Rate": (
+    "T.CRIT": (
         "C.Rate",
         "C.Rate"),
     "Esquiva": (
@@ -2914,13 +2981,13 @@ CATALOG.update({
     "DEFM": (
         "MDEF",
         "DEFM"),
-    "RES": (
+    "TEN": (
         "RES",
         "RES"),
-    "RESM": (
+    "TENM": (
         "MRES",
         "RESM"),
-    "H.Plus": (
+    "C.Mais": (
         "H.Plus",
         "H.Plus"),
     "SP máx.": (
@@ -2944,22 +3011,22 @@ CATALOG.update({
     "SOR": (
         "LUK",
         "SUE"),
-    "POW": (
+    "POD": (
         "POW",
         "POW"),
     "STA": (
         "STA",
         "STA"),
-    "WIS": (
+    "SAB": (
         "WIS",
         "WIS"),
-    "SPL": (
+    "FEI": (
         "SPL",
         "SPL"),
     "CON": (
         "CON",
         "CON"),
-    "CRT": (
+    "CRV": (
         "CRT",
         "CRT"),
     "Visual": (
@@ -3026,15 +3093,41 @@ CATALOG.update({
     "≈ +0,6% no dano (ATQ e ATQM +10%; estimativa da calculadora com uma build de Mestre Celestial)": (
         "≈ +0.6% damage (ATK and MATK +10%; calculator estimate with a Mestre Celestial build)",
         "≈ +0,6% de daño (ATQ y ATQM +10%; estimación de la calculadora con una build de Mestre Celestial)"),
-    "≈ +4,6% no dano (ATQ e ATQM +100; estimativa da calculadora com uma build de Mestre Celestial)": (
-        "≈ +4.6% damage (ATK and MATK +100; calculator estimate with a Mestre Celestial build)",
-        "≈ +4,6% de daño (ATQ y ATQM +100; estimación de la calculadora con una build de Mestre Celestial)"),
-    "≈ +15% no dano no nível 5 (P.ATQ e S.ATQM +10 por nível; estimativa da calculadora com uma build de Mestre "
-    "Celestial)": (
-        "≈ +15% damage at level 5 (P.ATK and S.MATK +10 per level; calculator estimate with a Mestre Celestial "
-        "build)",
-        "≈ +15% de daño en el nivel 5 (P.ATQ y S.ATQM +10 por nivel; estimación de la calculadora con una build "
+    "ATQ e ATQM +100: para quem gravou, pelos atributos e equipamentos dele; para os outros, ≈ +4,6% (calculadora, "
+    "build de Mestre Celestial)": (
+        "ATK and MATK +100: for the recorder, from their stats and gear; for the others, ≈ +4.6% (calculator, Mestre "
+        "Celestial build)",
+        "ATQ y ATQM +100: para quien grabó, según sus atributos y equipo; para los demás, ≈ +4,6% (calculadora, build "
         "de Mestre Celestial)"),
+    "P.ATQ +2 por nível, pelo P.ATQ na hora do golpe (só nos golpes de quem gravou)": (
+        "P.ATK +2 per level, from the P.ATK at the moment of the hit (only on the recorder's hits)",
+        "P.ATQ +2 por nivel, según el P.ATQ en el momento del golpe (solo en los golpes de quien grabó)"),
+    "S.ATQM +2 por nível, pelo S.ATQM na hora do golpe (só nos golpes de quem gravou)": (
+        "S.MATK +2 per level, from the S.MATK at the moment of the hit (only on the recorder's hits)",
+        "S.ATQM +2 por nivel, según el S.ATQM en el momento del golpe (solo en los golpes de quien grabó)"),
+    "+4% por nível contra Água, Vento, Terra, Fogo e Neutro, somado aos bônus dos equipamentos contra a propriedade (só "
+    "nos golpes de quem gravou)": (
+        "+4% per level against Water, Wind, Earth, Fire and Neutral, added to the gear's bonuses against the property "
+        "(only on the recorder's hits)",
+        "+4% por nivel contra Agua, Viento, Tierra, Fuego y Neutral, sumado a los bonus del equipo contra la propiedad "
+        "(solo en los golpes de quien grabó)"),
+    "até +25% no dano corpo a corpo, à distância e mágico, somado aos mesmos bônus dos equipamentos (só nos golpes de "
+    "quem gravou)": (
+        "up to +25% melee, ranged and magic damage, added to the same gear bonuses (only on the recorder's hits)",
+        "hasta +25% de daño cuerpo a cuerpo, a distancia y mágico, sumado a los mismos bonus del equipo (solo en los "
+        "golpes de quien grabó)"),
+    "dano físico racial ou dano mágico +20%, quando o Anel sorteia um deles, somado aos bônus dos equipamentos (só nos "
+    "golpes de quem gravou)": (
+        "racial physical damage or magic damage +20%, when the Ring rolls one of them, added to the gear's bonuses "
+        "(only on the recorder's hits)",
+        "daño físico racial o daño mágico +20%, cuando el Anillo sortea uno de ellos, sumado a los bonus del equipo "
+        "(solo en los golpes de quien grabó)"),
+    "P.ATQ e S.ATQM +10 por nível: para quem gravou, pelo P.ATQ ou S.ATQM dele na hora; para os outros, ≈ +15% no nível "
+    "5 (calculadora, build de Mestre Celestial)": (
+        "P.ATK and S.MATK +10 per level: for the recorder, from their P.ATK or S.MATK at the moment; for the others, "
+        "≈ +15% at level 5 (calculator, Mestre Celestial build)",
+        "P.ATQ y S.ATQM +10 por nivel: para quien grabó, según su P.ATQ o S.ATQM en el momento; para los demás, "
+        "≈ +15% en el nivel 5 (calculadora, build de Mestre Celestial)"),
     "%s não foi usada": ("%s was not used", "%s no se usó"),
     "não usou %s em nenhum momento da luta (P.ATQ e S.ATQM +50 por 10 s num aliado do grupo)": (
         "never used %s during the fight (P.ATK and S.MATK +50 for 10 s on a party member)",
@@ -3921,7 +4014,6 @@ CATALOG.update({
 # a Transformação Grand Pere da Carta Jitterbug (o "piano") e as outras transformações de carta: nome, efeito, Linha
 # do tempo e Buffs
 CATALOG.update({
-    'Transformação Grand Pere e outras': ('Grand Pere Transformation and others', 'Transformación Gran Pere y otras'),
     'Grand Pere': ('Grand Pere', 'Gran Pere'),       # o nome do monstro no jogo em cada idioma
     'Transformação %s': ('%s Transformation', 'Transformación %s'),
     'transformado em %s': ('transformed into %s', 'transformado en %s'),
@@ -4986,10 +5078,12 @@ CATALOG.update({
     'aproximada': ('approximate', 'aproximada'),
     'pela lista': ('from the list', 'por la lista'),
     'valor fixo': ('fixed value', 'valor fijo'),
-    'Em grupo com "Dividido igualmente", os abates dos membros longe de você não aparecem na gravação. Aí a XP por hora, o nível e o tempo até o próximo vêm das suas leituras da barra: a faixa "Ajude a calibrar" pede também para quem não vê abate nenhum (o cardeal que só buffa). Esses trechos não medem o mapa: a XP a mais pode ser de quem matou longe.': ('In a party with "Even Share", the kills of members far from you don\'t show up in the recording. Then XP per hour, the level and the time to the next one come from your readings of the bar: the "Help calibrate" band also asks someone who sees no kill at all (the Cardinal who only buffs). These stretches don\'t measure the map: the extra XP may come from whoever killed far away.', 'En grupo con "Compartir de manera equitativa", las muertes de los miembros lejos de ti no aparecen en la grabación. Entonces la XP por hora, el nivel y el tiempo hasta el siguiente vienen de tus lecturas de la barra: la franja "Ayuda a calibrar" también le pide a quien no ve ninguna muerte (el cardenal que solo da buffs). Esos tramos no miden el mapa: la XP de más puede ser de quien mató lejos.'),
+    'Em grupo com "Dividido igualmente", os abates dos membros longe de você não aparecem na gravação. Aí a XP por hora, o nível e o tempo até o próximo vêm das suas leituras da barra e das suas subidas de nível: a faixa "Ajude a calibrar" pede também para quem não vê abate nenhum (o cardeal que só buffa). O ritmo muda muito de um grupo para outro, por isso ele é medido em cada grupo. Esses trechos não medem o mapa: a XP a mais pode ser de quem matou longe.': ('In a party with "Even Share", the kills of members far from you don\'t show up in the recording. Then XP per hour, the level and the time to the next one come from your readings of the bar and from your level-ups: the "Help calibrate" band also asks someone who sees no kill at all (the Cardinal who only buffs). The pace changes a lot from one party to another, so it is measured in each party. These stretches don\'t measure the map: the extra XP may come from whoever killed far away.', 'En grupo con "Compartir de manera equitativa", las muertes de los miembros lejos de ti no aparecen en la grabación. Entonces la XP por hora, el nivel y el tiempo hasta el siguiente vienen de tus lecturas de la barra y de tus subidas de nivel: la franja "Ayuda a calibrar" también le pide a quien no ve ninguna muerte (el cardenal que solo da buffs). El ritmo cambia mucho de un grupo a otro, por eso se mide en cada grupo. Esos tramos no miden el mapa: la XP de más puede ser de quien mató lejos.'),
     'pelas leituras': ('from your readings', 'por tus lecturas'),
     'só abates vistos': ('seen kills only', 'solo muertes vistas'),
     'pelas suas leituras': ('from your readings', 'por tus lecturas'),
+    'pelas subidas de nível': ('from your level-ups', 'por tus subidas de nivel'),
+    'pelas suas subidas de nível': ('from your level-ups', 'por tus subidas de nivel'),
     'só os abates vistos': ('seen kills only', 'solo las muertes vistas'),
     '⟳ Em grupo com “Dividido igualmente”, os abates dos membros longe de você não aparecem na gravação: a XP pelos abates vistos fica abaixo da real. A XP por hora, o nível e o tempo até o próximo passam a vir das suas leituras da barra de XP do jogo.': ("⟳ In a party with “Even Share”, the kills of members far from you don't show up in the recording: the XP from the kills seen is below the real one. XP per hour, the level and the time to the next one come from your readings of the game's XP bar.", '⟳ En grupo con “Compartir de manera equitativa”, las muertes de los miembros lejos de ti no aparecen en la grabación: la XP por las muertes vistas queda por debajo de la real. La XP por hora, el nivel y el tiempo hasta el siguiente pasan a venir de tus lecturas de la barra de XP del juego.'),
     'Clique em “Informar a XP agora…” (acima) quando a faixa “Ajude a calibrar” pedir.': ('Click “Enter the XP now…” (above) when the “Help calibrate” band asks.', 'Haz clic en “Informar la XP ahora…” (arriba) cuando la franja “Ayuda a calibrar” lo pida.'),
@@ -4999,6 +5093,7 @@ CATALOG.update({
     'agora (pela sua leitura)': ('now (from your reading)', 'ahora (por tu lectura)'),
     'Sua XP agora': ('Your XP now', 'Tu XP ahora'),
     'Olhe a barra de XP do jogo e digite o que ela mostra agora.': ("Look at the game's XP bar and type what it shows now.", 'Mira la barra de XP del juego y escribe lo que muestra ahora.'),
+    'O evento de XP do servidor foi conferido pela última vez em %s. Esta leitura confere o de hoje.': ("The server's XP event was last checked on %s. This reading checks today's.", 'El evento de XP del servidor se comprobó por última vez el %s. Esta lectura comprueba el de hoy.'),
     'XP no nível': ('XP in the level', 'XP en el nivel'),
     'Digite como a barra mostra (por exemplo, 39,8). Vale o instante em que você abriu esta janela.': ('Type it as the bar shows (for example, 39.8). It counts for the moment you opened this window.', 'Escríbelo como lo muestra la barra (por ejemplo, 39,8). Vale el instante en que abriste esta ventana.'),
     'Digite só o número, como 28,9': ('Type just the number, like 28.9', 'Escribe solo el número, como 28,9'),
@@ -5442,9 +5537,8 @@ CATALOG.update({
     'Ler o jogo pela rede, sem gravar replay': ('Read the game from the network, no replay recording',
                                                 'Leer el juego por la red, sin grabar replay'),
     'Salvar cópia para compartilhar…': ('Save a copy to share…', 'Guardar copia para compartir…'),
-    'Salvar cópia como o jogo grava (para tentar abrir no jogo)…': (
-        'Save a copy like the game records (to try opening it in the game)…',
-        'Guardar copia como la graba el juego (para intentar abrirla en el juego)…'),
+    'Salvar cópia para assistir no jogo…': ('Save a copy to watch in the game…',
+                                            'Guardar copia para ver en el juego…'),
     'Converter captura do Wireshark (.pcapng)…': ('Convert a Wireshark capture (.pcapng)…',
                                                   'Convertir una captura de Wireshark (.pcapng)…'),
     'Abrir a pasta das sessões': ('Open the sessions folder', 'Abrir la carpeta de las sesiones'),
@@ -5469,12 +5563,12 @@ CATALOG.update({
         'Sin la casilla marcada, los jugadores aparecen por la clase.'),
     'Mostrar os nomes dos jogadores': ('Show player names', 'Mostrar los nombres de los jugadores'),
     'Atualizar': ('Refresh', 'Actualizar'),
-    'Cópia salva com %d pacotes; %d que só a rede traz ficaram de fora.\n\nAbrir no jogo é uma tentativa: ponha o '
-    'arquivo na pasta Replay do jogo e conte se abriu.': (
-        'Copy saved with %d packets; %d that only the network brings were left out.\n\nOpening it in the game is an '
-        "attempt: put the file in the game's Replay folder and tell us whether it opened.",
-        'Copia guardada con %d paquetes; %d que solo trae la red quedaron fuera.\n\nAbrirla en el juego es un '
-        'intento: pon el archivo en la carpeta Replay del juego y cuenta si se abrió.'),
+    'Cópia salva com %d pacotes; %d que só a rede traz ficaram de fora.\n\nPara assistir no jogo, ponha o arquivo '
+    'na pasta Replay do jogo.': (
+        'Copy saved with %d packets; %d that only the network brings were left out.\n\nTo watch it in the game, put '
+        "the file in the game's Replay folder.",
+        'Copia guardada con %d paquetes; %d que solo trae la red quedaron fuera.\n\nPara verla en el juego, pon el '
+        'archivo en la carpeta Replay del juego.'),
     'Captura de rede': ('Network capture', 'Captura de red'),
     'Nenhuma sessão de jogo encontrada nessa captura.': ('No game session found in that capture.',
                                                          'Ninguna sesión de juego encontrada en esa captura.'),
@@ -6096,4 +6190,351 @@ CATALOG.update({
     "entregar": ("turn in", "entregar"),
     "Missões para entregar": ("Quests to turn in", "Misiones para entregar"),
     "para entregar": ("to turn in", "para entregar"),
+})
+
+
+# depois da 2.4.0: a janela de busca dos sons da pasta, a janela das sessões de rede, uma transformação por monstro
+CATALOG.update({
+    "Sons da pasta": ("Sounds in the folder", "Sonidos de la carpeta"),
+    "Digite um pedaço do nome do som:": ("Type part of the sound's name:", "Escribe parte del nombre del sonido:"),
+    "A pasta de sons não tem nenhum .wav ou .mp3 de até 10 MB.": (
+        "The sounds folder has no .wav or .mp3 of up to 10 MB.",
+        "La carpeta de sonidos no tiene ningún .wav o .mp3 de hasta 10 MB."),
+    "%s de %s sons · duplo clique escolhe · espaço toca": ("%s of %s sounds · double-click picks · space plays",
+                                                         "%s de %s sonidos · doble clic elige · espacio reproduce"),
+    "Escolher um som da pasta (%s)…": ("Pick a sound from the folder (%s)…", "Elegir un sonido de la carpeta (%s)…"),
+    "Escolher da pasta (%s)…": ("Pick from the folder (%s)…", "Elegir de la carpeta (%s)…"),
+    "Todas as sessões…": ("All sessions…", "Todas las sesiones…"),
+    "Sessões de rede": ("Network sessions", "Sesiones de red"),
+    "Abrir sessão de rede…": ("Open network session…", "Abrir sesión de red…"),
+    "As sessões que a captura de rede gravou. Duplo clique abre a sessão no widget.": (
+        "The sessions the network capture recorded. Double-click opens the session in the widget.",
+        "Las sesiones que grabó la captura de red. Doble clic abre la sesión en el widget."),
+    "Mostrar também as sessões sem atividade": ("Also show the sessions with no activity",
+                                                "Mostrar también las sesiones sin actividad"),
+    "Mostrar também as sessões sem atividade (%d)": ("Also show the sessions with no activity (%d)",
+                                                     "Mostrar también las sesiones sin actividad (%d)"),
+    "Lendo as sessões…": ("Reading the sessions…", "Leyendo las sesiones…"),
+    "Nenhuma sessão gravada ainda. Elas aparecem aqui quando a captura de rede grava o jogo.": (
+        "No recorded session yet. They show up here when the network capture records the game.",
+        "Ninguna sesión grabada aún. Aparecen aquí cuando la captura de red graba el juego."),
+    "%d de %d sessões": ("%d of %d sessions", "%d de %d sesiones"),
+    "Abrir no widget": ("Open in the widget", "Abrir en el widget"),
+    "Transformação de uma carta ou item ao atacar: o efeito é o do item. Vem de: %s": (
+        "Transformation from a card or item when attacking: the effect is the item's. Comes from: %s",
+        "Transformación de una carta u objeto al atacar: el efecto es el del objeto. Viene de: %s"),
+})
+
+# 2.5.0-teste7: a faixa aberta de cada linha das abas Habilidades e XP, os presentes da aba Dano, o melhor mapa do item
+CATALOG.update({
+    "Ainda sem golpes desta habilidade nesta visão.": ("No hits of this skill in this view yet.",
+                                                       "Aún sin golpes de esta habilidad en esta vista."),
+    "Nenhum golpe com dano até agora.": ("No damaging hit so far.", "Ningún golpe con daño hasta ahora."),
+    "Média %s · maior %s": ("Average %s · highest %s", "Media %s · mayor %s"),
+    "menor %s": ("lowest %s", "menor %s"),
+    "1 uso": ("1 use", "1 uso"),
+    "%s usos": ("%s uses", "%s usos"),
+    "1 a cada %s s": ("1 every %s s", "1 cada %s s"),
+    "%s alvos por uso": ("%s targets per use", "%s objetivos por uso"),
+    "críticos %s": ("crits %s", "críticos %s"),
+    "erros %s (%s)": ("misses %s (%s)", "fallos %s (%s)"),
+    "%s hits por golpe": ("%s hits per strike", "%s hits por golpe"),
+    "conjuração %s s": ("casting %s s", "lanzamiento %s s"),
+    "Mais dano em %s (%s)": ("Most damage on %s (%s)", "Más daño en %s (%s)"),
+    "%s/s enquanto usa": ("%s/s while using it", "%s/s mientras la usa"),
+    "Somando os golpes…": ("Adding up the hits…", "Sumando los golpes…"),
+    "O ritmo aparece depois de 1 minuto de gravação.": ("The pace shows up after 1 minute of recording.",
+                                                        "El ritmo aparece tras 1 minuto de grabación."),
+    "Últimos %d min: %s": ("Last %d min: %s", "Últimos %d min: %s"),
+    "▲ %s acima da média": ("▲ %s above the average", "▲ %s por encima de la media"),
+    "▼ %s abaixo da média": ("▼ %s below the average", "▼ %s por debajo de la media"),
+    "≈ na média": ("≈ on the average", "≈ en la media"),
+    "Melhor trecho de %d min: %s": ("Best %d-min stretch: %s", "Mejor tramo de %d min: %s"),
+    "Caçando %s de %s · pausas: %s": ("Hunting %s out of %s · breaks: %s", "Cazando %s de %s · pausas: %s"),
+    "Caçando o tempo todo (%s)": ("Hunting the whole time (%s)", "Cazando todo el tiempo (%s)"),
+    "Neste ritmo: um nível a cada %s": ("At this pace: a level every %s", "A este ritmo: un nivel cada %s"),
+    "Ainda sem XP nesta visão.": ("No XP in this view yet.", "Aún sin XP en esta vista."),
+    "missões": ("quests", "misiones"),
+    "De onde veio: %s": ("Where it came from: %s", "De dónde vino: %s"),
+    "Mais XP: %s": ("Most XP: %s", "Más XP: %s"),
+    "Média por abate: %s · %s abates com XP": ("Average per kill: %s · %s kills with XP",
+                                              "Media por muerte: %s · %s muertes con XP"),
+    "O nível %d pede %s de XP": ("Level %d takes %s XP", "El nivel %d pide %s de XP"),
+    "A previsão aparece com 10 min de farm ou 1% do nível.": (
+        "The forecast shows up with 10 min of farming or 1% of the level.",
+        "La previsión aparece con 10 min de farmeo o el 1% del nivel."),
+    "Faltam %s de XP (%s do nível)": ("%s XP to go (%s of the level)", "Faltan %s de XP (%s del nivel)"),
+    "Sem abates com XP nos últimos 10 min: sem previsão agora.": (
+        "No kills with XP in the last 10 min: no forecast right now.",
+        "Sin muertes con XP en los últimos 10 min: sin previsión ahora."),
+    "Sobe por volta das %s": ("Levels up around %s", "Sube hacia las %s"),
+    "Pelo ritmo da sessão inteira: %s · a previsão usa os últimos 10 min": (
+        "At the whole session's pace: %s · the forecast uses the last 10 min",
+        "Al ritmo de la sesión entera: %s · la previsión usa los últimos 10 min"),
+    "Cerca de %s abates como os de agora": ("About %s kills like the current ones",
+                                            "Unas %s muertes como las de ahora"),
+    "1 morte sem seguro já descontada": ("1 death without insurance already deducted",
+                                         "1 muerte sin seguro ya descontada"),
+    "%d mortes sem seguro já descontadas": ("%d deaths without insurance already deducted",
+                                            "%d muertes sin seguro ya descontadas"),
+    "Nenhum abate seu nesta visão.": ("No kill of yours in this view.", "Ninguna muerte tuya en esta vista."),
+    "outros %s": ("others %s", "otros %s"),
+    "Últimos %d min: %s/min · média %s/min": ("Last %d min: %s/min · average %s/min",
+                                             "Últimos %d min: %s/min · media %s/min"),
+    "Melhor minuto: %d abates · %d tipos de monstro": ("Best minute: %d kills · %d monster types",
+                                                      "Mejor minuto: %d muertes · %d tipos de monstruo"),
+    "%s sem XP conhecida: %s": ("%s with no known XP: %s", "%s sin XP conocida: %s"),
+    "%s de %s de XP neste nível": ("%s of %s XP in this level", "%s de %s de XP en este nivel"),
+    "Subiu 1 nível nesta gravação: %d → %d": ("Went up 1 level in this recording: %d → %d",
+                                              "Subió 1 nivel en esta grabación: %d → %d"),
+    "Subiu %d níveis nesta gravação: %d → %d": ("Went up %d levels in this recording: %d → %d",
+                                                "Subió %d niveles en esta grabación: %d → %d"),
+    "Nenhuma subida de nível nesta gravação.": ("No level-up in this recording.",
+                                                "Ninguna subida de nivel en esta grabación."),
+    "Nível máximo da classe: %d": ("Class's maximum level: %d", "Nivel máximo de la clase: %d"),
+    "Dos seus abates: %s (%s)": ("From your kills: %s (%s)", "De tus muertes: %s (%s)"),
+    "Do grupo à vista: %s · longe da tela: %s": ("From the party in sight: %s · off screen: %s",
+                                                "Del grupo a la vista: %s · lejos de la pantalla: %s"),
+    "Membros do grupo neste mapa agora: %d": ("Party members on this map now: %d",
+                                              "Miembros del grupo en este mapa ahora: %d"),
+    "Sem abate à vista: %s · prêmios de NPC e outras fontes": (
+        "With no kill in sight: %s · NPC rewards and other sources",
+        "Sin muerte a la vista: %s · premios de NPC y otras fuentes"),
+    "%s: XP ainda não conhecida": ("%s: XP not known yet", "%s: XP aún no conocida"),
+    "%d entregas · as últimas:": ("%d turn-ins · the latest:", "%d entregas · las últimas:"),
+    "Bônus de MVP aos %s: %s de XP": ("MVP bonus at %s: %s XP", "Bono de MVP a los %s: %s de XP"),
+    "%d s": ("%d s", "%d s"),
+    "O valor é o do jogo, antes dos bônus da conta.": ("The value is the game's, before the account's bonuses.",
+                                                       "El valor es el del juego, antes de los bonos de la cuenta."),
+    "Missão entregue ou sem progresso nesta gravação.": ("Quest turned in or with no progress in this recording.",
+                                                         "Misión entregada o sin progreso en esta grabación."),
+    "Objetivo %d": ("Objective %d", "Objetivo %d"),
+    "Pronta: é só entregar.": ("Ready: just turn it in.", "Lista: solo falta entregarla."),
+    "Os objetivos conhecidos estão completos.": ("The known objectives are complete.",
+                                                 "Los objetivos conocidos están completos."),
+    "No ritmo dos últimos %d min: cerca de %s": ("At the pace of the last %d min: about %s",
+                                                "Al ritmo de los últimos %d min: unos %s"),
+    "Sem abates dela nos últimos %d min para prever.": ("No kills for it in the last %d min to forecast.",
+                                                        "Sin muertes de ella en los últimos %d min para prever."),
+    "Recompensa sem bônus: %s de XP": ("Reward without bonuses: %s XP", "Recompensa sin bonos: %s de XP"),
+    "Recompensa de XP ainda não conhecida.": ("XP reward not known yet.", "Recompensa de XP aún no conocida."),
+    "A XP destas missões fica fora da estimativa.": ("The XP of these quests stays out of the estimate.",
+                                                     "La XP de estas misiones queda fuera de la estimación."),
+    "A XP exata entre esta gravação e a seguinte.": ("The exact XP between this recording and the next one.",
+                                                     "La XP exacta entre esta grabación y la siguiente."),
+    "O jogo diz quanto falta para o nível no começo de cada gravação: a diferença entre duas seguidas é a XP real "
+    "do período.": (
+        "The game tells how much is left for the level at the start of each recording: the difference between two "
+        "in a row is the real XP of the period.",
+        "El juego dice cuánto falta para el nivel al empezar cada grabación: la diferencia entre dos seguidas es "
+        "la XP real del período."),
+    "Este mapa ainda não tem a XP medida.": ("This map has no measured XP yet.",
+                                             "Este mapa aún no tiene la XP medida."),
+    "Pare a gravação depois de 10 min de farm e comece outra em seguida: duas gravações seguidas dão a XP exata e "
+    "acertam a previsão.": (
+        "Stop the recording after 10 min of farming and start another right away: two recordings in a row give "
+        "the exact XP and fix the forecast.",
+        "Para la grabación tras 10 min de farmeo y empieza otra enseguida: dos grabaciones seguidas dan la XP "
+        "exacta y ajustan la previsión."),
+    "O modo escolhido na aba XP não é o automático.": ("The mode picked in the XP tab is not the automatic one.",
+                                                       "El modo elegido en la pestaña XP no es el automático."),
+    "O automático daria %s; o modo escolhido dá %s.": ("The automatic one would give %s; the picked mode gives %s.",
+                                                       "El automático daría %s; el modo elegido da %s."),
+    "Para trocar: análise › aba XP › Modo.": ("To change it: analysis › XP tab › Mode.",
+                                              "Para cambiarlo: análisis › pestaña XP › Modo."),
+    "Melhor mapa: %s": ("Best map: %s", "Mejor mapa: %s"),
+    "Melhor mapa: só este tem mil abates no seu histórico": (
+        "Best map: only this one has a thousand kills in your history",
+        "Mejor mapa: solo este tiene mil muertes en tu historial"),
+    "Este é o seu melhor mapa · 2º: %s": ("This is your best map · 2nd: %s", "Este es tu mejor mapa · 2.º: %s"),
+    "Melhores mapas no seu histórico (itens por hora): %s": ("Best maps in your history (items per hour): %s",
+                                                            "Mejores mapas en tu historial (objetos por hora): %s"),
+    "Melhores mapas no seu histórico (taxa por abate): %s": ("Best maps in your history (rate per kill): %s",
+                                                            "Mejores mapas en tu historial (tasa por muerte): %s"),
+    "Aba Dano: listar quem está presente sem causar dano": (
+        "Damage tab: list who is present without dealing damage",
+        "Pestaña Daño: listar a quien está presente sin causar daño"),
+    "presente": ("present", "presente"),
+})
+
+# 2.5.0-teste7: indícios de trapaça (beta) na faixa do jogador da aba Dano
+CATALOG.update({
+    "Indícios de trapaça (beta)": ("Signs of cheating (beta)", "Indicios de trampa (beta)"),
+    "Tela sempre (Bot)": ("Always teleports (Bot)", "Siempre se teletransporta (Bot)"),
+    "Bot": ("Bot", "Bot"),
+    "Indícios (beta)": ("Signs (beta)", "Indicios (beta)"),
+    "autopot": ("autopot", "autopot"),
+    "macro em loop": ("looping macro", "macro en bucle"),
+    "loot na hora": ("instant loot", "loot al instante"),
+    "autopot (reação)": ("autopot (reaction)", "autopot (reacción)"),
+    "autopot (cura)": ("autopot (cure)", "autopot (cura)"),
+    # as faixas da XP por minuto, por hora, do próximo nível e dos abates (teste8)
+    "Melhor minuto: %s (aos %d min)": ("Best minute: %s (at %d min)", "Mejor minuto: %s (a los %d min)"),
+    "minutos sem XP: %d de %d": ("minutes with no XP: %d of %d", "minutos sin XP: %d de %d"),
+    "Metade dos minutos: de %s a %s": ("Half of the minutes: from %s to %s",
+                                       "La mitad de los minutos: de %s a %s"),
+    "A conta: %s abates/min × %s por abate": ("The math: %s kills/min × %s per kill",
+                                              "La cuenta: %s muertes/min × %s por muerte"),
+    "Neste mapa com esta classe, 1 sessão": ("On this map with this class, 1 session",
+                                             "En este mapa con esta clase, 1 sesión"),
+    "Neste mapa com esta classe, %d sessões": ("On this map with this class, %d sessions",
+                                               "En este mapa con esta clase, %d sesiones"),
+    "Neste mapa, 1 sessão de outra classe": ("On this map, 1 session of another class",
+                                             "En este mapa, 1 sesión de otra clase"),
+    "Neste mapa, %d sessões de outras classes": ("On this map, %d sessions of other classes",
+                                                 "En este mapa, %d sesiones de otras clases"),
+    "média %s · melhor %s": ("average %s · best %s", "media %s · mejor %s"),
+    "esta é a melhor": ("this one is the best", "esta es la mejor"),
+    "esta: ▲ %s acima da média": ("this one: ▲ %s above the average", "esta: ▲ %s por encima de la media"),
+    "esta: ▼ %s abaixo da média": ("this one: ▼ %s below the average", "esta: ▼ %s por debajo de la media"),
+    "%dª %s": ("hour %d %s", "%dª %s"),
+    "(em %d min)": ("(in %d min)", "(en %d min)"),
+    "Hora a hora: %s": ("Hour by hour: %s", "Hora a hora: %s"),
+    "De 10 em 10 min: %s": ("Every 10 min: %s", "Cada 10 min: %s"),
+    "%s do tempo parado": ("%s of the time standing still", "%s del tiempo quieto"),
+    "%s do tempo andando": ("%s of the time walking", "%s del tiempo caminando"),
+    "%s do tempo morto": ("%s of the time dead", "%s del tiempo muerto"),
+    "%s dos abates de um monstro por vez": ("%s of the kills one monster at a time",
+                                            "%s de las muertes de un monstruo a la vez"),
+    "O que segura o ritmo: %s": ("What holds the pace back: %s", "Lo que frena el ritmo: %s"),
+    "Ritmo cheio: %s do tempo batendo": ("Full pace: %s of the time fighting", "Ritmo pleno: %s del tiempo golpeando"),
+    "Batendo": ("Fighting", "Golpeando"),
+    "Morto": ("Dead", "Muerto"),
+    "Se você mantiver o ritmo dos últimos %d min: %s até o nível %d": (
+        "If you keep the pace of the last %d min: %s to level %d",
+        "Si mantienes el ritmo de los últimos %d min: %s hasta el nivel %d"),
+    "sobe por volta das %s": ("levels up around %s", "sube hacia las %s"),
+    "Pelo ritmo da sessão inteira: %s": ("At the whole session's pace: %s", "Al ritmo de toda la sesión: %s"),
+    "Tá tentando procar milagre de %s LOL?": ("Trying to trigger a %s miracle, LOL?",
+                                                "¿Intentando provocar un milagro de %s, LOL?"),
+    "Poderia ser pior, só que não.": ("It could be worse. Except it couldn't.", "Podría ser peor, solo que no."),
+    "Vão te chutar do grupo.": ("They're going to kick you from the party.", "Te van a echar del grupo."),
+    "Ritmo de passeio: coitado do seu grupo.": ("A stroll: your poor party.", "Ritmo de paseo: pobre de tu grupo."),
+    "Ok. O papo tá bom pelo menos?": ("OK. Is the chat good, at least?", "Ok. ¿Al menos la charla está buena?"),
+    "Salvando a XP do grupo.": ("Saving the party's XP.", "Salvando la XP del grupo."),
+    "Se você sair o Cardeal chora.": ("If you leave, the Cardinal cries.", "Si te vas, el Cardenal llora."),
+    "Farmando fofo, fofinho.": ("Farming softly, oh so softly.", "Farmeando suave, suavecito."),
+    "Ainda não impressiona, mas aceitável.": ("Not impressive yet, but acceptable.",
+                                              "Todavía no impresiona, pero aceptable."),
+    "Corre Forrest, corre.": ("Run, Forrest, run.", "Corre, Forrest, corre."),
+    "Tá, mas e as namoradinhas?": ("OK, but what about the girlfriends?", "Vale, ¿y las noviecitas?"),
+    "Ainda sem outras sessões deste mapa no histórico.": ("No other sessions of this map in the history yet.",
+                                                          "Aún sin otras sesiones de este mapa en el historial."),
+    "Melhor minuto: %d abates": ("Best minute: %d kills", "Mejor minuto: %d muertes"),
+    "Últimos %d min: %s/min": ("Last %d min: %s/min", "Últimos %d min: %s/min"),
+    "levanta na hora": ("stands up instantly", "se levanta al instante"),
+    "no-delay": ("no-delay", "no-delay"),
+    "auto-target": ("auto-target", "auto-target"),
+    "Apagar os indícios guardados…": ("Clear the stored signs…", "Borrar los indicios guardados…"),
+    "Apagar os indícios guardados de %d personagens? A contagem recomeça do zero.": (
+        "Clear the stored signs of %d characters? The count starts over from zero.",
+        "¿Borrar los indicios guardados de %d personajes? El conteo empieza de cero."),
+})
+
+# 2.5.0-teste8: os avisos dos jogos abertos (venda na loja, Rodex, mensagem particular)
+CATALOG.update({
+    "Avisos dos jogos abertos": ("Alerts from the open games", "Avisos de los juegos abiertos"),
+    "Venda na loja": ("Sale in the shop", "Venta en la tienda"),
+    "Carta não lida no Rodex": ("Unread mail in Rodex", "Carta sin leer en el Rodex"),
+    "Mensagem particular": ("Private message", "Mensaje privado"),
+    "%s (só com a leitura pela rede)": ("%s (network reading only)", "%s (solo con la lectura por la red)"),
+    "1 item": ("1 item", "1 objeto"),
+    "%s vendeu %s por %s z": ("%s sold %s for %s z", "%s vendió %s por %s z"),
+    "%s vendeu %d itens em %d vendas por %s z": ("%s sold %d items in %d sales for %s z",
+                                                 "%s vendió %d objetos en %d ventas por %s z"),
+    "%s: carta não lida no Rodex": ("%s: unread mail in Rodex", "%s: carta sin leer en el Rodex"),
+    "%s recebeu uma mensagem particular": ("%s got a private message", "%s recibió un mensaje privado"),
+    "%s recebeu %d mensagens particulares": ("%s got %d private messages", "%s recibió %d mensajes privados"),
+    "%s recebeu de %s: %s": ("%s got from %s: %s", "%s recibió de %s: %s"),
+    "Últimos avisos": ("Latest alerts", "Últimos avisos"),
+    "Nenhum aviso ainda": ("No alerts yet", "Ningún aviso todavía"),
+    "Os avisos vêm de todos os jogos abertos, não só do personagem seguido": (
+        "Alerts come from every open game, not only the followed character",
+        "Los avisos vienen de todos los juegos abiertos, no solo del personaje seguido"),
+})
+
+# 2.5.0-teste8: o chefe em tempo real nos efeitos acompanhados
+CATALOG.update({
+    "Chefe": ("Boss", "Jefe"),
+    "Skill do chefe": ("Boss skill", "Habilidad del jefe"),
+    "HP do chefe": ("Boss HP", "HP del jefe"),
+    "Precisão necessária do chefe": ("Hit needed against the boss", "Precisión necesaria contra el jefe"),
+    "Chance de crítico no chefe": ("Critical chance on the boss", "Probabilidad de crítico en el jefe"),
+    "conjurando": ("casting", "conjurando"),
+    "Precisão necessária": ("Hit needed", "Precisión necesaria"),
+    "Chance de crítico": ("Critical chance", "Prob. de crítico"),
+    "até %s": ("up to %s", "hasta %s"),
+    "? · %s de dano": ("? · %s damage", "? · %s de daño"),
+    "%d · acerto %d%%": ("%d · hit chance %d%%", "%d · acierto %d%%"),
+})
+
+# 2.5.0-teste8: o checklist de efeitos num chefe
+CATALOG.update({
+    "Checklist": ("Checklist", "Checklist"),
+    "Completo!": ("Complete!", "¡Completo!"),
+    "Sem som": ("No sound", "Sin sonido"),
+    "À esquerda fica o gatilho: o chefe, ou a skill sua, que abre o checklist. À direita ficam os efeitos que o "
+    "checklist cobra. Escolha primeiro o gatilho e depois os efeitos dele. Quando a luta contra o chefe começa, ou "
+    "quando você usa a skill, o cartão aparece no widget e cada efeito fica marcado enquanto está ativo.": (
+        "On the left is the trigger: the boss, or the skill of yours, that opens the checklist. On the right are the "
+        "effects the checklist asks for. Pick the trigger first and then its effects. When the fight against the "
+        "boss starts, or when you use the skill, the card shows up on the widget and each effect stays ticked while "
+        "it is active.",
+        "A la izquierda está el disparador: el jefe, o la skill tuya, que abre el checklist. A la derecha están los "
+        "efectos que el checklist exige. Elige primero el disparador y después sus efectos. Cuando empieza la pelea "
+        "contra el jefe, o cuando usas la skill, la tarjeta aparece en el widget y cada efecto queda marcado "
+        "mientras está activo."),
+    "Tipo de gatilho:": ("Trigger type:", "Tipo de disparador:"),
+    "1. Gatilho (o que abre o checklist)": ("1. Trigger (what opens the checklist)",
+                                            "1. Disparador (lo que abre el checklist)"),
+    "2. Efeitos cobrados (escolha o gatilho primeiro)": ("2. Effects asked for (pick the trigger first)",
+                                                         "2. Efectos exigidos (elige primero el disparador)"),
+    "2. Efeitos que o checklist cobra": ("2. Effects the checklist asks for", "2. Efectos que el checklist exige"),
+    "Gatilho": ("Trigger", "Disparador"),
+    "Skill usada por você": ("Skill used by you", "Skill usada por ti"),
+    "Fica aberto por:": ("Stays open for:", "Queda abierto por:"),
+    "Manter aberto depois de completar": ("Keep open after it is complete", "Mantener abierto después de completar"),
+    "em você": ("on you", "en ti"),
+    "Skill: %s": ("Skill: %s", "Skill: %s"),
+    "Comece pelo gatilho: escolha uma skill na lista da esquerda.": (
+        "Start with the trigger: pick a skill in the list on the left.",
+        "Empieza por el disparador: elige una skill en la lista de la izquierda."),
+    "Ao usar %s: %s": ("On using %s: %s", "Al usar %s: %s"),
+    "Efeito:": ("Effect:", "Efecto:"),
+    "Som ao marcar:": ("Sound on tick:", "Sonido al marcar:"),
+    "Som ao completar:": ("Sound when complete:", "Sonido al completar:"),
+    "Mostrar este checklist": ("Show this checklist", "Mostrar este checklist"),
+    "Remover checklist": ("Remove checklist", "Quitar checklist"),
+    "Pôr no checklist": ("Add to the checklist", "Poner en el checklist"),
+    "Tirar do checklist": ("Take off the checklist", "Quitar del checklist"),
+    "Efeitos": ("Effects", "Efectos"),
+    "desligado": ("off", "apagado"),
+    "Seus checklists (%d)": ("Your checklists (%d)", "Tus checklists (%d)"),
+    "Comece pelo gatilho: escolha um chefe na lista da esquerda.": (
+        "Start with the trigger: pick a boss in the list on the left.",
+        "Empieza por el disparador: elige un jefe en la lista de la izquierda."),
+    "Checklist de %s: %s": ("Checklist for %s: %s", "Checklist de %s: %s"),
+    "%s ainda não tem efeitos: escolha na lista da direita.": (
+        "%s has no effects yet: pick them in the list on the right.",
+        "%s todavía no tiene efectos: elígelos en la lista de la derecha."),
+    "Prévia: checklist (exemplo)": ("Preview: checklist (example)", "Vista previa: checklist (ejemplo)"),
+    "Checklist do chefe: cada efeito fica marcado enquanto está nele · botão direito: editar": (
+        "Boss checklist: each effect stays ticked while it is on the boss · right-click: edit",
+        "Checklist del jefe: cada efecto queda marcado mientras está en él · clic derecho: editar"),
+    "Fechar o checklist até a próxima luta": ("Close the checklist until the next fight",
+                                              "Cerrar el checklist hasta la próxima pelea"),
+    "Editar os checklists…": ("Edit the checklists…", "Editar los checklists…"),
+    "Fechar até a próxima luta": ("Close until the next fight", "Cerrar hasta la próxima pelea"),
+})
+
+# 2.5.0-teste11: o letreiro dos avisos dos jogos abertos e o HP do chefe que diz ser estimativa
+CATALOG.update({
+    "Letreiro: o aviso passa numa faixa acima do rodapé": ("Marquee: the alert scrolls on a band above the footer",
+                                                          "Letrero: el aviso pasa en una franja sobre el pie"),
+    "Exemplo: é assim que o aviso passa com o letreiro ligado": (
+        "Example: this is how the alert scrolls with the marquee on",
+        "Ejemplo: así pasa el aviso con el letrero activado"),
+    "é uma estimativa: o jogo não informa o HP dos monstros": (
+        "it is an estimate: the game does not report monster HP",
+        "es una estimación: el juego no informa el HP de los monstruos"),
 })

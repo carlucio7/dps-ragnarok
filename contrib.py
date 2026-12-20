@@ -4,12 +4,16 @@ Estimativa pelo efeito conhecido de cada um (fórmulas do rAthena e textos do pr
 golpe só onde o efeito vale (elemento, físico ou mágico, corpo a corpo): é quanto o dano daquele golpe cairia sem
 ele. Os efeitos de elemento do alvo (Vício Mágico, Pólen, Cinzas) somam na mesma parcela (100% + bônus) e dividem
 o ganho entre si; os outros multiplicam o dano à parte.
+
+Os buffs que somam com os atributos ou com os bônus dos equipamentos (os do Asceta das Almas, o Anel dos Nibelungos,
+Competentia, Religio e Benedictum) só são estimados nos golpes de quem gravou: dele o jogo mostra os atributos e os equipamentos (gearstats.Gauge).
 """
 
 import collections
 
 import analysis as an
 import dedoduro as dd
+import gearstats
 import meter
 from i18n import _
 
@@ -45,12 +49,84 @@ EFFECTS = {
     # Tools dá com a build de Mestre Celestial do usuário (Firmamento de fogo no Betelgeuse).
     920: ("given", _("≈ +0,6% no dano (ATQ e ATQM +10%; estimativa da calculadora com uma build de Mestre Celestial)"),
           lambda h, v, b: _mul(0.6) if h["phys"] or h["magic"] else None),
-    953: ("given", _("≈ +4,6% no dano (ATQ e ATQM +100; estimativa da calculadora com uma build de Mestre Celestial)"),
+    953: ("given", _("ATQ e ATQM +100: para quem gravou, pelos atributos e equipamentos dele; para os outros, "
+                     "≈ +4,6% (calculadora, build de Mestre Celestial)"),
           lambda h, v, b: _mul(4.6) if h["phys"] or h["magic"] else None),
-    1378: ("given", _("≈ +15% no dano no nível 5 (P.ATQ e S.ATQM +10 por nível; estimativa da calculadora com uma "
-                      "build de Mestre Celestial)"),
+    1378: ("given", _("P.ATQ e S.ATQM +10 por nível: para quem gravou, pelo P.ATQ ou S.ATQM dele na hora; para os "
+                      "outros, ≈ +15% no nível 5 (calculadora, build de Mestre Celestial)"),
            lambda h, v, b: _mul(15.1 * (v if v and 1 <= v <= 5 else 5) / 5.0) if h["phys"] or h["magic"] else None),
+    # "own": só nos golpes de quem gravou (a conta está em OWN); dos outros o jogo não mostra nem os atributos nem os
+    # equipamentos, e a Reencarnação, o Guerreiro e o Mago nem aparecem (pedido do usuário, 2026-12-16)
+    1357: ("own", _("P.ATQ +2 por nível, pelo P.ATQ na hora do golpe (só nos golpes de quem gravou)"), None),
+    1358: ("own", _("S.ATQM +2 por nível, pelo S.ATQM na hora do golpe (só nos golpes de quem gravou)"), None),
+    1359: ("own", _("+4% por nível contra Água, Vento, Terra, Fogo e Neutro, somado aos bônus dos equipamentos contra "
+                    "a propriedade (só nos golpes de quem gravou)"), None),
+    1365: ("own", _("até +25% no dano corpo a corpo, à distância e mágico, somado aos mesmos bônus dos equipamentos "
+                    "(só nos golpes de quem gravou)"), None),
+    meter.RING_EFST: ("own", _("dano físico racial ou dano mágico +20%, quando o Anel sorteia um deles, somado aos "
+                               "bônus dos equipamentos (só nos golpes de quem gravou)"), None),
+    # os do Cardeal (pedido do usuário, 2026-12-16)
+    1201: ("own", _("P.ATQ e S.ATQM +10 por nível, pelo P.ATQ ou S.ATQM na hora do golpe (só nos golpes de quem "
+                    "gravou)"), None),
+    1227: ("own", _("FEI +2 por nível, ou mais com o C.Mais do Cardeal: ATQM e S.ATQM no dano mágico (só nos golpes de "
+                    "quem gravou; sem contar o que o FEI soma na fórmula da habilidade)"), None),
+    1228: ("own", _("POD, CRV e CON +2 por nível, ou mais com o C.Mais do Cardeal: ATQ, P.ATQ e T.CRIT, e S.ATQM no dano "
+                    "mágico (só nos golpes de quem gravou; sem contar o que o POD soma na fórmula da habilidade)"), None),
 }
+
+
+def _blessing(g, t, info, v):
+    return g.trait(t, info, v if v and v > 5 else 10 * (v or 0))
+
+
+# a conta pelos atributos e equipamentos de quem gravou: efst -> função(medidor, t, golpe, val1) -> % ou None. Os
+# valores de val1 foram medidos nas gravações: o Guerreiro e a Bênção da Natureza mandam o próprio bônus (10, 50), o
+# Mago manda o nível (5 = +10), os Elementos e a Reencarnação mandam a porcentagem (20, 25)
+OWN = {953: lambda g, t, info, v: g.flat(t, info, 100),
+       1378: _blessing,
+       1357: lambda g, t, info, v: g.trait(t, info, v or 0) if info["phys"] else None,
+       1358: lambda g, t, info, v: g.trait(t, info, 2 * (v or 0)) if info["magic"] else None,
+       1359: lambda g, t, info, v: g.element_pct(t, info, v or 20),
+       1365: lambda g, t, info, v: g.reach(t, info, v or 25),
+       1201: lambda g, t, info, v: g.trait(t, info, 10 * (v or 5)),
+       1227: lambda g, t, info, v: g.religio(t, info, v),
+       1228: lambda g, t, info, v: g.benedictum(t, info, v),
+       meter.RING_EFST: lambda g, t, info, v: g.ring(t, info, v)}
+
+
+class _Own:
+    """O ganho dos efeitos de OWN nos golpes de quem gravou (o medidor só é montado no primeiro que precisar)."""
+
+    def __init__(self, c, x, key, boss):
+        self.c, self.key, self.boss, self._gauge = c, key, boss, None
+
+    def gain(self, efst, h, info, v):
+        """("mul", %) ou None."""
+        if h.src != self.c.me or h.raw != h.src or not (info["phys"] or info["magic"]):
+            return None
+        if self._gauge is None:
+            gearstats.start()
+            e = self.c.entities.get(self.key)
+            el = dd.boss_element(self.c, self.key)
+            self._gauge = gearstats.Gauge(self.c, e.job if e else 0, el[0] if el else None, self.boss)
+        pct = OWN[efst](self._gauge, h.t, info, v)
+        return _mul(pct) if pct and pct > 0 else None
+
+
+def waiting():
+    """A lista de itens do jogo (os bônus dos equipamentos) ainda está carregando?"""
+    return gearstats.loading()
+
+
+def _gain(own, efst, fn, h, info, v, boss):
+    """O que um efeito fez num golpe: pela conta de quem gravou quando dá, ou pela regra fixa."""
+    if efst in OWN:
+        got = own.gain(efst, h, info, v)
+        if got is not None or fn is None:
+            return got
+    return fn(info, v, boss) if fn is not None else None
+
+
 NAME = {1142: None}          # nomes vêm de meter.status_name (com o nome do simulador, ex.: Cometa)
 
 # Áreas no chão do Mestre Elemental. O replay não traz status de quem está em cima: vale a posição de cada um no
@@ -162,7 +238,8 @@ def classify(x, h):
     el = dd.hit_element(h.skill)
     if el == "Weapon":
         el = dd.weapon_element(x, h.src, h.t) if h.raw == h.src else None
-    return dict(phys=kind == "W", magic=kind == "M", short=kind == "W" and melee(h.skill), el=el)
+    return dict(phys=kind == "W", magic=kind == "M", short=kind == "W" and melee(h.skill), el=el,
+                crit=bool(h.crit))
 
 
 def _spans(c, aid, efst):
@@ -222,7 +299,7 @@ def fight(c, key, rng=None, player=None):
     Devolve (linhas, dano total considerado)."""
     if not any(h.out and h.dst == key and an._in(rng, h.t) for h in c.hits):
         return [], 0
-    x = dd.Ctx(c, key, rng)
+    x = dd.Ctx(c, key, rng, judge=True)       # sem o fim em que o grupo já não lutava: ele derrubava o tempo ativo
     e = c.entities.get(key)
     boss = bool(e and (e.boss or c.is_mvp(key)))
     hits = [h for h in x.hits if player is None or h.src == player]
@@ -244,19 +321,22 @@ def fight(c, key, rng=None, player=None):
         return next((v for s, e_, v, _w in given[k] if s <= t < e_), False)
     lex_hits = lex_consumed(c, x)
     live = live_areas(c, x)
+    own = _Own(c, x, key, boss)
     for h in hits:
         if h.dmg <= 0:
             continue
         info = classify(x, h)
         ele, mul = {}, {}
         for efst, (where, _rule, fn) in EFFECTS.items():
-            if where == "given":
+            if where == "own" and h.src != c.me:
+                continue
+            if where in ("given", "own"):
                 v = given_on(h.src, efst, h.t)
             else:
                 v = active(h.dst_raw if where == "boss" else h.src, efst, h.t)
             if v is False:
                 continue
-            r = fn(info, v, boss)
+            r = _gain(own, efst, fn, h, info, v, boss)
             if r is None:
                 continue
             (ele if r[0] == "ele" else mul)[efst] = r[1]
@@ -282,18 +362,22 @@ def fight(c, key, rng=None, player=None):
         where = EFFECTS[efst][0] if efst in EFFECTS else "boss"
         if where == "boss":
             on = [(s, e_) for p in x.phases for s, e_, _v in _spans(c, p["aid"], efst)]
+        elif where == "own":                # só de quem gravou: com outro jogador escolhido, nada a estimar
+            on = ([(s, e_) for s, e_, _v, _w in given_spans(c, x, c.me, efst)] if player in (None, c.me) else [])
         elif where == "given":
             on = [(s, e_) for a in ([player] if player else x.party) for s, e_, _v, _w in given_spans(c, x, a, efst)]
         else:
             on = [(s, e_) for a in ([player] if player else x.party) for s, e_, _v in _spans(c, a, efst)]
         up = dd._total(dd._intersect(dd._merge(on), wins)) / float(win_ms) if on else 0.0
-        rule = EFFECTS[efst][1] if efst in EFFECTS else _("dobra o próximo golpe depois de cada uso: %d golpes dobrados") % n[efst]
+        rule = EFFECTS[efst][1] if efst in EFFECTS else _("dobra o próximo golpe depois de cada uso (golpes dobrados: %d)") % n[efst]
         if not on and not contrib[efst]:
             used = efst == dd.VOLCANIC_ASH and any(u[4] == dd.ASH_SKILL and x.start - 5000 <= u[0] <= x.end
                                                    for u in c.casts)
             if not used:
                 continue
             rule = _("usada, mas o status nunca apareceu no chefe: imune")
+        if where != "boss" and not up and not contrib[efst]:
+            continue            # um buff de outra hora da gravação
         if efst == LEX:
             up = None           # o status fica ligado na sequência inteira de Lex: "ativo" não diz nada aqui
         rows.append(dict(key=efst, efst=efst, name=effect_name(efst), where=where, rule=rule,
@@ -359,23 +443,69 @@ def appliers(c, x, efst):
 
 def given_spans(c, x, aid, efst):
     """[(início, fim, val1, quem deu)] de um buff que outro jogador põe em `aid` (Chuva de Mariscos, Despertar, Bênção
-    da Natureza): quem usou a skill que põe o buff logo antes de ele aparecer (de preferência nele); sem o uso à
-    vista, o único membro do grupo cuja classe tem a skill. Só fica o que veio de alguém do grupo."""
-    sk = _apply_skills(efst)
+    da Natureza, os do Asceta): quem usou a skill que põe o buff logo antes de ele aparecer (de preferência nele); sem
+    o uso à vista, o único membro do grupo cuja classe tem a skill. Só fica o que veio de alguém do grupo.
+
+    Um buff de grupo chega como um uso de cada membro nele mesmo, então o uso em si próprio só diz quem deu se a classe
+    dele tem a skill (o Despertar do Balaio de Gato e a Chuva de Mariscos iam para quem recebeu, não para o Animista).
+    No Anel dos Nibelungos, o val1 vira o bônus sorteado."""
+    sk, acts, casts, able, seen = _given_base(c, x, efst)
     party = set(x.party)
-    acts = sorted((u[0], u[2], u[3]) for u in c.uses if u[4] in sk)
-    able = [a for a in x.party if dd.JOB_SKILLS.get(dd.job_id(c, a), set()) & sk]
     before, after = APPLY_WINDOW
-    out = []
-    for s, e, v in _spans(c, aid, efst):
+
+    def giver(s):
         near = [(t, a, tgt) for t, a, tgt in acts if s - before <= t <= s + after]
-        on_him = [a for t, a, tgt in near if tgt == aid]
-        who = on_him[-1] if on_him else (near[-1][1] if near else None)
-        if who is None and len(able) == 1:
-            who = able[0]
+        for found in ([a for _t, a, tgt in near if tgt == aid and a != aid],
+                      [a for t, a in casts if s - before <= t <= s + after],
+                      [a for _t, a, tgt in near if tgt == aid and a in able],
+                      [a for _t, a, _g in near if a in able]):
+            if found:
+                return found[-1]
+        if len(able) == 1:
+            return able[0]
+        return near[-1][1] if near and not able else None
+    out = []
+    spans = _spans(c, aid, efst)
+    if efst == meter.RING_EFST:
+        spans = [(s, e, c.ring_val.get((aid, s))) for s, e, _v in spans]
+    if efst in GROUP_MS and aid != c.me:
+        # o status nos outros só chega para parte do grupo, e às vezes sem o fim (quem saiu da tela ficava "com
+        # Despertar" por minutos): o uso nele diz que recebeu, e o tempo é o do mesmo lançamento em quem mostrou o
+        # status (ou o da skill no nível máximo)
+        spans = [(s, min(e, s + GROUP_MS[efst]), v) for s, e, v in spans]
+        for t, _a, tgt in acts:
+            if tgt != aid or any(abs(s - t) <= 1000 for s, _e, _v in spans):
+                continue
+            ms = max([full for s, full in seen if abs(s - t) <= 1000], default=GROUP_MS[efst])
+            end = min([t + ms] + [d for d, _b in x.dead_at(aid) if d > t])
+            spans.append((t, end, None))
+        spans.sort(key=lambda sp: sp[:2])
+    for s, e, v in spans:
+        who = giver(s)
         if who in party:
             out.append((s, e, v, who))
     return out
+
+
+# buffs que o Animista lança no grupo todo: efst -> duração no nível máximo (Chuva de Mariscos, Despertar do Balaio de
+# Gato; medidas em gravações de 2026-12-14)
+GROUP_MS = {920: 180000, 953: 12000}
+
+
+def _given_base(c, x, efst):
+    """(skills, usos, conjurações, quem do grupo tem a skill, [(início, duração)] do status em quem mostrou) de um
+    buff dado por outro, uma vez por luta olhada."""
+    memo = x.__dict__.setdefault("given_memo", {})
+    got = memo.get(efst)
+    if got is None:
+        sk = _apply_skills(efst)
+        seen = []
+        if efst in GROUP_MS:
+            seen = [(s, min(e - s, GROUP_MS[efst])) for a, ef, s, e in c.statuses() if ef == efst]
+        got = memo[efst] = (sk, sorted((u[0], u[2], u[3]) for u in c.uses if u[4] in sk),
+                            sorted((u[0] + (u[5] or 0), u[2]) for u in c.casts if u[4] in sk),
+                            [a for a in x.party if dd.JOB_SKILLS.get(dd.job_id(c, a), set()) & sk], seen)
+    return got
 
 
 def credit(c, key, rng=None):
@@ -389,7 +519,7 @@ def credit(c, key, rng=None):
     import math
     if not any(h.out and h.dst == key and an._in(rng, h.t) for h in c.hits):
         return [], 0
-    x = dd.Ctx(c, key, rng)
+    x = dd.Ctx(c, key, rng, judge=True)
     e = c.entities.get(key)
     boss = bool(e and (e.boss or c.is_mvp(key)))
     boss_fx = {efst: appliers(c, x, efst) for efst, (where, _r, _f) in EFFECTS.items() if where == "boss"}
@@ -397,6 +527,7 @@ def credit(c, key, rng=None):
     lex_uses = sorted((u[0], u[2]) for u in c.uses if u[4] in LEX_SKILLS and u[3] in x.boss_aids)
     live = live_areas(c, x)
     me_spans = {}
+    mine = _Own(c, x, key, boss)
     own, via = collections.Counter(), collections.defaultdict(collections.Counter)
     total = 0
     for h in x.hits:
@@ -412,15 +543,17 @@ def credit(c, key, rng=None):
                     continue
                 who, v = on[-1]
             else:
+                if where == "own" and h.src != c.me:
+                    continue
                 k = (h.src, efst)
                 if k not in me_spans:           # "me": buff no próprio jogador (ex.: Investida do Engenheiro);
-                    me_spans[k] = (given_spans(c, x, h.src, efst) if where == "given"   # "given": quem deu
+                    me_spans[k] = (given_spans(c, x, h.src, efst) if where in ("given", "own")   # quem deu
                                    else [(s, e_, vv, h.src) for s, e_, vv in _spans(c, h.src, efst)])
                 on = next(((vv, w) for s, e_, vv, w in me_spans[k] if s <= h.t < e_), None)
                 if on is None:
                     continue
                 v, who = on
-            r = fn(info, v, boss)
+            r = _gain(mine, efst, fn, h, info, v, boss)
             if r is not None:
                 (ele if r[0] == "ele" else mul).append((efst, who, r[1]))
         ele += area_bonus(c, live, info, h)     # áreas no chão: o crédito vai para quem pôs a área

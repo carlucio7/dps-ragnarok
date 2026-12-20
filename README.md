@@ -25,6 +25,9 @@ Um widget que mostra o seu DPS e o ranking do grupo em tempo real, lendo a grava
 - **Caça de MVPs:** o minimapa mostra onde o MVP pode estar e onde você já olhou, e a tumba guarda a hora da morte para contar a volta dele.
 - **Histórico:** as sessões de farm, caça e produção ficam guardadas. Selecione várias para ver a soma, dê nomes, junte em grupos e compare os grupos.
 - **Mascote:** um modo do widget com a fome, a lealdade e os cronômetros do seu mascote.
+- **Detalhes de cada linha:** clique numa linha do widget para ver mais: os números de cada habilidade, o ritmo da XP com o histórico do mapa e o melhor mapa de cada item.
+- **Chefe em tempo real e checklist:** acompanhe o HP estimado do chefe, a precisão necessária e as skills dele, e monte um checklist de efeitos que se marca sozinho na luta.
+- **Indícios de trapaça (beta):** aponta jogadores com sinais de bot, macro em loop e no-delay, com a confiança crescendo a cada encontro.
 
 ### Como usar
 
@@ -62,6 +65,9 @@ A widget that shows your DPS and the party ranking in real time by reading the g
 - **MVP hunt:** the minimap shows where the MVP may be and where you already looked, and the tomb keeps the time of death to count down its return.
 - **History:** farm, hunt and production sessions are saved. Select several to see the total, name them, put them in groups and compare the groups.
 - **Pet:** a widget mode with your pet's hunger, loyalty and timers.
+- **Details on every row:** click a widget row to see more: the numbers of each skill, your XP pace with the map history and the best map for each item.
+- **Boss in real time and checklist:** follow the boss's estimated HP, the Hit you need and its skills, and build an effect checklist that ticks by itself during the fight.
+- **Signs of cheating (beta):** points out players with signs of a bot, a looping macro or no-delay, with confidence growing at every encounter.
 
 **How to use:** download the `.zip`, extract it and open `ReplayMaster.exe`. Start recording a replay in the game. Right-click the widget for options.
 
@@ -86,6 +92,9 @@ Un widget que muestra tu DPS y el ranking del grupo en tiempo real, leyendo la g
 - **Caza de MVPs:** el minimapa muestra dónde puede estar el MVP y dónde ya miraste, y la tumba guarda la hora de la muerte para contar su vuelta.
 - **Historial:** las sesiones de farm, caza y producción quedan guardadas. Selecciona varias para ver la suma, ponles nombre, júntalas en grupos y compara los grupos.
 - **Mascota:** un modo del widget con el hambre, la lealtad y los cronómetros de tu mascota.
+- **Detalles de cada línea:** haz clic en una línea del widget para ver más: los números de cada habilidad, el ritmo de la XP con el historial del mapa y el mejor mapa de cada objeto.
+- **Jefe en tiempo real y checklist:** sigue el HP estimado del jefe, la precisión necesaria y sus skills, y arma un checklist de efectos que se marca solo en la pelea.
+- **Indicios de trampa (beta):** señala jugadores con indicios de bot, macro en bucle y no-delay, con la confianza creciendo en cada encuentro.
 
 **Cómo usar:** descarga el `.zip`, extráelo y abre `ReplayMaster.exe`. Empieza a grabar un replay en el juego. Clic derecho en el widget para las opciones.
 

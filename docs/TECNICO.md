@@ -148,9 +148,300 @@ ranking** copia o ranking do recorte em texto (para colar no Discord/WhatsApp).
   cura de um efeito", com a fonte provável pelo status ativo no curado.
 - **Lex Aeterna:** cada uso da skill no chefe (ou o status ligando sem uso visto) dobra o próximo golpe com dano nele; o status desligando sem golpe visto descarta a Lex. Não dá para contar pelo status: com várias Lex por segundo, o jogo liga o status uma vez e só desliga no fim da sequência (`contrib.lex_consumed`).
 - **Dano creditado a cada jogador** (`contrib.credit`): cada golpe vira dano próprio (o golpe sem nenhum efeito estimado) mais o ganho, que é dividido entre os efeitos pelo log do multiplicador de cada um (os de elemento dividem o log da parcela deles pelo bônus de cada um), então nada conta duas vezes e tudo soma 100%. O ganho de um efeito no chefe vai para quem usou a skill que o põe até 4 s antes de ele aparecer; a Lex, para quem usou a última Lex antes do golpe que a gastou. Por isso a Lex creditada pode ser menor que o "Rendeu" dela, que é quanto o dano cairia só sem ela.
+- **Efeitos que somam com os equipamentos** (`gearstats.Gauge`): Talismã do Guerreiro, do Mago e dos Elementos, Reencarnação das Almas, o Anel dos Nibelungos (quando sai dano físico racial ou dano mágico), Competentia, Religio e Benedictum são calculados só nos golpes de quem gravou, porque o ganho depende dos atributos (P.ATQ, S.ATQM, ATQ, ATQM, que o jogo manda só para ele) e dos bônus dos equipamentos vestidos na hora do golpe (lidos dos textos do iteminfo do jogo, com cartas, encantamentos, opções aleatórias, refino, grau e conjuntos). O Despertar e a Bênção da Natureza usam a mesma conta em quem gravou e um valor fixo, da calculadora, nos outros. Religio e Benedictum dão 2 pontos por nível, e mais quando o Cardeal tem muito C.Mais: o pulo do ATQM (Religio) ou do ATQ (Benedictum) quando o buff liga, 5 por ponto, diz quantos foram (nas gravações, 10 e 12). O que POD e FEI somam no multiplicador de cada habilidade não entra. A parte da arma (`weapon_part`) separa o ATQ dos atributos, que não passa pelos bônus de raça, propriedade, tamanho e classe.
+- **Cartão do fim da luta** (`fightcard`): o seu dano e a sua parte (ou o dano do grupo, para quem quase não bateu), o maior golpe, o MVP, o prêmio, o que caiu e as mortes. Do Dedo Duro entram só os erros graves, até 2 tipos, com as pessoas do mesmo erro numa linha; o resto vira uma contagem.
 - **Comparar XP:** a outra gravação é a mesma pasta e o mesmo personagem (o id do
   personagem no cabeçalho), lida inteira numa thread; as duas usam a mesma lista de
   bônus.
+
+## Desenho do personagem: as cores do Doram
+
+As cores de cabelo e de roupa do Doram ficam numa pasta só dele no `data.grf`: `data\palette\도람족\머리` e
+`...\body` (`sprites.hair_pal`, `sprites.cloth_pal`). A roupa do Invocador usa o nome `묘족` (com carrinho,
+`고양이카트`), não o do sprite. Antes o programa procurava na pasta comum: a cor de roupa não existia lá e a de
+cabelo de mesmo número era a do humano, então a cabeça do Doram saía com as cores erradas.
+
+## Widget: a faixa aberta de cada linha
+
+O clique numa linha do widget abre uma faixa com mais informações (uma por vez; precisa de mais de 4 linhas visíveis):
+
+- **Aba Dano:** o jogador (desenho, nível, guilda, arma, visuais). Quem esteve à vista e não causou dano entra abaixo
+  de todos como "presente" (`ui_rowinfo.present`, de `Combat.pc_spans`: cada trecho em que o jogador esteve à vista e
+  como saiu — andou, morreu, deslogou, teleportou, ou quem grava mudou de mapa). A janela é a luta da visão ou, na
+  sessão inteira, desde que quem grava entrou no mapa. Desliga no menu (`show_present`).
+- **Aba Habilidades:** o ícone do jogo e os números da habilidade na visão (`rowinfo.SkillWatch`: média, maior e
+  menor golpe, usos e cadência, alvos por uso, críticos, erros, conjuração, o monstro que mais levou dano). Os golpes
+  são somados aos poucos: só os novos a cada olhada. O ícone é o arquivo com o nome interno da habilidade na pasta dos
+  ícones de item; a gravação traz o nome cortado em 23 letras, então vale o único arquivo que começa com ele
+  (`Bestiary.icon_file`).
+- **Aba XP:** cada linha tem a sua (`rowinfo.xp_lines`), e nenhuma repete a outra. "XP por minuto" fala dos minutos
+  (os últimos 10 contra a média, o melhor, os sem XP, a oscilação, a conta abates × XP de cada um; gráfico de 30 min).
+  "XP por hora" fala das horas (hora a hora, o histórico do mapa com a mesma classe, as pausas; gráfico em blocos de
+  10 min). As colunas do gráfico dividem a largura dele: com poucas (3 blocos numa sessão de meia hora) elas ficam
+  largas, em vez de finas num canto. "Até o próximo nível" diz de que ritmo a previsão depende ("Se você mantiver
+  o ritmo dos últimos 10 min..."), mostra onde foi o tempo desse trecho numa barra (batendo, andando, parado,
+  morto: `rowinfo.bands`, nas cores da Produtividade) e o que segura o ritmo. "Abates" traz o ritmo, um comentário
+  por ele (`rowinfo.kill_joke`, numa linha só dele), o histórico do mapa (a média e a melhor sessão), os monstros
+  e o melhor minuto. A estimativa é a que a aba já fez (`_xp_est`).
+  - **Onde foi o tempo** (`rowinfo.time_split`): o medidor guarda os instantes em que quem grava agiu, em duas
+    listas: `act_t` (golpe, habilidade, conjuração, item pego) e `hop_t` (as skills que só deslocam,
+    `meter.MOVE_SKILLS`: Teleporte, Portal, Recuar, Passo Etéreo, Corrida, Salto, Salto das Sombras, Propulsão
+    Traseira e Dianteira, Salto Etéreo, Pulo do Gato). Cada instante vale até o seguinte, se ele vem em até 3 s, ou
+    por 0,5 s: o da primeira lista é "batendo", o da segunda é "andando" (junto com o andar de verdade). Antes as
+    skills de deslocamento entravam como golpe: numa caça com 1.416 Passos Etéreos em 28,7 min a barra dizia
+    "Batendo 97%"; com a regra nova, 56% batendo e 41% andando.
+  - **Os comentários dos abates** (`rowinfo.kill_joke`; só com 30 abates, 3 min e pelo menos 100 abates por hora,
+    o que deixa de fora o suporte e quem ainda se prepara). O grupo tem degraus mais baixos, porque para mais para
+    esperar buffs. "Em grupo" é a divisão igual ligada com outro membro no mesmo mapa em metade da visão
+    (`rowinfo.in_group`, de `xp.party_now`).
+    - Solo, por minuto: menos de 20, "Tá tentando procar milagre de [classe] LOL?" ("procar" é de propósito, a gíria
+      dos jogadores); de 20 a 40, "Farmando fofo,
+      fofinho."; de 40 a 60, "Ainda não impressiona, mas aceitável."; de 60 a 80, "Corre Forrest, corre."; 80 ou
+      mais, "Tá, mas e as namoradinhas?".
+    - Em grupo, por minuto: menos de 10, "Vão te chutar do grupo." revezando com a do milagre a cada 3 min; de 10
+      a 20, "Ritmo de passeio: coitado do seu grupo."; de 20 a 30, "Ok. O papo tá bom pelo menos?"; de 30 a 50,
+      "Salvando a XP do grupo."; 50 ou mais, "Se você sair o Cardeal chora.".
+    - Nas classes que têm o Milagre (Mestre Estelar, Mestre Celestial, Mestre Taekwon) a frase do milagre seria ao
+      pé da letra: solo entra "Poderia ser pior, só que não." e em grupo ficam só as frases do grupo.
+- **Aba Drops:** a taxa de drop e, na última linha, o melhor mapa do item no histórico de quem joga
+  (`droprate.by_map`): só mapas com mil abates somados e o item; ordenados por itens por hora quando todo resumo tem
+  o tempo no mapa (os novos guardam `ms`; os antigos usam a duração do Histórico de farm repartida pelos abates),
+  senão pela taxa por abate. Na análise, a mesma lista fica embaixo de "Por item".
+
+O texto da faixa quebra de linha na largura que houver (`ui_rowinfo.flow`). Na aba XP a faixa cresce com o texto:
+a frase que não cabe desce de linha e a faixa pede ao widget as linhas de que precisa (`ui_rowinfo.want_slots`, até
+`rowinfo.MAX_SLOTS`); sem espaço no widget vale o corte com reticências, que mantém o começo de cada linha. Peso:
+nada é calculado sem uma faixa aberta; a aberta refaz a conta no máximo a cada 1 s (habilidade) ou 2 s (XP).
+
+## O chefe em tempo real
+
+Opcional: são linhas dos efeitos acompanhados (aba Cartões › Efeitos acompanhados, tipos "Chefe" e "Skill do
+chefe"), e sem nenhuma na lista o módulo não é chamado. As contas são do `bosslive.py`; quem mostra é o `cards.py`
+(contador, faixa fixa ou cartão, como qualquer efeito acompanhado). Só durante a gravação.
+
+- **O chefe da luta:** o MVP ou o chefe menor em que o grupo bateu por último (até 30 s atrás); MVP antes de chefe
+  menor. Monstro comum não entra.
+- **HP do chefe:** o jogo não manda a vida dos monstros (a LATAM não usa o pacote da barra de vida de monstro).
+  É uma estimativa, e a tela diz isso: na lista o efeito se chama "HP do chefe (estimado)" e as opções dele repetem
+  o aviso. A conta: vida cheia (`analysis.boss_hp`: a dificuldade deduzida, o Sentido, a base do jogo) menos o dano
+  visto, mais a regeneração e as curas conhecidas, acertada a cada leitura do servidor. Aparece com "~"; com "até"
+  quando a gravação pegou a luta em andamento; sem tabela e com o dano passando da vida da base, mostra só o dano.
+  Contra a curva da Linha do tempo, em duas gravações do Betelgeuse tocadas aos poucos: diferença média de 0,06% e
+  0,94% da vida (pior 1,8%).
+- **Precisão necessária:** 200 + nível + AGI do monstro. A chance de acerto é 100 − (necessária − a de quem grava),
+  entre 5% e 100%; abaixo de 95% a linha fica amarela. O "Aumentar Agilidade" de monstro (skill 350) não manda
+  status: vale o uso da skill, por 30 s, com a esquiva dobrada (a regra do rAthena; medido: de 1,5% para 95% de
+  erros nesses 30 s, e nenhum depois). O "Aumentar Agilidade" comum (status 12) soma 12 de AGI (suposição).
+- **Chance de crítico:** o Crítico de quem grava menos SOR / 5 do monstro (medido no ataque básico contra um chefe
+  de SOR 223: 1,4% previsto e 0,3% a 0,7% vistos com Crítico 46; 74,4% e 77,8% com 119; 100% com 146).
+- **Skill do chefe:** a skill escolhida aparece enquanto o chefe a conjura ("conjurando", com o tempo) e por 8 s
+  depois do uso ("há N s"), ou pelo temporizador escolhido. A conjuração e o golpe que a fecha são um aviso só.
+  Skills de mesmo nome são uma linha; a busca acha pelo nome do chefe que usa.
+
+Os atributos vêm de `data/monster_stats.json` (277 chefes: nível, AGI, SOR, DES; fonte: o simulador Latam Tools,
+2026-12-19) e a lista de quem usa o quê de `data/boss_skills.json` (70 chefes, tirada das gravações). Chefe fora da
+tabela não tem as linhas de precisão e crítico. Peso (medido): 0,36 ms por passo na média, e só o que entrou desde
+o passo anterior é olhado.
+
+## Checklist de efeitos
+
+Aba Cartões › Checklist (`checklist.py` as contas, `ui_checklist.py` a tela). Cada lista tem um gatilho, até 10
+efeitos (status do catálogo dos efeitos acompanhados) e dois sons, que nascem desligados. Fica em
+`cfg["checklists"]`. Na tela, a lista da esquerda é o gatilho ("1. Gatilho (o que abre o checklist)") e a da direita
+o que o checklist cobra ("2. Efeitos que o checklist cobra"); sem gatilho escolhido o título da direita pede para
+escolher o gatilho primeiro.
+
+No catálogo, os buffs de mesmo nome com códigos diferentes são uma entrada só, mesmo em grupos diferentes
+(`cards.catalog`): "Aumentar Agilidade" é o status 12 (o do Noviço, buff de grupo) e o 99 (o que os monstros usam em
+si). Antes apareciam dois na busca, e o segundo nunca via a skill do Noviço. Os debuffs no alvo e os consumíveis de
+mesmo nome seguem à parte.
+
+- **Gatilho chefe:** o cartão aparece quando o chefe da lista está à vista e algo acontece com ele: apareceu há até
+  90 s, o grupo bate nele ou um efeito da lista está nele. Os efeitos são olhados no chefe. Some quando ele morre
+  (na troca de fase do Betelgeuse, fica).
+- **Gatilho skill:** o cartão abre quando quem grava usa a skill (o pedido da skill ou o golpe dela; skills de
+  mesmo nome valem juntas) e fica pelo tempo escolhido depois do último uso; completo, some 4 s depois, a não ser
+  com "Manter aberto depois de completar" (`keep`, desligada por padrão), que o deixa até o fim do tempo. Os efeitos
+  são olhados em quem grava ou, se a pessoa escolher, no alvo (o chefe da luta ou o monstro em que a skill foi
+  usada). Com os dois gatilhos valendo, aparece o da skill.
+- **O cartão:** encostado no fim das linhas do widget, acima dos contadores; duas colunas quando uma não cabe, e
+  sobe por cima das abas quando há muitos efeitos e poucas linhas. Cada efeito se marca sozinho enquanto está
+  ativo, com o tempo que falta; ao marcar, o quadrado estoura e uma faixa verde varre a linha (0,7 s); ao acabar,
+  a linha desmarca e pisca em vermelho; com todos marcados a moldura fica verde e pulsa. O ✕ fecha até a próxima
+  luta ou o próximo uso. O que já estava ativo quando o cartão abriu não anima nem toca.
+
+Peso (medido): 0,02 ms por passo com lista, nada sem lista; os quadros extras da animação (a cada 40 ms) só correm
+enquanto ela dura.
+
+## Avisos dos jogos abertos
+
+Venda na loja, carta no Rodex e mensagem particular de qualquer jogo aberto (`multi.py` as contas, `ui_multi.py` a
+tela; menu ⋯ › Avisos dos jogos abertos). Um `multi.Tracker` por jogo: o do jogo seguido é alimentado pelo medidor
+e os dos outros pelo leitor leve que já lia os mascotes (`pet.Peer`). O aviso aparece no rodapé (o da venda, verde)
+e pode tocar um som; cada tipo desliga à parte e todos nascem sem som. Só avisa do que acabou de acontecer: uma
+sessão antiga aberta não dispara nada. Com "sem os nomes", a mensagem particular não mostra quem mandou nem o texto.
+
+**O letreiro** (opção do mesmo menu, desligada por padrão; `cfg["multi"]["marquee"]`): o aviso também passa numa
+faixa colorida de lado a lado, logo acima do rodapé (verde na venda, a cor de destaque do tema na carta e na
+mensagem). O texto entra pela direita na hora do aviso e dá para ler inteiro mesmo no widget estreito, onde o
+rodapé corta. O aviso fica até o texto passar duas vezes (no mínimo os 15 s de sempre, no máximo 45 s). Só as
+letras andam (`ui_multi._marquee_step` move os itens a cada 33 ms); o widget não é redesenhado por causa dele. Num
+widget muito baixo (menos de 110 px no tamanho médio) a faixa não aparece e o aviso segue só no rodapé. Ao ligar a
+opção passa um aviso de exemplo.
+
+- **Venda** (`0x09E5`) e **loja aberta** (`0x0B40`): só existem na leitura pela rede (o replay do jogo não grava a
+  própria loja). A venda só diz o índice no carrinho; o nome do item sai da loja aberta, quando preço × quantidade
+  bate com o zeny.
+- **Rodex** (`0x09E7`): o servidor repete o aviso de carta não lida a cada 600 s; carta nova é o aviso fora dessa
+  grade.
+- **Mensagem particular** (`0x09DE`): quem mandou e o texto.
+
+## Indícios de trapaça (beta)
+
+Na faixa de um jogador da aba Dano aparece a linha "Indícios (beta): Bot 99,9% (29 de 48)" e o nome dele
+leva a marca `(!)` na lista. Liga e desliga em Opções ⋯ › Dano e DPS (`cheat_beta`); ali também se apagam os
+indícios guardados. As contas são do `indicios.py`, a tela do `ui_indicios.py`.
+
+**Como a confiança cresce.** Cada gravação dá, para cada personagem visto, quantas *chances* ele teve de mostrar um
+comportamento e em quantas o mostrou (`indicios.evidence`). As contagens de todas as gravações ficam somadas por
+personagem em `indicios.json`, na pasta da configuração (`indicios.Store`), e viram uma chance pela razão entre
+"um trapaceiro faz isto em p_c das chances" e "um jogador comum, em p_h", partindo de 2%. Um caso só não aponta
+ninguém: nada aparece antes do mínimo de chances do sinal nem abaixo de 90%, e o teto escrito é 99,9%.
+
+| Sinal | Uma chance é | Um caso é | Comum / trapaceiro | Mínimo |
+|---|---|---|---|---|
+| Tela sempre (Bot) | cada visita do personagem que acabou | sumir por teleporte em menos de 0,8 s, tenha feito algo ou não | 20% / 60% | 10 |
+| Bot | cada visita em que ele mirou ou acertou algo e saiu de teleporte (6 ou mais visitas de ação e teleporte na gravação) | do último golpe ao teleporte passa o mesmo tempo das outras vezes (150 ms de folga) | 12% / 60% | 12 |
+| macro em loop | cada visita às cegas (agiu sem alvo, não acertou nada, item só com a Ganância) que acaba em teleporte (4 ou mais visitas de ação e teleporte na gravação) | a saída veio no mesmo instante das outras vezes (60 ms de folga) | 8% / 60% | 4 |
+| loot na hora | cada item que ele pega do chão | pegar em menos de 0,3 s depois de cair | 8% / 60% | 15 |
+| autopot (cura) | um estado negativo começa e o item de cura vem em até 3 s | o item em menos de 0,2 s | 5% / 70% | 4 |
+| levanta na hora | cada vez que o Windmill do Shura o senta | levantar em menos de 150 ms | 5% / 80% | 5 |
+| no-delay | cada 8 intervalos entre usos seguidos de uma habilidade com espera fixa de animação (o que sobra soma entre gravações); e, nas outras, cada habilidade com uma série longa, uma vez por gravação | 3 dos 8 intervalos abaixo de 60% da espera; ou 5 usos por segundo ou mais numa série de 8 | 3% / 70% | 3 |
+| auto-target | o primeiro golpe de alvo único num alvo que apareceu com ele à vista | em menos de 150 ms, com uma habilidade que ele não vinha usando | 15% / 70% | 20 |
+
+O autopot pelo ritmo (`pot`) e pela reação ao golpe (`heal`) seguem contados e guardados, mas não apontam ninguém
+(`quiet`): um macro de teclado comum de poção, que é automação leve, chega a 18 a 26 ms entre usos e responde ao
+golpe anunciado de um chefe em menos de 0,15 s; nem o ritmo nem a reação separam os dois.
+
+A presença: o arquivo guarda em quantas gravações e dias cada personagem foi visto em cada mapa de caça. Sozinha
+não aponta ninguém; visto em 5 dias ou mais no mesmo mapa, os sinais de bot e de macro de caça (teleporte, bot de
+caça, macro em loop, loot) partem de uma chance de saída 3 vezes maior.
+
+Os limites vêm dos estudos de 2026-12-19 (o último: 555 gravações, 2.918 personagens), do estudo do no-delay de
+2026-12-20 (561 gravações, entre elas 28 recebidas de outros jogadores; à tarde, o da cadeia do Inquisidor e o do
+macro em loop, em 587) e de personagens que o autor confirmou (cinco bots, um macro em loop, e um Cardeal e dois
+Cientistas com no-delay), usados de régua:
+
+- **Teleporte** (o bot de teleporte, que na tela sai como "Tela sempre (Bot)"): o bot de fuga confirmado some assim em 60% das visitas; todo o resto fica em 24% ou menos (quem
+  caça de teleporte cai sem monstro por perto e sai, daí os 20% do comum).
+- **Bot de caça** (na tela, só "Bot"; até a teste9 este sinal saía com o nome "macro em loop"): os quatro bots de caça confirmados
+  saem no mesmo tempo em 60% a 92% das visitas; dez personagens comuns com chances somam 12% (25 de 216).
+  Teleporte, Portal e Ganância não contam como golpe.
+- **Macro em loop:** é o roteiro cego de um teclado ou mouse com macro, que não lê o jogo: aparece, faz sempre as
+  mesmas ações e sai, com ou sem monstro e com ou sem item no chão. O bot lê o jogo (sem monstro ele sai na hora
+  ou nem bate) e quem joga de teleporte segurando uma tecla decide a saída a cada vez. Por isso a chance é a
+  visita **às cegas**: ele agiu, mas sem mirar em ninguém (nenhum ataque básico, nenhuma habilidade com alvo em
+  monstro, jogador ou chão, nenhum item pego um a um: o que some até 0,6 s depois da Ganância dele não conta) e sem
+  acertar nada; e o caso é a saída no relógio do roteiro mesmo assim. Na base: o macro confirmado faz isso em 4 de
+  4 visitas (98%); todos os outros somam 5% (56 de 1.111), os mais próximos com 2 de 4; os quatro bots de caça,
+  1 de 17. A visita em que a área dele acertou algo sem mirar fica com o bot de caça, a não ser que um terço ou
+  mais das visitas da gravação sejam às cegas e alguma saia no relógio (aí não conta para nenhum dos dois). O que
+  foi medido e **não** separa: o tempo de aparecer até a primeira ação (o macro confirmado faz 31% no mesmo
+  instante; jogadores comuns de teleporte, 30% a 82%) e os intervalos entre as habilidades (são do jogo). Limites
+  conhecidos: a régua é um único macro confirmado, visto com 4 saídas numa só gravação; e a habilidade no chão
+  conta como mirada, então o macro que clica sempre no mesmo lugar sai como bot de caça.
+- **Loot:** de 28 personagens com 15 itens pegos, 24 fazem em 0% a 11% dos itens; 4 fazem em 59% a 88%.
+- **No-delay:** ver "O no-delay pelas esperas de animação" abaixo. A regra dos 5 por segundo só vale para a
+  habilidade medida em 5 personagens ou mais e em que menos de um terço deles chega a esse ritmo (há habilidades
+  que mandam um pacote por golpe), e não se aplica às que têm espera medida. O id secundário de uma área no chão
+  não é uso: duas áreas dobram o ritmo.
+- **Auto-target:** monstros que nascem dentro da área de quem já está batendo ficam de fora.
+- **Movimento:** o ritmo dos passos não separa ninguém (quem dita a cadência é o servidor) e "nunca andar" é o
+  normal de quem bate de longe; o que o bot tem de incomum aparece no tempo, que é o sinal do bot de caça.
+
+Resultado na base (587 gravações, 3.073 personagens): 23 personagens apontados (10 por bot de caça, 9 por bot de
+teleporte, 4 por loot na hora, 3 por no-delay, 1 por macro em loop; quatro deles por dois sinais), e os seis bots
+e macro confirmados entre eles, cada um com o nome certo (quatro bots de caça, o bot de teleporte, o macro em
+loop).
+
+**O no-delay pelas esperas de animação** (`indicios.BASE_SEED`). Depois de certas habilidades o cliente segura a
+próxima até a animação acabar. É um tempo fixo: não cai com a ASPD nem com equipamento, e o servidor não o cobra
+(a recarga dele é menor). Quem tira a animação do cliente passa abaixo, até o limite do servidor. O medido:
+
+| Espera | Tempo | Como foi medido | Sem a espera |
+|---|---|---|---|
+| Lex Aeterna repetida | 0,62 s | 11 Cardeais; a mesma com ASPD de 170 a 193 | 0,21 a 0,24 s |
+| Benedictum repetido | 0,615 s | 6 Cardeais (um a 193 de ASPD: 0,613 s em 486 usos); recarga no servidor 0,25 s | 0,25 s |
+| Criar Esfera Marinha repetida | 0,615 s | 6 Cientistas | 0,23 a 0,26 s em outros 2, nos mesmos dias |
+| Do Estigma à próxima da cadeia (Estigma, Palma Fervorosa, Toque Intercessor, Fogueira Espiritual), sem nenhuma habilidade de fora da cadeia nos 2 s de antes | 0,805 s | a animação de 768 ms (`stats.FIXED_ANIM_MS`) mais o ping; 2,6 s transformado em Grand Pere. Em 31 gravações, nenhum de 1.250 intervalos abaixo de 0,5 s | 0,25 a 0,40 s, e dentro da transformação a espera de 2,6 s some |
+
+- **A conta.** Os intervalos entre usos seguidos (até 5 s) são cortados em blocos de 8. Cada bloco é uma chance, e
+  é um caso quando 3 dos 8 ficam abaixo de 60% da espera (372, 369, 369 e 483 ms). O que não fecha um bloco fica
+  no troco da espera, somado entre gravações e virado em chances na hora de mostrar (`indicios.fold`): quem é
+  visto pouco de cada vez também acumula. Cada espera guarda as contagens dela à parte (`w:<habilidade>` os
+  blocos, `w:<habilidade>+` o troco; a regra dos 5 por segundo segue em `delay`), e o troco de duas esperas não se
+  mistura. Na base, quem respeita a espera fica abaixo do
+  limite em 0,13% dos intervalos; 67 personagens somam 416 chances sem nenhum caso.
+- **O que foi conferido para chamar de espera fixa:** a ASPD que o servidor manda no pacote do golpe (a mesma
+  espera de 170 a 193); as datas (com e sem a espera nos mesmos dias, e no mesmo personagem em dias alternados:
+  não é mudança do jogo); a mesma luta gravada por duas pessoas (o mesmo ritmo nas duas); a arma e o escudo (o
+  mesmo personagem, com a mesma arma, com e sem a espera; nenhuma das armas vistas fala de animação); o estilo do
+  corpo e as opções visuais do pacote de aparecer (traje, montaria: zero em todos, com e sem a espera); os efeitos
+  ativos (nenhum separa os dois grupos, fora os consumíveis de luta contra chefe).
+- **A espera não é aprendida sozinha.** Foi tentado (o ritmo de 8 personagens colados na mediana) e não serve: em
+  12 habilidades a "espera" era só a recarga do servidor (Chute Meia-Lua 0,70 s...), que ninguém fura e que o
+  equipamento pode reduzir; a Clementia virou espera de 0,42 s e acusou seis personagens que a repetem a 0,21 s
+  (dois jeitos legítimos de usar); o Canhão de Prótons vai de 0,22 a 0,62 s conforme o equipamento. Uma espera
+  nova entra no `BASE_SEED` depois de conferida como acima, mais a recarga em `data/rathena.json` ("cd"). O ritmo
+  dos últimos 12 personagens medidos em cada espera (`wall` no arquivo) só **desliga** a espera: com 8 medidos e
+  três quartos deles abaixo do limite, ela deixa de valer (o jogo mudou), e o que ela já tinha contado deixa de
+  valer junto, para todos e também para trás (`Store.wall_ok`): por isso as contagens são por espera.
+- **Quem grava** entra neste sinal, e só nele: a linha aparece na faixa dele pela gravação aberta (um replay
+  recebido de outro jogador mostra o de quem gravou). Nada dele vai para o arquivo.
+- **Sem explicação, e por isso fora:** um patamar perto de 0,5 s na Lex Aeterna e no Benedictum de três Cardeais
+  (acima do limite; não aponta ninguém).
+- **O que corta a espera do Estigma sem trapaça** (estudo de 2026-12-20 à tarde, depois de o autor dizer que os
+  Inquisidores dos mapas de caça não trapaceavam): a **Técnica da Mão Explosiva** usada logo antes do Estigma, que
+  é a rotação de caça. Em seis Inquisidores de mapa de caça, 50 de 52 cadeias com ela antes saem em 0,24 a 0,42 s;
+  em outros cinco, sem ela, 30 de 30 esperam 0,84 a 0,91 s; e numa gravação com a espera um mesmo Inquisidor faz
+  53 cadeias rápidas com a Técnica antes e nenhuma em 273 sem ela. Até uns 0,85 s antes ela ainda encurta a
+  espera; de 1 s em diante, não. Por isso o intervalo só conta quando, dos 2 s de antes do Estigma
+  (`CHAIN_CUT_MS`) até a próxima da cadeia, ele não usou nada de fora da cadeia (em 969 intervalos assim das
+  gravações com a espera, nenhum abaixo de 0,5 s) e, sendo outro jogador, já estava à vista há esse tempo (quem
+  acabou de aparecer pode ter usado a Técnica fora da tela). O que foi conferido e **não** explica a cadeia
+  rápida: levar golpe no meio da animação, o nível do Estigma e a arma. O conjunto Vivatus (Colar Consagrado: Luz
+  com a Manopla Vivatus Fides) solta a Fogueira Espiritual sozinha uns 20 ms depois da Palma Fervorosa: é visível
+  nos dados e não entra na conta, porque a Palma está na cadeia e o intervalo medido é do Estigma até ela.
+- **Risco conhecido:** o kRO trocou a animação fixa do Estigma pela de ataque em maio de 2022. Se a LATAM fizer o
+  mesmo, todo Inquisidor passa a encadear em 0,3 s. Aí os primeiros medidos depois da mudança contam casos só
+  até a espera se desligar sozinha (8 medidos entre os últimos 12, três quartos rápidos), e nessa hora some tudo
+  o que a cadeia contou, de todos. Sabendo da mudança, a espera deve sair do `BASE_SEED`.
+- **Na base:** três personagens apontados, os três confirmados pelo autor: um Cardeal (47 casos em 61 chances) e
+  dois Cientistas pela Esfera Marinha (31 de 35 e 18 de 18). Nenhum Inquisidor de mapa de caça tem caso: com a
+  regra da Técnica, os seis que ainda têm intervalos contados somam 10, nenhum rápido.
+
+**O que não entra:** o macro de apertar rápido (o servidor segura os pedidos e responde no ritmo dele, igual para
+quem aperta rápido e para o macro).
+
+**O arquivo.** Só o id do personagem, a classe, a data da última vez e as contagens; nenhum nome, nem o de quem
+gravou (a chave da gravação é um resumo). Fica só neste PC e não entra em nenhum relatório. A versão 4 do arquivo
+recomeça do zero (o "macro em loop" de antes virou "Bot", e cada espera do no-delay passou a contar à
+parte). De quem grava nada é guardado: o no-delay dele
+vem só da gravação aberta. A gravação é somada quando acaba (a sessão ao vivo terminou
+ou foi deixada para trás, um replay aberto foi lido até o fim, o programa fechou no meio de uma); somada de novo,
+troca a parte dela pela conta nova enquanto for uma das 8 últimas. A gravação aberta entra por cima do guardado,
+sem contar em dobro (`Store.view`). Limite conhecido: a mesma luta gravada por duas pessoas (ou em replay e pela
+rede) conta duas vezes.
+
+**Peso (medido em 533 gravações).** A conta de uma gravação leva 0,8 ms na mediana, 15 ms em uma de cada dez e
+158 ms na pior (202 mil golpes); com o no-delay novo e quem grava na conta, a soma das 533 ficou em 2,98 s contra
+3,13 s da regra anterior (o laço dos golpes consulta os dicionários sem chamar função). Com a aba Dano à
+vista ela é refeita no máximo a cada 30 s (5 s com a faixa de um jogador aberta) e só quando a gravação andou. A
+marca de cada linha é uma consulta (0,07 ms para 12 linhas): o desenho da aba fica igual (17 ms com e sem os
+indícios). A marca é `(!)` em letras comuns porque o sinal "⚠" vem de outra fonte e custava de 6 a 9 ms por desenho.
+Medido de novo com a conta da teste10 (bot de caça, macro em loop, esperas à parte) em 587 gravações: 1,1 ms na
+mediana, 169 ms na pior, 4,7 s na soma (com quem grava na conta); em dez gravações comparadas lado a lado com a
+conta anterior, o mesmo tempo, e até 18 ms a mais (88 para 106 ms) na que tem mais usos de habilidade (18 mil).
 
 ## Dedo Duro: as regras
 
@@ -163,6 +454,11 @@ ranking** copia o ranking do recorte em texto (para colar no Discord/WhatsApp).
   barra só; enquanto ele não morre, a conta usa o dano feito até agora),
   separado por fase e só com quem está vivo. **Copiar relatório** copia o texto
   para colar no Discord/WhatsApp.
+  - **Fim sem luta** (`dedoduro.idle_tail`): a fase do fim em que o chefe seguiu
+    vivo, perdeu menos de 0,5% do HP e levou menos de 3 golpes de quem dá o dano
+    fica fora da cobrança, com um aviso (o grupo parou e sobrou um homúnculo
+    batendo). Vale para o Dedo Duro, o cartão do fim da luta e as contas de
+    Buffs e Debuffs; a Linha do tempo mostra a luta inteira.
   - **HP do chefe e dificuldade:** o replay não diz a dificuldade. Para chefes
     com tabela (`analysis.BOSS_LEVELS`; Betelgeuse: Selado 500M, Nível 1 800M,
     2 1,1B, 3 1,4B, 4 1,7B, 5 2B, da calculadora da LATAM Tools), o medidor
@@ -256,6 +552,20 @@ ranking** copia o ranking do recorte em texto (para colar no Discord/WhatsApp).
     replay quando acabam. Até lá o estado é "?" e não vira acusação; se a
     gravação passa de 6 min sem nenhum aviso de um buff, ele não estava
     ativo. Para o Dedo Duro ver tudo, comece a gravar antes de buffar.
+  - **Lutas fora do Betelgeuse** (chefes sem tabela de dificuldade): menos de
+    5 s, ou um chefe que não morreu e perdeu menos de 10% do HP, é **luta
+    rápida** e só mostra as mortes. Menos de 30 s de combate (sem contar pausas
+    de mais de 60 s) não tem cobrança de buff da classe nem erro grave, menos a
+    Oposição. **Sozinho**, o que faltou de buff de grupo é no máximo atenção.
+  - **O que o chefe tira não é falta:** quando o chefe usa Desencantar (ou
+    Desencantar em área), os buffs que saíram ali não são cobrados até voltarem;
+    a tabela diz quando foi.
+  - **Buffs que um tira o outro** (os mantras e as Auréolas do
+    Inquisidor, as canções): com qualquer um do mesmo tipo ativo, os
+    outros não são cobrados nem aparecem como falta.
+  - **Debuff só quando serve:** os que fortalecem um elemento só são cobrados se
+    o grupo bate com ele. Estigma e Estigma do Julgamento não são debuffs do
+    grupo (liberam o combo do Inquisidor) e não são cobrados.
 
 O widget também avisa no rodapé quando um buff importante acaba no meio da luta,
 quando você morre (com a causa e o overkill) e, com a União Solar ativa, quando o
@@ -410,7 +720,8 @@ de teste).
 **O arquivo criado.** `rrfwrite.py` escreve a mesma estrutura dos replays do jogo
 (os 20 containers na mesma ordem, com os mesmos chunks); o que a rede não conta
 (atalhos, missões, amigos) fica vazio. "Salvar cópia como o jogo grava" tira os pacotes
-que só a rede traz. Abrir no jogo é uma tentativa, ainda não confirmada.
+que só a rede traz. O jogo abre esse arquivo (testado pelo usuário, 2026-12-19: da
+primeira vez faltavam algumas coisas, na segunda "parecia tudo normal").
 
 **Privacidade.** Só a conexão de mapa é lida. Do que o jogo envia, o diário guarda o
 conteúdo só de uma lista de pacotes (andar, atacar, usar skill ou item, NPC); do resto,
@@ -446,7 +757,17 @@ seguido; com o jogo na tela de personagens o widget fica na sessão que acabou
 (`Watcher.net_choice` vale mesmo encerrada); só quando o processo some de `clients` a
 escolha acaba. "O mais ativo" é uma escolha à parte (`auto`), que só troca quando outro
 recebe 5 vezes mais pacotes. Antes do rede3 a escolha valia por sessão e, quando ela
-acabava, o widget caía no mais ativo, que podia ser o personagem de outro jogo.
+acabava, o widget caía no mais ativo, que podia ser o personagem de outro jogo. O jogo
+que entra só por ser o único aberto é uma escolha provisória (`soft`): quando o
+personagem guardado aparece em outro jogo, o widget passa para ele.
+
+**A pergunta da sessão de produção** (`production.ask`, `App.check_prod`) olha só o jogo
+que o widget segue. A memória do que já foi perguntado fica na própria gravação
+(`prod_q`): a pergunta feita só pelo Controle de Marionete volta na primeira criação, e
+uma leva nova (a primeira criação depois de 5 min sem nenhuma) pergunta de novo, porque
+a sessão da captura dura horas. Com o resumo de uma sessão na tela, a criação na
+gravação nova tira o resumo (`production.resumed`); antes a pergunta esperava os 10 min
+dele.
 
 **Resumo da sessão da rede.** A sessão da rede começa e acaba sozinha a cada entrada e
 saída de personagem, então a regra é mais estreita que a da gravação: o resumo só sai

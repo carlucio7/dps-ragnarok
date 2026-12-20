@@ -8,8 +8,8 @@ bytes de texto, a data (que dá a chave da ofuscação), a tabela de 26 containe
 fluxo de pacotes, que cresce. O que se sabe do personagem entra nos campos certos; o que a rede não conta (atalhos,
 missões, amigos, janelas...) fica vazio ou com o valor que o jogo usa quando não há nada.
 
-Lido por: o próprio Replay Master (rrf.py) e o rrfparser (o leitor do Ragna Recap). Abrir no jogo é uma tentativa:
-o formato dos campos que ficam vazios foi deduzido, não documentado.
+Lido por: o próprio Replay Master (rrf.py), o rrfparser (o leitor do Ragna Recap) e o jogo (o usuário testou em
+2026-12: a cópia "como o jogo grava" abre). O formato dos campos que ficam vazios foi deduzido, não documentado.
 
 Cada registro do fluxo leva o contador de quadros do jogo (FPS). A rede não tem isso: vai 0 em todos, e quem lê
 sabe que não há FPS (rrf.StreamReader.has_frames).

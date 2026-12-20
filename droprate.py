@@ -289,10 +289,12 @@ def records(c, key, tl=None, min_kills=SAVE_MIN_KILLS):
     tl = tally(c) if tl is None else tl
     out = []
     when = list(getattr(c.session, "recorded_at", None) or ())
+    times = map_times(c)
     for m, st in tl.items():
         if not m or st["kills"] < min_kills:
             continue
         out.append(dict(id="%s|%s" % (key, m), key="%s|%s" % (key, m), rec=key, recorded_at=when, map=m,
+                        ms=int(times.get(m) or 0),
                         kills=st["kills"], mobs={str(j): n for j, n in st["mobs"].items()},
                         items={str(i): {str(j): round(w, 2) for j, w in it["by"].items()}
                                for i, it in st["items"].items() if it["by"]},
@@ -350,10 +352,134 @@ def report(c, item, recs=(), key=None, prefer=None, tl=None):
                 past=old, better=better, luck=old is not None and better is None)
 
 
+# ------------------------------------------------------------------ o item em cada mapa do histórico
+# O usuário (2026-12-19): "mostrar mais informações do drop rate, mostrar onde que é o melhor mapa para ele farmar
+# aquele item, ou pelo menos no histórico do jogador". Cada mapa entra com as sessões dele somadas (regra dos mil
+# abates no mapa). O melhor para farmar é o que rende mais do item POR HORA (a taxa por abate não diz quão rápido se
+# mata em cada mapa); o tempo no mapa está no resumo desde 2026-12-19 e, nos antigos, vem da duração da gravação
+# repartida pelos abates de cada mapa (Histórico de farm). Se algum mapa ficar sem o tempo, a ordem é pela taxa por
+# abate (com o desconto de quem tem poucos abates, wilson_low).
+
+def map_times(c):
+    """{mapa: ms que a gravação passou nele}."""
+    out = collections.Counter()
+    for a, b, name in c.map_spans():
+        out[map_key(name)] += max(0, b - a)
+    return dict(out)
+
+
+def _rec_ms(rec, farm):
+    ms = rec.get("ms")
+    if ms:
+        return float(ms)
+    f = (farm or {}).get(rec.get("rec"))
+    if not f or not f.get("dur"):
+        return None
+    maps = f.get("maps") or []
+    tot = sum(n for _m, n in maps)
+    here = sum(n for m, n in maps if map_key(m) == rec.get("map"))
+    return f["dur"] * here / float(tot) if tot > 0 and here > 0 else None
+
+
+def by_map(recs, item, farm=None, skip=None, live=None, min_kills=MIN_KILLS):
+    """O item em cada mapa do histórico: ([dict(map, kills, drops, rate, low, sessions, per_hour (None sem o tempo),
+    here (é um mapa da gravação aberta))], "hour" ou "kill" (como a lista está ordenada)), o melhor primeiro. Só os
+    mapas com `min_kills` abates somados e pelo menos uma queda do item. `farm`: {chave da gravação: resumo do
+    Histórico de farm}; `skip`: a chave da gravação aberta (o resumo guardado dela sai) e `live`: (a contagem dela de
+    agora, tally(c), e map_times(c)) entra no lugar."""
+    groups = collections.defaultdict(list)
+    for r in recs:
+        if skip is not None and r.get("rec") == skip:
+            continue
+        if r.get("map"):
+            groups[r["map"]].append((r, _rec_ms(r, farm)))
+    here = set()
+    if live is not None:
+        tl, times = live
+        for m, st in tl.items():
+            if m and st.get("kills"):
+                groups[m].append((st, float(times.get(m) or 0) or None))
+                here.add(m)
+    rows = []
+    for m, pairs in groups.items():
+        st = pool([p[0] for p in pairs])
+        drops = falls_of(st, item)
+        if st["kills"] < min_kills or drops <= 0:
+            continue
+        timed = [(p[0], p[1]) for p in pairs if p[1]]
+        per_hour = None
+        if len(timed) == len(pairs):
+            ms = sum(t for _r, t in timed)
+            per_hour = drops * 3600000.0 / ms if ms > 0 else None
+        rows.append(dict(map=m, kills=st["kills"], drops=drops, rate=drops / float(st["kills"]),
+                         low=wilson_low(drops, st["kills"]), sessions=len(pairs), per_hour=per_hour, here=m in here))
+    mode = "hour" if rows and all(r["per_hour"] is not None for r in rows) else "kill"
+    if mode == "hour":
+        rows.sort(key=lambda r: (-r["per_hour"], r["map"]))
+    else:
+        rows.sort(key=lambda r: (-r["low"], -r["drops"], r["map"]))
+    return rows, mode
+
+
+def map_names(rows, name_of=None):
+    """{mapa: o nome para a tela}: o do jogo (`name_of`), ou o código do mapa sem ele; dois mapas da lista com o
+    mesmo nome (andares de um calabouço) levam o código junto, para não parecerem um só."""
+    names = {r["map"]: ((name_of(r["map"]) if name_of else "") or r["map"]) for r in rows}
+    seen = collections.Counter(names.values())
+    return {m: ("%s [%s]" % (n, m) if seen[n] > 1 and n != m else n) for m, n in names.items()}
+
+
+def map_text(r, name=None, short=False):
+    """Um mapa da lista de by_map numa frase curta: "Nome 0,52% · 14/h"; `short` (a faixa do widget, estreita):
+    o nome e só o número que ordena a lista, "Nome · 14/h" (ou "Nome · 0,52%" sem o tempo)."""
+    hour = None
+    if r["per_hour"] is not None:
+        hour = _("%s/h") % dec("%.1f" % r["per_hour"] if r["per_hour"] < 100 else "%.0f" % r["per_hour"])
+    if short:
+        return "%s · %s" % (name or r["map"], hour or dec(pct(r["rate"])))
+    text = "%s %s" % (name or r["map"], dec(pct(r["rate"])))
+    return text + " · " + hour if hour else text
+
+
+def best_map_line(rows, name_of=None):
+    """A linha do melhor mapa na faixa do item, (texto, tom), ou None sem o que dizer (nenhum mapa com mil abates
+    e o item no histórico). O nome do mapa vem primeiro: numa faixa estreita, é o número que fica de fora."""
+    if not rows:
+        return None
+    names = map_names(rows, name_of)
+    top = rows[0]
+    if len(rows) == 1:
+        if top["here"]:
+            return _("Melhor mapa: só este tem mil abates no seu histórico"), "muted"
+        return _("Melhor mapa: %s") % map_text(top, names[top["map"]], True), "muted"
+    if top["here"]:
+        return _("Este é o seu melhor mapa · 2º: %s") % map_text(rows[1], names[rows[1]["map"]], True), "good"
+    return _("Melhor mapa: %s") % map_text(top, names[top["map"]], True), "fg"
+
+
+def maps_line(rows, mode, name_of=None, top=6):
+    """A linha dos melhores mapas do item na aba Drops da análise, o melhor primeiro: cada mapa com os itens por
+    hora (quando o tempo de todos é conhecido) ou a taxa por abate. Curta, para caberem vários. "" sem mapa nenhum."""
+    if not rows:
+        return ""
+    names = map_names(rows, name_of)
+    bits = []
+    for r in rows[:top]:
+        v = r["per_hour"]
+        bits.append("%s %s" % (names[r["map"]], dec("%.1f" % v if v < 100 else "%.0f" % v) if mode == "hour"
+                               else dec(pct(r["rate"]))))
+    head = (_("Melhores mapas no seu histórico (itens por hora): %s") if mode == "hour"
+            else _("Melhores mapas no seu histórico (taxa por abate): %s"))
+    text = head % " · ".join(bits)
+    if len(rows) > top:
+        text += " · +%d" % (len(rows) - top)
+    return text
+
+
 def pct(rate):
     """A taxa como o jogo escreve: 2 casas (0,01% é o passo das tabelas de drop), mais uma abaixo de 0,1%."""
     v = rate * 100.0
-    return ("%.3f%%" if 0 < v < 0.1 else "%.2f%%") % v
+    return ("%.3f%%" if 0 < v < 0.0995 else "%.2f%%") % v      # (0,0996% é "0,10%", não "0,100%")
 
 
 def count(v):

@@ -54,6 +54,11 @@ import nettest
 import ui_hunt
 import ui_pet
 import ui_net
+import ui_rowinfo
+import ui_indicios
+import ui_checklist
+import ui_multi
+import indicios
 from analysis_ui import AnalysisWindow
 from fmt import num, dur, dec, pct_cut
 from fmt import full as fmt_full
@@ -276,6 +281,8 @@ HINTS = {
     "death": _("Clique: fechar · botão direito: desligar o resumo da morte"),
     "bosscard": _("Clique: fechar · botão direito: desligar o aviso do chefe"),
     "tracker": _("Efeito acompanhado · botão direito: como mostrar ou parar de acompanhar"),
+    "checklist": _("Checklist do chefe: cada efeito fica marcado enquanto está nele · botão direito: editar"),
+    "checklist_x": _("Fechar o checklist até a próxima luta"),
     "fxcard": _("Clique: fechar até o efeito acabar · botão direito: como mostrar"),
     "prod_off": _("Sair da produção (volta ao DPS)"),
     "xp_read": _("Clique e informe sua XP"),     # curto: o rodapé é estreito (a janelinha explica o resto)
@@ -325,6 +332,8 @@ CONFIG_VERSION = 5
 DEFAULTS = {
     "theme": "Grafite", "scale": 1.0, "alpha": 0.92, "pinned": True,
     "rows": 6, "gap_s": 15, "tab": "group", "session": True, "show_pct": False,
+    "show_present": True,  # a aba Dano lista também quem esteve presente sem causar dano (o usuário, 2026-12-19)
+    "cheat_beta": True,    # indícios de trapaça (beta; o usuário, 2026-12-19): a linha na faixa do jogador da aba Dano
     "xp_notice_seen": False,  # o aviso de que a XP é estimada já foi lido (teste51: uma vez para todos)
     "rate": "combat",      # DPS: "combat" = dano / tempo da luta; "active" = dano / tempo em que cada um bateu
     "folder": None, "x": None, "y": None, "v": CONFIG_VERSION, "width": BASE_W,
@@ -350,6 +359,8 @@ DEFAULTS = {
     "xp_readings": {},     # {gravação: [[t, nível, %, resolução]]} as leituras da XP digitadas (teste56)
     "hunt": {},            # a Caça de MVPs (hunt.settings): visão, sons, tempos para renascer, lugares (teste59)
     "pet": {},             # o modo Mascote (pet.settings): painel, sons, os mascotes guardados, o que foi medido
+    "multi": {},           # os avisos dos jogos abertos (ui_multi.settings): quais aparecem, o som de cada um, o volume
+    "checklists": [],      # os checklists de efeitos por chefe (checklist.lists): o chefe, os efeitos e os dois sons
     "xp_quests": {},       # {missão: {"base": XP sem bônus, "level"}} aprendido de trechos com XP exata
     "xp_mobs": {},         # {monstro: [nível, XP]} aprendido com a XP exata da rede (os que a tabela não tem)
     "xp_event_off": [],    # itens de evento cujo bônus "[Durante o Evento]" não vale mais
@@ -395,7 +406,8 @@ DEFAULTS = {
     # a aba Produtividade (production.settings): preços, números da Bancada, linhas e limites do widget. Faltava aqui
     # até o teste39, e o load_config jogava tudo fora a cada vez que o programa abria (o usuário: os preços se perdiam)
     "prod": {},
-    "trackers": [],         # efeitos acompanhados no widget: [{"kind": "status" | "area" | "ring" | "item", "id",
+    "trackers": [],         # efeitos acompanhados no widget: [{"kind": "status" | "area" | "ring" | "transform" |
+    #                         "item" ("transform" = uma transformação de carta ou item, id = o monstro), "id",
     #                         "where"}] ("ring" = um bônus do Anel dos Nibelungos, id 1 a 11 = meter.RING_EFFECTS;
     #                         "item" = um consumível, pelo número do item: o contador começa quando ele é usado)
     "tracker_rows": cards.DEFAULT_ROWS,   # quantos contadores aparecem ao mesmo tempo
@@ -698,6 +710,7 @@ def load_config():
         v = cfg.get(k)                          # um objeto só desta configuração (não o do DEFAULTS), do tipo certo
         cfg[k] = v if isinstance(v, kind) and v is not DEFAULTS[k] else kind()
     cfg["xp_learn"] = load_learn(saved)
+    cards.migrate(cfg)                      # o acompanhamento único das transformações virou um por transformação
     return cfg
 
 
@@ -811,6 +824,17 @@ class DpsApp(class_scenes.ClassScenes):
         self.target_open = None             # o monstro com a faixa aberta na aba Alvos (teste71)
         self.player_open = None             # o jogador com a faixa aberta na aba Dano (2026-12-05)
         self.player_seen = None             # (chave, quando, versão, ficha) da faixa aberta
+        # a faixa aberta das abas Habilidades e XP (ui_rowinfo; o usuário, 2026-12-19: "cada faixa do widget que o
+        # jogador clicar, iria aparecer alguma coisa"): ("skill", rótulo, número) ou ("xp", chave da linha)
+        self.info_open = None
+        self._info = None                   # (chave, até quando vale, o conteúdo) da faixa aberta
+        self._xp_est = None                 # (gravação, visão, a estimativa) da última conta da aba XP
+        self._skill_watch = None            # os números da habilidade aberta, somados aos poucos (rowinfo.SkillWatch)
+        self._present = None                # (chave, até quando vale, os jogadores presentes) da aba Dano
+        self._drop_maps = None              # (chave, até quando vale, a linha do melhor mapa) da faixa do item
+        self.cheats = None                  # indícios de trapaça (beta): o arquivo, aberto no primeiro uso
+        self.cheat_seen = set()             # gravações já somadas nesta execução
+        self._cheat_live = None             # a conta da gravação aberta (ui_indicios.live)
         self.player_warm_at = 0.0           # quando os desenhos dos jogadores da lista foram adiantados
         self.drop_open = None               # o item com a faixa aberta na aba Drops (2026-12-05)
         self.drop_reveal = False            # a faixa acabou de abrir: a lista rola para ela caber inteira
@@ -888,7 +912,6 @@ class DpsApp(class_scenes.ClassScenes):
         self.resize_job = None        # o after() do próximo redimensionar (o arraste do canto, um por quadro)
         self.draw_job = None          # o after_idle() do redesenho pedido por um clique (draw_soon)
         self.prod_offer = None
-        self.prod_asked = set()
         self.prod_alert = None
         self.prod_fx = None
         # a aba de produto escolhida no modo produção (None: a do último produto criado) e os produtos que havia quando
@@ -907,6 +930,8 @@ class DpsApp(class_scenes.ClassScenes):
         self.fx_closed = set()        # ...os que ela fechou com um clique (voltam quando o efeito for aplicado de novo)
         self.fx_now = []              # ...os que o cartão mostra neste desenho
         self.tracker_n = 0            # quantos couberam no último desenho
+        self.checklist = None         # o checklist da luta de agora (ui_checklist.watch)
+        self._chk_job = None          # ...os quadros extras da animação dele
 
         root.title(_("Replay Master"))
         root.report_callback_exception = self.log_error
@@ -1232,6 +1257,10 @@ class DpsApp(class_scenes.ClassScenes):
             ui_pet.watch(self, f.combat, now)     # o mascote: os sons, o estado guardado e o que se mede dele
         # os mascotes dos outros jogos abertos (com um jogo só, isto não faz nada)
         ui_pet.watch_others(self, f.combat if f is not None and f.ready else None, now)
+        # a venda, a carta e a mensagem particular de cada jogo aberto (o seguido e os outros)
+        ui_multi.watch(self, f.combat if f is not None and f.ready else None, now)
+        # o checklist de efeitos no chefe da luta (sem lista nenhuma, isto não faz nada)
+        ui_checklist.watch(self, f.combat if f is not None and f.ready else None, now)
         if self.hunt_view is not None and ui_hunt.tick(self, f.combat if f is not None and f.ready else None, now):
             self.dirty = True
         if self.pet_view is not None and ui_pet.tick(self, f.combat if f is not None and f.ready else None, now):
@@ -1257,6 +1286,8 @@ class DpsApp(class_scenes.ClassScenes):
                 self.prod_history_add(f.combat)
                 self.farm_history_add(f.combat)                      # ...e um de farm, para o de farm
                 self.drop_history_add(f.combat, f.pos >= f.size)     # ...e as taxas de drop, com o replay lido até o fim
+                if f.pos >= f.size:
+                    ui_indicios.add(self, f.combat)                  # ...e os indícios de trapaça (beta)
         self.phase = (self.phase + 1) % 8
         self.check_recording(now)
         if (now - self.miracle_at < MIRACLE_FLASH_S + 0.3 or self.death_card or self.boss_card
@@ -1428,7 +1459,8 @@ class DpsApp(class_scenes.ClassScenes):
                         play_chime(self.cfg["miracle_volume"])
                 elif kind == "fusion" and self.cfg["fusion_sound"]:
                     play_beep(self.cfg["fusion_volume"])
-        if self.alert and now - self.alert[2] > (MIRACLE_FLASH_S if self.alert[1] == "miracle" else ALERT_S):
+        if self.alert and now - self.alert[2] > (MIRACLE_FLASH_S if self.alert[1] == "miracle" else
+                                                 ui_multi.alert_s(self) if self.alert[1] in ui_multi.KINDS else ALERT_S):
             self.alert = None
             self.dirty = True
         if self.death_card and now - self.death_card[1] > DEATH_CARD_S:
@@ -1737,13 +1769,22 @@ class DpsApp(class_scenes.ClassScenes):
         for key in sounds.KEYS:
             menu.add_radiobutton(label=_(sounds.NAMES[key]), variable=var, value=key,
                                  command=lambda key=key: command(key))
-        mine = sounds.custom_sounds(self.cfg.get("sound_folder"))
-        if mine:
+        # a pasta grande (a do jogo tem perto de 3 mil sons) não cabe num menu: só o som em uso e a janela de busca
+        mine, total = sounds.short_list(self.cfg.get("sound_folder"), used=(var.get(),))
+        if mine or total:
             menu.add_separator()
-            for key, name in mine:
-                menu.add_radiobutton(label=name, variable=var, value=key, command=lambda key=key: command(key))
+        for key, name in mine:
+            menu.add_radiobutton(label=name, variable=var, value=key, command=lambda key=key: command(key))
+        if total > len(mine):
+            menu.add_command(label=_("Escolher um som da pasta (%s)…") % fmt_full(total),
+                             command=lambda: self.pick_sound(var.get(), command))
         menu.add_separator()
         menu.add_command(label=_("Pasta com os seus sons…"), command=self.pick_sound_folder)
+
+    def pick_sound(self, current, apply, parent=None, tone=None, volume=None):
+        """A janela de busca dos sons da pasta (ui_sounds), para a pasta que não cabe num menu ou numa caixa."""
+        import ui_sounds
+        return ui_sounds.pick(self, current, apply, parent=parent, tone=tone, volume=volume)
 
     def pick_sound_folder(self):
         """Escolhe a pasta dos sons da pessoa (.wav e .mp3, até 10 MB cada; toca no máximo 10 s)."""
@@ -2102,26 +2143,20 @@ class DpsApp(class_scenes.ClassScenes):
         self.show_summary(c, key, now)
 
     def show_summary(self, c, key, now):
-        """Monta o cartão do fim da luta: tempo, a sua parte do dano e as principais conclusões do Dedo Duro."""
+        """Monta o cartão do fim da luta (fightcard): o seu dano, o maior golpe, o MVP, o que caiu, as mortes e os
+        erros graves do Dedo Duro."""
         try:
             import dedoduro
-            r = dedoduro.analyze(c, key)
-            if not r:
+            import fightcard
+            d = fightcard.build(c, key, dedoduro.analyze(c, key))
+            if not d:
                 return
-            rows = sorted(r["party"] + r["others"], key=lambda p: -p["dmg"])
-            mine = next((i for i, p in enumerate(rows) if p.get("me")), None)
-            bad = [a for a in r["alerts"] if a["sev"] >= 1]
             e = c.entities.get(key)
             form = c.sprite_log[key][-1][1] if c.sprite_log.get(key) else (e.job if e is not None else 0)
             spec = ("mob", form) if form else None
             sprites.MONSTERS.start(clientdata.NAMES.grf)
             sprites.MONSTERS.image(spec)
-            self.summary_card = (dict(
-                key=key, sprite=spec, name=c.name_of(key), killed=r["killed"], ms=r["end"] - r["start"],
-                share=rows[mine]["share"] if mine is not None else None,
-                rank=mine + 1 if mine is not None else None, players=len(rows),
-                alerts=[(a["sev"], a["what"], a["who"]) for a in bad[:3]],
-                grave=sum(1 for a in bad if a["sev"] == 2), warn=sum(1 for a in bad if a["sev"] == 1)), now)
+            self.summary_card = (dict(d, sprite=spec), now)
         except Exception:  # noqa: BLE001 - o resumo é um extra
             self.log_error(*sys.exc_info())
         self.dirty = True
@@ -2171,7 +2206,11 @@ class DpsApp(class_scenes.ClassScenes):
                 n0 = d["n0"] if d["cur"] is c else 0
                 if len(c.hits) < n0:
                     n0 = d["n0"] = 0              # Zerar na gravação nova
-                new = any(h.out and h.src == c.me for h in c.hits[n0:])
+                # ...ou a criar itens: em produção ninguém bate, o resumo da sessão que parou ficava os 10 min dele
+                # e a pergunta da sessão de produção esperava por ele (o usuário, 2026-12-19: "a detecção do modo
+                # produção não funciona se o usuário pausou a gravação anteriormente")
+                new = any(h.out and h.src == c.me for h in c.hits[n0:]) or production.resumed(
+                    d, c, PROD_FRESH_MS, now)
             if now - shown > SESSION_CARD_S or new:
                 self.session_card = None
                 self.dirty = True
@@ -2197,6 +2236,7 @@ class DpsApp(class_scenes.ClassScenes):
         self.prod_history_add(c)
         self.farm_history_add(c)
         self.drop_history_add(c)
+        ui_indicios.add(self, c, left=True)
 
     def end_live(self, c, now):
         self.live_combat = None
@@ -2205,6 +2245,7 @@ class DpsApp(class_scenes.ClassScenes):
         self.prod_history_add(c)
         self.farm_history_add(c)
         self.drop_history_add(c)
+        ui_indicios.add(self, c)
         if self.hunt_view is not None:
             self.hunt_history_add()             # a caça segue (a gravação nova continua); o resumo até aqui
 
@@ -2261,7 +2302,7 @@ class DpsApp(class_scenes.ClassScenes):
         if getattr(c, "net", False) and not session.net_worth(c, d):
             return                              # sessão da rede sem nada para contar (passagem pela cidade, loja...)
         cur = self.combat()
-        d.update(c=c, cur=cur, n0=len(cur.hits) if cur is not None else 0, made=now)
+        d.update(c=c, cur=cur, n0=len(cur.hits) if cur is not None else 0, made=now, since=time.time())
         if d["hl"] and d["hl"][0].get("fx") == "chase":
             d["chase"] = {}                       # os desenhos do jogo entram quando ficarem prontos (draw_chase)
             if clientdata.NAMES.grf:
@@ -2292,7 +2333,8 @@ class DpsApp(class_scenes.ClassScenes):
         if not d:
             return
         cur = self.combat()
-        d.update(cur=cur, n0=len(cur.hits) if cur is not None else 0)
+        d.update(cur=cur, n0=len(cur.hits) if cur is not None else 0, since=time.time())
+        d.pop("craft0", None)                     # as criações contam de novo a partir de agora (production.resumed)
         self.session_card = (d, time.time())
         self.dirty = True
         self.start_session_anim()
@@ -2401,6 +2443,27 @@ class DpsApp(class_scenes.ClassScenes):
         m.add_command(label=_("Escolher o que o resumo mostra…"), command=self.open_session_options)
         m.add_command(label=_("Não mostrar mais o resumo da sessão"), command=lambda: self.toggle_cfg("session_card"))
         return m
+
+    def play_fx_sound(self, voice):
+        """Um som dos efeitos (o do checklist): (som, tom), no volume dos efeitos acompanhados."""
+        play_sound(tuple(voice), self.cfg.get("tracker_volume", 40))
+
+    def checklist_menu(self):
+        """Botão direito no cartão do checklist: editar as listas ou fechar até a próxima luta."""
+        m = self.new_menu()
+        m.add_command(label=_("Editar os checklists…"), command=self.open_checklists)
+        m.add_command(label=_("Fechar até a próxima luta"), command=lambda: ui_checklist.close(self))
+        return m
+
+    def open_checklists(self):
+        """A aba Cartões da análise, na página do checklist."""
+        self.open_analysis()
+        if self.analysis is not None:
+            try:
+                self.analysis.select_tab("cartoes")
+                self.analysis.cards_tab.show_page("checklist")
+            except Exception:  # noqa: BLE001
+                self.log_error(*sys.exc_info())
 
     def open_session_options(self):
         """A aba Cartões da análise, na parte do resumo da sessão."""
@@ -4243,23 +4306,12 @@ class DpsApp(class_scenes.ClassScenes):
         return m
 
     def draw_summary_card(self):
-        """Cartão do fim da luta: verde quando o chefe morreu (azul se não), a sua parte do dano e até 3 conclusões
-        do Dedo Duro, cada uma com a bolinha da gravidade dela."""
+        """Cartão do fim da luta: verde quando o chefe morreu (azul se não); o texto vem do fightcard.lines."""
         if not self.summary_card:
             return
+        import fightcard
         d, shown = self.summary_card
-        title = (_("%s: derrotado em %s") % (d["name"], dur(d["ms"]))) if d["killed"] else _("%s: não morreu") % d["name"]
-        lines = []
-        if d["share"] is not None:
-            lines.append((_("Você: %s do dano · %dº de %d") % (dec("%.1f%%" % (100 * d["share"])), d["rank"],
-                                                               d["players"]), CARD_WHITE))
-        for sev, what, who in d["alerts"]:
-            lines.append(("%s %s · %s" % ("●" if sev == 2 else "◐", what, who), "#fca5a5" if sev == 2 else "#fcd34d"))
-        more = d["grave"] + d["warn"] - len(d["alerts"])
-        if not d["alerts"]:
-            lines.append((_("Nada grave nem de atenção no Dedo Duro"), "#4ade80"))
-        elif more > 0:
-            lines.append((_("mais %d no Dedo Duro (clique para abrir)") % more, CARD_DIM))
+        title, lines = fightcard.lines(d)
         self.draw_card("summary", shown, SUMMARY_CARD_S, "bom" if d["killed"] else "info", title, lines, d.get("sprite"))
 
     def show_boss_card(self, c, seq, now):
@@ -4552,6 +4604,7 @@ class DpsApp(class_scenes.ClassScenes):
         self.tracker_n = 0
         if not card_up and not hunting and not petting:
             self.draw_trackers()              # um cartão ocupa a área inteira: os contadores voltam quando ele sai
+            ui_checklist.draw(self)           # o checklist do chefe fica logo acima deles
         if not self.death_card:
             if self.follow_offer:                 # a pergunta da gravação nova fica até a pessoa responder
                 self.draw_follow_card()
@@ -4630,12 +4683,15 @@ class DpsApp(class_scenes.ClassScenes):
         if self.alert:
             # aviso (buff que acabou, morte) no lugar do status, piscando
             text, kind = self.alert[0], self.alert[1]
+            sale = kind == "sale"                 # a venda num dos jogos abertos: a faixa verde, mais forte
             dot = t["live"] if kind in ("death", "fusion", "pet") else (
-                t["accent"] if kind in ("info", "miracle") else "#f59e0b")
+                t["accent"] if kind in ("info", "miracle", "mail", "whisper") else
+                self.readable(ui_multi.SALE_COLOR) if sale else "#f59e0b")
             color = dot
             live = True
             c.create_polygon(round_rect_pts(6 * s, fy - 10 * s, bx - 4 * s, fy + 10 * s, 6 * s), smooth=True,
-                             fill=mix(t["bg"], dot, 0.16 if self.phase < 4 else 0.08), outline="")
+                             fill=mix(t["bg"], dot, (0.30 if sale else 0.16) if self.phase < 4 else
+                                      (0.18 if sale else 0.08)), outline="")
         c.create_oval(12 * s - r, fy - r, 12 * s + r, fy + r, outline="",
                       fill=dot if not live or pulse else mix(dot, t["bg"], 0.55))
         sid = c.create_text(20 * s, fy, anchor="w", text=text, font=self.fonts["small"], fill=color)
@@ -4648,6 +4704,7 @@ class DpsApp(class_scenes.ClassScenes):
         for dx, dy in ((0, 0), (4, 0), (0, 4)):
             gx, gy, rr = W - (4 + dx) * s, H - (4 + dy) * s, max(0.8, 1.0 * s)
             c.create_oval(gx - rr, gy - rr, gx + rr, gy + rr, fill=mix(t["bg"], t["muted"], 0.6), outline="")
+        ui_multi.draw_marquee(self, H - (FOOT_H + 1) * s)      # o letreiro dos avisos dos jogos abertos (opção)
         self.paint_hover()
         self.draw_miracle()
 
@@ -4926,7 +4983,12 @@ class DpsApp(class_scenes.ClassScenes):
         rows = []
         # Drops e XP não dependem do dano contado: com "Contar dano em: só MVPs e bonecos" num mapa de monstros
         # comuns não há encontro nenhum, e os itens e a XP continuam valendo
-        if snap is None and not (tab in ("drops", "xp") and self.combat() is not None):
+        # quem esteve presente e não causou dano (o usuário, 2026-12-19: "todo mundo que passa ia aparecendo ...
+        # presente, mas não deu dano", "abaixo de tudo"); sem dano nenhum e só quem grava no mapa, os avisos de sempre
+        pres = ui_rowinfo.present(self, snap) if tab == "group" else []
+        if snap is None and not any(not p["me"] for p in pres):
+            pres = []
+        if snap is None and not pres and not (tab in ("drops", "xp") and self.combat() is not None):
             f = self.watcher.file
             if f is not None and f.ready and f.combat.off_notice():
                 # batendo em monstros comuns com "Contar dano em: só MVPs e bonecos": diz por que não há números
@@ -4949,13 +5011,15 @@ class DpsApp(class_scenes.ClassScenes):
                     msg = (_("Clique em ▶ para ler o jogo pela rede"), _("ou comece a gravar um replay no jogo."))
                 # (quem nunca ligou a captura vê só o replay de sempre: o programa não conduz ninguém para a rede)
         elif tab == "group":
-            players = snap["players"]
+            players = list(snap["players"]) if snap is not None else []
             # jogadores de outros grupos no mapa (o usuário, teste71: "se houver jogadores de diferentes grupos no mapa,
             # eles apareçam abaixo dos membros do grupo e com uma cor diferente", com a legenda: verde o seu grupo,
             # vermelho os outros). Só você ou só o seu grupo: como sempre
-            mixed = any(p.get("party") for p in players) and any(not p.get("party") for p in players)
+            mixed = (any(p.get("party") for p in players + pres)
+                     and any(not p.get("party") for p in players + pres))
             if mixed:
                 players = [p for p in players if p.get("party")] + [p for p in players if not p.get("party")]
+            players = players + pres            # os presentes sem dano: sempre abaixo de quem bateu
             # o clique num jogador abre a faixa dele (o usuário, 2026-12-05: "um breakdown dos personagens na aba de
             # dano. Ao clicar em um nome aparecem as informações que temos sobre eles e o sprite"), como a dos
             # monstros na aba Alvos: uma por vez, do mesmo tamanho; sem espaço ela não abre
@@ -4966,7 +5030,7 @@ class DpsApp(class_scenes.ClassScenes):
             room = (n - 1 if mixed and n > 2 else n) - (slots - 1 if opened is not None else 0)
             # a roda do mouse rola a lista (o usuário, 2026-12-07: com muitos jogadores no mapa só os primeiros
             # apareciam e a roda não fazia nada nesta aba); outra luta: volta para o começo
-            gkey = (snap.get("start"), self.cfg["session"], self.enc_back)
+            gkey = ((snap or {}).get("start"), self.cfg["session"], self.enc_back)
             if gkey != self.group_key:
                 self.group_key, self.group_scroll = gkey, 0
             first = max(0, min(self.group_scroll, len(players) - room))
@@ -4983,7 +5047,15 @@ class DpsApp(class_scenes.ClassScenes):
             self.group_scroll, self.group_view = first, (first, len(shown), len(players))
             self.warm_players(shown)
             top = max([p["total"] for p in players] + [1])
+            cbg = self.combat() if ui_indicios.on(self) else None
             for p in shown:
+                # quem tem algum indício de trapaça (beta) leva a marca ao lado do nome; a lista fica na faixa dele
+                warn = ui_indicios.mark(self, cbg, p["aid"]) if cbg is not None else ""
+                if p.get("present"):           # esteve à vista e não causou dano: sem posição, sem barra
+                    rows.append(dict(label=p["name"] + warn, value="", right=_("presente"), frac=0.0, me=p["me"],
+                                     color=(PARTY_GREEN if p.get("party") else OTHER_RED) if mixed else None,
+                                     pinfo=p, span=slots if p is opened else 1))
+                    continue
                 rank = players.index(p) + 1
                 pct = "%.0f%%" % (p["share"] * 100)
                 rate = p["adps"] if self.cfg["rate"] == "active" else p["dps"]
@@ -4993,7 +5065,7 @@ class DpsApp(class_scenes.ClassScenes):
                     right = "%s/s · %s" % (num(rate), pct)
                 else:
                     right = "%s/s" % num(rate)
-                rows.append(dict(label="%d. %s" % (rank, p["name"]), value=num(p["total"]), right=right,
+                rows.append(dict(label="%d. %s%s" % (rank, p["name"], warn), value=num(p["total"]), right=right,
                                  frac=p["total"] / (top or 1), me=p["me"],
                                  color=(PARTY_GREEN if p.get("party") else OTHER_RED) if mixed else None,
                                  pinfo=p, span=slots if p is opened else 1))
@@ -5004,11 +5076,13 @@ class DpsApp(class_scenes.ClassScenes):
         elif tab == "skills":
             sk = snap["skills"]
             top = sk[0]["total"] if sk else 1
-            for k in sk[:n]:
-                rows.append(dict(label=k["name"], value=num(k["total"]),
-                                 right=(_("%.0f%% · %d acertos") if self.base_w() >= 340 else "%.0f%% · %d×")
-                                 % (k["share"] * 100, k["hits"]),
-                                 frac=k["total"] / (top or 1), me=True))
+            # o clique numa habilidade abre a faixa dela (ui_rowinfo): os números dela na visão e o ícone do jogo
+            allr = [dict(label=k["name"], value=num(k["total"]),
+                         right=(_("%.0f%% · %d acertos") if self.base_w() >= 340 else "%.0f%% · %d×")
+                         % (k["share"] * 100, k["hits"]),
+                         frac=k["total"] / (top or 1), me=True, more=("skill",) + tuple(k["key"]), sinfo=k)
+                    for k in sk]
+            rows = ui_rowinfo.fit(allr, n, self.info_open, TARGET_OPEN_SLOTS if n > TARGET_OPEN_SLOTS else 0)
             if not sk:
                 msg = (_("Você não causou dano aqui."), "")
         elif tab == "drops":
@@ -5052,10 +5126,17 @@ class DpsApp(class_scenes.ClassScenes):
                        _("O que caiu no chão e o que outros pegaram fica na análise (aba Drops)."))
         elif tab == "xp":
             allr = self.xp_rows(self.combat())
-            rows = allr[:n]
-            band = next((r for r in allr[n:] if r.get("marquee")), None)
+            # a faixa aberta diz de quantas linhas precisa para o texto inteiro caber (as linhas da aba ficam
+            # guardadas por 1 s: a altura entra aqui, a cada desenho)
+            want = ui_rowinfo.want_slots(self, self.info_open)
+            if want:
+                allr = [dict(r, slots=want) if r.get("more") == self.info_open else r for r in allr]
+            # o clique numa linha abre a faixa dela (ui_rowinfo), como nas outras abas: uma por vez
+            rows = ui_rowinfo.fit(allr, n, self.info_open, TARGET_OPEN_SLOTS if n > TARGET_OPEN_SLOTS else 0)
+            band = next((r for r in allr if r.get("marquee") and r not in rows), None)
             if band is not None and n > 0:     # a faixa da calibração sempre à vista: na última linha que cabe
-                rows = allr[:n - 1] + [band]
+                rows = ui_rowinfo.fit([r for r in allr if r is not band], n - 1, self.info_open,
+                                      TARGET_OPEN_SLOTS if n - 1 > TARGET_OPEN_SLOTS else 0) + [band]
         else:
             # os alvos por monstro (o usuário, teste71: "o nome do monstro e quantas vezes ele foi derrotado", e mais
             # informações ao clicar na faixa; favorito e fixar no widget): os favoritos, os MVPs e chefes
@@ -5140,6 +5221,8 @@ class DpsApp(class_scenes.ClassScenes):
                 self.hits.append((("prow", r["pinfo"]["aid"]), (x0, y, x1, y1)))
             if r.get("dinfo") is not None:     # o clique na linha do item abre e fecha a taxa de drop dele
                 self.hits.append((("drow", r["item"]), (x0, y, x1, y1)))
+            if r.get("more") is not None:      # o clique na linha da habilidade ou da XP abre e fecha a faixa dela
+                self.hits.append((("irow", r["more"]), (x0, y, x1, y1)))
             if "item" in r or r.get("mob") is not None:   # estrela de favorito (clique marca/desmarca)
                 star = c.create_text(lx, cy, anchor="w", text="★" if r["fav"] else "☆", font=self.fonts["text"],
                                      fill="#fbbf24" if r["fav"] else mix(fg, t["muted"], 0.4))
@@ -5155,14 +5238,16 @@ class DpsApp(class_scenes.ClassScenes):
                 self.hits.insert(0, (("row", r["pin"]), (x0, y, x1, y1)))
             if r.get("act"):                   # linha clicável: o aviso da leitura da XP e o nível (teste56)
                 self.hits.append((("btn", r["act"]), (x0, y, x1, y1)))
-            if span > 1:
+            if span > 1 and r.get("more") is not None:
+                ui_rowinfo.draw(self, r, x0, y + ROW_H * s, x1, y + (span * ROW_H - 3) * s)
+            elif span > 1:
                 (self.draw_player_info if r.get("pinfo") is not None else self.draw_drop_info
                  if r.get("dinfo") is not None else self.draw_target_info)(
                     r, x0, y + ROW_H * s, x1, y + (span * ROW_H - 3) * s)
             y += span * ROW_H * s
         first, shown, total = {"drops": self.drop_view, "targets": self.target_view,
                                "group": self.group_view}.get(tab, (0, 0, 0))
-        if tab == "group" and snap is None:
+        if tab == "group" and snap is None and not pres:
             total = 0
         if total > shown > 0:                  # barrinha de rolagem: tem mais linhas (roda do mouse)
             top_y, h = self.rows_y0() * s, shown * ROW_H * s - 3 * s
@@ -5275,11 +5360,14 @@ class DpsApp(class_scenes.ClassScenes):
         rng = self.view_rng(cb)
         # no grupo com a divisão igual, o total e o ritmo pelas leituras da barra (modo passivo, teste58)
         est = xp.party_est(cb, self.cfg, xp.estimate(cb, self.cfg, rng), rng)
+        self._xp_est = (id(cb), rng, est)      # a faixa aberta de uma linha (ui_rowinfo) usa a mesma conta
         kind, _info = est["source"]
         how = {"medido": _("×%s medido"), "fixo": _("×%s fixo"), "auto": _("×%s aproximado"),
                "rede": _("×%s exato (rede)")}.get(kind, _("×%s pela lista")) % dec("%.2f" % est["factor"])
         if est.get("party") == "leituras":
             how = _("pelas leituras")
+        elif est.get("party") == "subidas":
+            how = _("pelas subidas de nível")
         elif est.get("party") == "vistos":
             how = _("só abates vistos")
         elif est.get("net") and not est["base"]:
@@ -5299,12 +5387,12 @@ class DpsApp(class_scenes.ClassScenes):
             # texto curto e sem coluna da direita: um texto largo ali empurra as colunas de todas as linhas
             # o jeito de calibrar já na linha (teste52: "gravar sessões de 10 minutos e imediatamente começar outra")
             rows.append(dict(label=_("Calibrar: grave 10 min e comece outra"), value="⟳", right="", frac=0.0, me=False,
-                             color="#f59e0b"))
+                             color="#f59e0b", info_key="calib"))
         gap = xp.auto_gap(cb, self.cfg, rng)
         if gap:
             # fora do automático e ele daria um valor muito diferente: o aviso (o texto inteiro fica na aba XP)
             rows.append(dict(label=_("No automático: %s") % dec("%+.0f%%" % (100 * gap[0])), value="⚠", right="",
-                             frac=0.0, me=False, color="#f59e0b"))
+                             frac=0.0, me=False, color="#f59e0b", info_key="auto_gap"))
         # (na captura de rede a XP do grupo chega exata: não há cenário a escolher)
         sc = xp.scenario(cb, self.cfg) if rng is None and not est.get("net") else None
         if sc and sc["kind"] != "solo":
@@ -5336,10 +5424,11 @@ class DpsApp(class_scenes.ClassScenes):
                                  value=dec("%.0f%%" % (100.0 * (o["party"] + o["far"]) / tot)),
                                  right=_("à vista %s · longe %s") % (dec("%.0f%%" % (100.0 * o["party"] / tot)),
                                                                     dec("%.0f%%" % (100.0 * o["far"] / tot))),
-                                 frac=min(1.0, (o["party"] + o["far"]) / tot), me=False))
+                                 frac=min(1.0, (o["party"] + o["far"]) / tot), me=False, info_key="xp_party"))
             else:                                  # sem grupo: prêmios de NPC e o que mais não for abate nem missão
                 rows.append(dict(label=_("XP sem abate à vista"), value=dec("%.0f%%" % (100.0 * o["far"] / tot)),
-                                 right=_("outras fontes"), frac=min(1.0, o["far"] / tot), me=False))
+                                 right=_("outras fontes"), frac=min(1.0, o["far"] / tot), me=False,
+                                 info_key="xp_party"))
         # a gravação que continua a anterior (reiniciou para calibrar) já tem o ritmo dela: a previsão aparece logo
         if est["per_min"] is not None or xp.carry(cb) is not None:
             eta, left = xp.time_to_level(cb, self.cfg)      # pelo ritmo dos últimos minutos de farm
@@ -5370,7 +5459,8 @@ class DpsApp(class_scenes.ClassScenes):
         if est["quests"] and not est["quest_xp"]:
             # o jogo não grava quanto a missão rende: por enquanto só avisa que essa XP ficou de fora
             rows.append(dict(label=_("Missões entregues"), value="%d" % len(est["quests"]),
-                             right=_("XP fora da conta: estimativa abaixo do real"), frac=0.0, me=False))
+                             right=_("XP fora da conta: estimativa abaixo do real"), frac=0.0, me=False,
+                             info_key="quests_out"))
         elif est["quests"]:
             nxt_exp = cb.session.next_exp
             known = est["quest_xp"]
@@ -5379,12 +5469,12 @@ class DpsApp(class_scenes.ClassScenes):
                 right += " · " + _("%d sem XP conhecida") % est["quests_unknown"]
             rows.append(dict(label=_("XP de missões"),
                              value=dec("%.2f%%" % (100.0 * known / nxt_exp)) if nxt_exp else num(known),
-                             right=right, frac=1.0, me=True))
+                             right=right, frac=1.0, me=True, info_key="xp_quests"))
         if est.get("mvp_xp"):          # bônus de MVP: o valor exato que o jogo mandou, com o fator dos abates
             nxt_exp = cb.session.next_exp
             rows.append(dict(label=_("XP de MVP"),
                              value=dec("%.2f%%" % (100.0 * est["mvp_xp"] / nxt_exp)) if nxt_exp else num(est["mvp_xp"]),
-                             right=_("%d MVP(s)") % est["mvps"], frac=1.0, me=True))
+                             right=_("%d MVP(s)") % est["mvps"], frac=1.0, me=True, info_key="xp_mvp"))
         pr = xp.progress(cb, self.cfg)
         prog = meter.level_progress(cb.session)
         if pr is not None and pr["pct"] is not None:   # onde está agora: o último ponto exato + a XP estimada
@@ -5414,7 +5504,7 @@ class DpsApp(class_scenes.ClassScenes):
         nxt = meter.xp_after_soon(getattr(cb, "path", None), cb.session)
         if nxt and nxt["gain"] is not None:
             rows.append(dict(label=_("XP real até a próxima gravação"), value="+" + num(nxt["gain"]), right="",
-                             frac=1.0, me=False))
+                             frac=1.0, me=False, info_key="xp_next"))
         # as caças das missões, num bloco só no fim da aba (o usuário, 2026-12-13: não gostava de como apareciam e
         # elas pareciam "bugar"): cada objetivo com a contagem dele, a linha sempre no mesmo lugar, a caça largada em
         # outro mapa fora, e as prontas juntas numa linha só
@@ -5433,7 +5523,16 @@ class DpsApp(class_scenes.ClassScenes):
                              me=False, pin="quest:%d" % ready[0]["quest"]))
         elif ready:
             rows.append(dict(label=_("Missões para entregar"), value="%d" % len(ready), right="", frac=1.0,
-                             me=False))
+                             me=False, info_key="quests_ready"))
+        for r in rows:                         # o clique abre a faixa da linha (ui_rowinfo), menos nas que já têm ação
+            key = r.get("pin") or r.get("info_key")
+            if key and not r.get("act") and not r.get("marquee"):
+                r["more"] = ("xp", key)
+                # (a altura de saída; depois do primeiro desenho a faixa diz de quantas linhas precisa: draw_rows)
+                if key == "xp_eta":            # a barra de onde foi o tempo e a legenda pedem uma linha a mais
+                    r["slots"] = ui_rowinfo.rowinfo.ETA_SLOTS
+                elif key == "kills":           # o comentário do ritmo tem a linha dele
+                    r["slots"] = ui_rowinfo.rowinfo.KILLS_SLOTS
         return rows
 
     def pin_texts(self, cb):
@@ -5772,11 +5871,48 @@ class DpsApp(class_scenes.ClassScenes):
                 c.create_image(tx + box / 2, yb - 2 * s, anchor="s", image=photo)
             if coming:                         # o lugar do desenho fica reservado: o texto não pula quando ele chega
                 tx += box + 8 * s
-        ly = ya + 9 * s
-        for text, color in self.drop_lines(cb, rep):
+        lines = self.drop_lines(cb, rep)
+        best = self.drop_map_line(cb, r["item"]) if rep is not None else None
+        if best is not None:                   # o melhor mapa do item no histórico (o usuário, 2026-12-19)
+            lines = lines + [best]
+        tight = len(lines) > 3                 # quatro linhas: mais juntas, como nas outras faixas
+        ly = ya + (7 if tight else 9) * s
+        for text, color in lines:
             lid = c.create_text(tx, ly, anchor="w", text=text, font=self.fonts["small"], fill=color)
             self.clip_text(lid, text, x1 - 6 * s)
-            ly += 15 * s
+            ly += (13 if tight else 15) * s
+
+    def drop_map_line(self, cb, item):
+        """A linha do melhor mapa do item no histórico de quem joga (droprate.by_map): (texto, cor) ou None sem
+        mapa nenhum com mil abates e o item. Refeita no máximo a cada 15 s (o histórico só muda ao fim da gravação)."""
+        key = (item, id(cb))
+        now = time.monotonic()
+        hit = self._drop_maps
+        if hit is not None and hit[0] == key and now < hit[1]:
+            return hit[2]
+        line = None
+        try:
+            import history
+            live = self.drop_live
+            tl = live.result if live.owner is cb else None
+            farm = {r.get("key"): r for r in self.farm_history.records}
+            rows, _mode = droprate.by_map(self.drop_history.records, item, farm, history.farm_key(cb),
+                                          (tl, droprate.map_times(cb)) if tl else None)
+            got = droprate.best_map_line(rows, lambda m: xp.map_title(m) or m)
+            if got is not None:
+                t = self.t
+                tones = dict(fg=t["fg"], muted=t["muted"], good=self.readable(PARTY_GREEN))
+                line = (got[0], tones[got[1]])
+        except Exception:  # noqa: BLE001 - é um extra: sem ele a faixa fica com as três linhas de sempre
+            line = None
+        self._drop_maps = (key, now + 15.0, line)
+        return line
+
+    def cheat_store(self):
+        """O arquivo dos indícios de trapaça (beta), aberto no primeiro uso."""
+        if self.cheats is None:
+            self.cheats = indicios.Store(os.path.join(os.path.dirname(CONFIG_PATH), indicios.FILE))
+        return self.cheats
 
     def drop_history_add(self, c, done=True):
         """As taxas de drop desta gravação no histórico (2026-12-05), um resumo por mapa, nos mesmos momentos do
@@ -5938,22 +6074,32 @@ class DpsApp(class_scenes.ClassScenes):
         ly = ya + 7 * s
         # o atalho da análise na ponta da 1ª linha; quando a classe, o nível e o clã não cabem ao lado dele e a arma
         # e o escudo cabem, ele desce para a 2ª (o nome do clã é o que o usuário pediu para ver: não pode ser cortado)
-        link = _("Ver na análise")
+        # (quem só esteve presente e não é do grupo não está na aba Jogadores da análise: sem o atalho)
+        link = _("Ver na análise") if not p.get("present") or p.get("party") else ""
         side = x1 - 6 * s - tx - font.measure(link) - 8 * s
         low = bool(who and hands) and font.measure(who) > side >= font.measure(hands)
         aid = c.create_text(x1 - 6 * s, ly + (13 * s if low else 0), anchor="e", text=link, font=font, fill=t["accent"])
-        bb = c.bbox(aid)
-        self.hits.append((("pact", "open|%d" % p["aid"]), (bb[0] - 3, bb[1] - 3, bb[2] + 3, bb[3] + 3)))
+        bb = c.bbox(aid) if link else (x1 - 6 * s, ly, x1 - 6 * s, ly)
+        if link:
+            self.hits.append((("pact", "open|%d" % p["aid"]), (bb[0] - 3, bb[1] - 3, bb[2] + 3, bb[3] + 3)))
         rows = [(who, t["fg"], x1 - 6 * s if low else bb[0] - 8 * s)]
         if hands:
             rows.append((hands, t["muted"], bb[0] - 8 * s if low else x1 - 6 * s))
-        if visuals:
+        # os indícios de trapaça (beta): abaixo de quem é e do que tem nas mãos, nas linhas que sobram. A faixa tem
+        # lugar para quatro linhas (medido: a quinta passa da borda em qualquer escala): os visuais cedem o lugar
+        # (de quem grava só entra o no-delay da gravação aberta)
+        cheat = ui_indicios.lines(self, cb, p["aid"], font.measure, x1 - 6 * s - tx - 4,
+                                  max_lines=4 - len(rows))    # 4 px de folga: o texto desenhado sai um nada mais
+        #                                                       largo que o medido e era cortado
+        rows += [(text, ui_indicios.tone(t), x1 - 6 * s) for text in cheat]
+        if visuals and len(rows) < 4:
             # os nomes dos visuais são longos: em até duas linhas (três sem arma nem escudo), quebrando entre os nomes
             room, lines, cur = x1 - 6 * s - tx, [], "%s: " % _("Visuais")
+            more = min(1 if hands else 2, 3 - len(rows))
             for i, name in enumerate(visuals):
                 piece = name + (" · " if i + 1 < len(visuals) else "")
                 if cur.strip() and font.measure(cur + piece.rstrip()) > room and not cur.endswith(": ") \
-                        and len(lines) < (1 if hands else 2):
+                        and len(lines) < more:
                     lines.append(cur.rstrip())
                     cur = ""
                 cur += piece
@@ -6369,6 +6515,13 @@ class DpsApp(class_scenes.ClassScenes):
         box.pack(fill="both", expand=True)
         tk.Label(box, text=_("Olhe a barra de XP do jogo e digite o que ela mostra agora."), bg=th["bg"], fg=th["fg"],
                  font=f_text, justify="left", wraplength=int(300 * s)).pack(anchor="w")
+        checked = xp.event_stale(cb, self.cfg)
+        if checked is not None:
+            # o evento do servidor muda sem aviso (2026-12-16: o +100% acabou e a previsão ficou 25% acima do real)
+            day = xp.day_of(checked)
+            tk.Label(box, text=_("O evento de XP do servidor foi conferido pela última vez em %s. Esta leitura confere "
+                                 "o de hoje.") % day, bg=th["bg"], fg=th["muted"], font=f_small, justify="left",
+                     wraplength=int(300 * s)).pack(anchor="w", pady=(int(4 * s), 0))
         row = tk.Frame(box, bg=th["bg"])
         row.pack(anchor="w", pady=(int(10 * s), int(4 * s)))
         lvl_var, pct_var = tk.StringVar(win, str(level)), tk.StringVar(win, "")
@@ -6797,6 +6950,12 @@ class DpsApp(class_scenes.ClassScenes):
         self.save()
         self.dirty = True
 
+    def toggle_present(self):
+        self.cfg["show_present"] = not self.cfg.get("show_present", True)
+        self._present = None
+        self.save()
+        self.dirty = True
+
     def close_death_card(self):
         self.death_card = None
         self.dirty = True
@@ -7065,14 +7224,16 @@ class DpsApp(class_scenes.ClassScenes):
         # (com o resumo da sessão na tela a pergunta espera ele sair: a gravação parou, o widget passou para outra
         # que já tinha criação e a pergunta cobria o resumo que a pessoa tinha acabado de pedir para ver)
         why = None
-        if (self.prod_mode is None and self.prod_offer is None and id(c) not in self.prod_asked
+        if (self.prod_mode is None and self.prod_offer is None
                 and not self.session_card and cards.enabled(self.cfg, "prod")):
             if self.watcher.pinned:               # replay aberto à mão: pergunta de novo se ele tem criação
                 why = production.trigger_replay(c)
             elif not c.finished:
                 why = production.trigger(c, PROD_FRESH_MS)
+            if not production.ask(c, why):        # já perguntou nesta gravação (e não é uma leva nova)
+                why = None
         if why:
-            self.prod_asked.add(id(c))
+            c.prod_q = why
             self.prod_offer = dict(c=c, shown=now, first=not production.settings(self.cfg).get("seen"), why=why)
             self.dirty = True
         if self.prod_mode is c:
@@ -7125,7 +7286,7 @@ class DpsApp(class_scenes.ClassScenes):
         if c is not None:
             self.prod_mode, self.prod_fx, self.prod_alert = c, None, None
             self.prod_pick, self.prod_pick_seen = None, frozenset()
-            self.prod_asked.add(id(c))
+            c.prod_q = "craft"                     # quem sai do modo à mão não recebe a pergunta na criação seguinte
         production.settings(self.cfg)["seen"] = True
         self.save()
         self.dirty = True
@@ -7754,6 +7915,7 @@ class DpsApp(class_scenes.ClassScenes):
             if not self.watcher.pinned:
                 self.farm_history_add(f.combat)
                 self.drop_history_add(f.combat)
+                ui_indicios.add(self, f.combat)
         if self.hunt_view is not None:
             self.hunt_history_add()
         if self.analysis is not None:
@@ -7786,6 +7948,9 @@ class DpsApp(class_scenes.ClassScenes):
             return
         if kind == "pact":                     # o atalho da faixa aberta de um jogador da aba Dano
             self.open_player(int(key.partition("|")[2]))
+            return
+        if kind == "iact":                     # o atalho da faixa aberta de uma habilidade ou de uma linha da XP
+            ui_rowinfo.act(self, key)
             return
         if kind == "tact":                     # os atalhos da faixa aberta da aba Alvos
             act, _sep, mob = key.partition("|")
@@ -7899,6 +8064,7 @@ class DpsApp(class_scenes.ClassScenes):
         m.add_command(label=_("Histórico de sessões…"), command=lambda: self.open_analysis("historico"))
         m.add_command(label=_("Cartões e efeitos acompanhados…"), command=lambda: self.open_analysis("cartoes"))
         m.add_command(label=_("Avisos de item…"), command=self.open_pings)
+        m.add_cascade(label=_("Avisos dos jogos abertos"), menu=ui_multi.menu(self, m))
         m.add_command(label=_("Relatório de aprendizado…"), command=self.open_report)
         m.add_command(label=_("Relatório completo desta sessão…"), command=lambda: ui_net.report(self))
         m.add_cascade(label=_("Captura de rede (teste)"), menu=ui_net.menu(self, m))
@@ -7908,7 +8074,11 @@ class DpsApp(class_scenes.ClassScenes):
         dmg.add_cascade(label=_("Contar dano em"), menu=self.targets_menu(dmg))
         pct = self.keep(tk.BooleanVar(self.root, cfg["show_pct"]))
         dmg.add_checkbutton(label=_("Grupo: mostrar % em vez de DPS"), variable=pct, command=self.toggle_pct)
+        here = self.keep(tk.BooleanVar(self.root, bool(cfg.get("show_present", True))))
+        dmg.add_checkbutton(label=_("Aba Dano: listar quem está presente sem causar dano"), variable=here,
+                            command=self.toggle_present)
         dmg.add_cascade(label=_("DPS"), menu=self.rate_menu(dmg))
+        ui_indicios.menu_items(self, dmg)
         m.add_cascade(label=_("Dano e DPS"), menu=dmg)
         m.add_cascade(label=_("Faixa fixa"), menu=self.pins_menu(m))
         hm = self.hidden_menu(m)
@@ -7939,6 +8109,9 @@ class DpsApp(class_scenes.ClassScenes):
             m.add_command(label=_("Voltar a seguir a gravação"), command=self.follow)
         reps = self.new_menu(m)
         reps.add_command(label=_("Abrir replay salvo…"), command=self.open_file)
+        # a sessão da rede tem a janela dela (o usuário, 2026-12-15: "Deixe abrir sessão de rede separado de abrir
+        # replay"); o submenu ao lado guarda só as últimas em que aconteceu alguma coisa
+        reps.add_command(label=_("Abrir sessão de rede…"), command=lambda: ui_net.sessions_window(self))
         reps.add_cascade(label=_("Sessões gravadas pela rede"), menu=ui_net.recent_menu(self, reps))
         reps.add_command(label=_("Pasta dos replays…"), command=self.pick_folder)
         for folder in self.watcher.folders[:5] or [_("(não encontrada)")]:
@@ -8324,6 +8497,9 @@ class DpsApp(class_scenes.ClassScenes):
     def play_pet_sound(self, vc):
         play_sound(tuple(vc), pet.settings(self.cfg)["volume"])
 
+    def play_multi_sound(self, vc):
+        play_sound(tuple(vc), ui_multi.settings(self.cfg)["volume"])
+
     def hunt_menu(self):
         """Botão direito no mapa da caça: como ver o mapa, o chefe caçado (num mapa com mais de um), o tempo para ele
         renascer, recomeçar, os sons dos acontecimentos e sair."""
@@ -8491,7 +8667,7 @@ class DpsApp(class_scenes.ClassScenes):
         tgt = self.press_target = self.target_at(e.x, e.y)
         # "ptab": as abas de produto do modo produção (até o teste38 ficavam de fora, e o clique nelas virava o começo
         # de arrastar a janela: só a rodinha trocava de produto)
-        if tgt and tgt[0] in ("btn", "petcard", "tab", "fav", "ptab", "tfav", "tact", "netpick", "pact"):
+        if tgt and tgt[0] in ("btn", "petcard", "tab", "fav", "ptab", "tfav", "tact", "netpick", "pact", "iact"):
             self.pressed = tgt
         elif tgt and tgt[0] == "grip":
             # arrastar o canto muda largura e número de linhas; com Shift, o zoom
@@ -8546,6 +8722,8 @@ class DpsApp(class_scenes.ClassScenes):
                 self.toggle_player_open(self.press_target[1])          # a faixa do jogador na aba Dano
             elif not moved and self.press_target and self.press_target[0] == "drow":
                 self.toggle_drop_open(self.press_target[1])            # a taxa de drop do item na aba Drops
+            elif not moved and self.press_target and self.press_target[0] == "irow":
+                ui_rowinfo.toggle(self, self.press_target[1])          # a faixa da habilidade ou da linha da XP
             elif not moved and self.press_target and self.press_target[0] == "spawnact":
                 act, _sep, key = self.press_target[1].partition("|")
                 if act == "navi":
@@ -8571,6 +8749,8 @@ class DpsApp(class_scenes.ClassScenes):
                 self.open_session()
             elif not moved and self.press_target and self.press_target[0] == "fxcard":
                 self.close_fx_card()
+            elif not moved and self.press_target and self.press_target[0] == "checklist_x":
+                ui_checklist.close(self)
             elif not moved and self.press_target and self.press_target[0] == "ping":
                 self.copy_ping()
             elif not moved and not self.watcher.folders:
@@ -8598,6 +8778,10 @@ class DpsApp(class_scenes.ClassScenes):
             # a linha do nível abre a leitura no clique; o botão direito nela continua com o menu da linha (fixar)
             under = [h for h, (x0, y0, x1, y1) in self.hits if h[0] == "row" and x0 <= e.x <= x1 and y0 <= e.y <= y1]
             tgt = under[0] if under else None
+        if tgt and tgt[0] in ("irow", "iact"):
+            # a linha que abre a faixa no clique: o botão direito nela continua com o menu da linha (fixar)
+            under = [h for h, (x0, y0, x1, y1) in self.hits if h[0] == "row" and x0 <= e.x <= x1 and y0 <= e.y <= y1]
+            tgt = under[0] if under else None
         if tgt and tgt[0] in CARD_X:                        # botão direito no ✕: o menu do cartão
             tgt = (CARD_X[tgt[0]], tgt[1])
         if tgt and tgt[0] in ("trow", "tfav", "tact"):            # a faixa de um monstro da aba Alvos (teste71)
@@ -8623,6 +8807,8 @@ class DpsApp(class_scenes.ClassScenes):
             self.popup(self.prod_menu, e.x_root, e.y_root)
         elif tgt and tgt[0] == "tracker":
             self.popup(lambda: self.tracker_menu(tgt[1]), e.x_root, e.y_root)
+        elif tgt and tgt[0] in ("checklist", "checklist_x"):
+            self.popup(self.checklist_menu, e.x_root, e.y_root)
         elif tgt and tgt[0] == "fxcard" and self.fx_now:
             self.popup(lambda: self.tracker_menu(self.fx_now[0]["key"]), e.x_root, e.y_root)
         else:

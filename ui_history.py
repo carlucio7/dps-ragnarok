@@ -225,7 +225,8 @@ FARM_COLS = [("when", "Quando", 122, "w", "text"), ("char", "Personagem", 170, "
              ("map", "Mapa", 110, "w", "text"), ("dur", "Duração", 70, "e", "dur"),
              ("xp", "XP", 80, "e", "text"), ("hour", "XP por hora", 90, "e", "text"),
              ("kills", "Abates", 70, "e", "big"), ("deaths", "Mortes", 60, "e", "big")]
-SRC_TEXT = {"leituras": "pelas suas leituras", "vistos": "só os abates vistos", "medido": "medida",
+SRC_TEXT = {"leituras": "pelas suas leituras", "subidas": "pelas suas subidas de nível",
+            "vistos": "só os abates vistos", "medido": "medida",
             "leitura": "pela sua leitura", "auto": "aproximada", "lista": "pela lista", "fixo": "valor fixo"}
 
 

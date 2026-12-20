@@ -21,6 +21,7 @@ import clientdata
 import contrib
 import dedoduro as dd
 import droprate
+import gearstats
 import itemkind
 import itemping
 import clipimg
@@ -38,7 +39,9 @@ EFFECT_COLORS = {1142: "#22d3ee", 1183: "#4ade80", 730: "#a78bfa", 1402: "#f59e0
                  1182: "#a3e635", 608: "#ef4444", 1319: "#94a3b8",
                  -285: "#fb923c", -2468: "#d6a38f", -286: "#38bdf8", -287: "#bef264",   # áreas no chão (−skill)
                  -2465: "#f87171", -2466: "#3b82f6", -2467: "#059669",   # Insígnias do Fogo, da Água e do Vento
-                 920: "#2dd4bf", 953: "#818cf8", 1378: "#e879f9"}   # Animista: Chuva de Mariscos, Despertar, Bênção
+                 920: "#2dd4bf", 953: "#818cf8", 1378: "#e879f9",   # Animista: Chuva de Mariscos, Despertar, Bênção
+                 1357: "#fda4af", 1358: "#93c5fd", 1359: "#fde047", 1365: "#86efac", 81: "#eab308",   # Asceta, Anel
+                 1201: "#c2410c", 1227: "#7c3aed", 1228: "#e7e5e4"}   # Cardeal: Competentia, Religio, Benedictum
 # cores bem diferentes entre si; cada jogador fica com a mesma cor em todas as tabelas e gráficos
 PALETTE = ["#ff7a59", "#5b9cff", "#4ade80", "#c084fc", "#fbbf24", "#22d3ee", "#f472b6",
            "#a3e635", "#d6a38f", "#94a3b8", "#e11d48", "#2dd4bf"]
@@ -1506,9 +1509,13 @@ class AnalysisWindow:
                           self.label(info, "", "small", "muted", "tile", anchor="w")]
         self.drop_info[0].pack(side="left")
         self.drop_info[1].pack(side="left", padx=(12, 0))
-        self.drop_info[2].pack(fill="x")
-        self.drop_info[3].pack(fill="x")          # cada monstro do mapa com a taxa dele (2026-12-07)
+        self.drop_info[2].pack(fill="x")          # cada monstro do mapa com a taxa dele (2026-12-07)
+        # o item em cada mapa do histórico de quem joga, o melhor primeiro (o usuário, 2026-12-19: "mostrar onde
+        # que é o melhor mapa para ele farmar aquele item, ou pelo menos no histórico do jogador")
+        self.drop_info[3].pack(fill="x")
         self.drop_reports = None
+        self.drop_tally = None                    # (a gravação, a contagem dela por mapa) para a linha "Por mapa"
+        self.drop_maps = {}                       # {item: a linha "Por mapa"}: feita no clique, uma vez por item
         self.t_drop_items = Table(f, self, [
             ("star", "★", 26, "center", "text"), ("ping", "♪", 24, "center", "text"),
             ("name", _("Item"), 176, "w", "text"),
@@ -1687,9 +1694,11 @@ class AnalysisWindow:
         chega. Sem os mil abates o título diz quantos faltam."""
         title = _("Por item")
         self.drop_reports = None
+        self.drop_tally, self.drop_maps = None, {}
         try:
             live = self.__dict__.setdefault("drop_live", droprate.Live())
             tl = live.get(c)
+            self.drop_tally = (c, tl)
             if live.busy:
                 self.refresh_when("droprate", "drops", lambda: not live.busy, 100)
             if tl is not None:
@@ -1716,8 +1725,9 @@ class AnalysisWindow:
         self.drop_info_show()
 
     def drop_info_show(self, *_a):
-        """A linha embaixo de "Por item": a taxa de drop do item escolhido na tabela (da gravação inteira), o
-        histórico do mapa em verde (esta gravação está melhor) ou vermelho (pior) e o monstro que mais dropou."""
+        """As linhas embaixo de "Por item": a taxa de drop do item escolhido na tabela (da gravação inteira), ao
+        lado o histórico do mapa em verde (esta gravação está melhor) ou vermelho (pior); embaixo, cada monstro com a
+        taxa dele (a lista começa pelo que mais dropou) e os melhores mapas do item no histórico de quem joga."""
         c = self.c
         r = self.t_drop_items.selected()
         reps = self.drop_reports
@@ -1728,11 +1738,40 @@ class AnalysisWindow:
         else:
             rep = reps.get(r["item"]) or dict(state="none")
             got = droprate.lines(rep, rep.get("mob_name") or "", wide=True)
-            if rep.get("by_text"):
-                got = got[:3] + [(_("Por monstro: %s") % rep["by_text"], "muted")]
+            if rep.get("state") == "ok":       # a taxa, o histórico (ao lado) e o monstro que mais dropou
+                head, mob = (got[:-1] + [("", "muted")])[:2], got[-1:]
+                if rep.get("by_text"):         # a lista por monstro já começa pelo que mais dropou
+                    mob = [(_("Por monstro: %s") % rep["by_text"], "muted")]
+                got = head + mob
+            else:
+                got = (got + [("", "muted")] * 2)[:2]
+            maps = self.drop_maps_text(r["item"])
+            if maps:
+                got.append((maps, "muted"))
         got = (got + [("", "muted")] * 4)[:4]
         for lbl, (text, tone) in zip(self.drop_info, got):
             lbl.configure(text=text, fg=c[tone])
+
+    def drop_maps_text(self, item):
+        """A linha dos melhores mapas do item escolhido: os do histórico de quem joga com mil abates e o item, o
+        melhor primeiro. Feita no clique (uma vez por item); "" sem histórico que sirva."""
+        if item in self.drop_maps:
+            return self.drop_maps[item]
+        text = ""
+        try:
+            import history
+            store = getattr(self.app, "drop_history", None)
+            farm = getattr(self.app, "farm_history", None)
+            cb, tl = self.drop_tally or (None, None)
+            rows, mode = droprate.by_map(store.records if store is not None else (), item,
+                                         {r.get("key"): r for r in farm.records} if farm is not None else None,
+                                         history.farm_key(cb) if cb is not None else None,
+                                         (tl, droprate.map_times(cb)) if tl else None)
+            text = droprate.maps_line(rows, mode, lambda m: xp.map_title(m) or m)
+        except Exception:  # noqa: BLE001 - é um extra: sem ele a linha fica vazia
+            text = ""
+        self.drop_maps[item] = text
+        return text
 
     def drop_star_click(self, e):
         """Clique na estrela de "Por item": marca/desmarca o favorito (o widget usa a mesma lista). Na coluna ♪:
@@ -1983,11 +2022,11 @@ class AnalysisWindow:
         self.xp_how_open = False
         self.xp_tiles.pack(fill="x", padx=10, pady=(6, 0))
         # mapa sem medida depois de 10 min de farm: o aviso de calibrar (só nesta aba e na aba XP do widget)
-        self.xp_hint = self.label(tab, "", "text", "fg", "panel", anchor="w", justify="left", wraplength=1150)
+        self.xp_hint = self.label(tab, "", "text", "fg", "panel", anchor="w", justify="left", wraplength=1060)
         self.xp_hint.configure(fg="#f59e0b")
         self.xp_hint_shown = False
         # fora do automático: o aviso de quando ele estimaria um valor muito diferente (xp.auto_gap)
-        self.xp_auto_note = self.label(tab, "", "text", "fg", "panel", anchor="w", justify="left", wraplength=1150)
+        self.xp_auto_note = self.label(tab, "", "text", "fg", "panel", anchor="w", justify="left", wraplength=1060)
         self.xp_auto_note.configure(fg="#f59e0b")
         ui_parts.follow_wrap(tab, self.xp_auto_note, 30)
         self.xp_auto_shown = False
@@ -2001,7 +2040,7 @@ class AnalysisWindow:
                           "Milagre estão ativos, mas não o evento do servidor: marque-o. \"Medido\" corrige a lista "
                           "com a XP exata: cada subida de nível (a XP de cada nível é conhecida) e duas gravações "
                           "seguidas do mesmo personagem; trechos com menos de 10 min não contam."),
-                   "small", "muted", "panel", anchor="w", justify="left", wraplength=1150)
+                   "small", "muted", "panel", anchor="w", justify="left", wraplength=1060)
         # o texto longo fica fechado (abre pelo link do alto); o aviso de calibrar e ele entram logo depois daqui
         self.xp_anchor = tk.Frame(tab, bg=c["panel"], height=1)
         self.xp_anchor.pack(fill="x")
@@ -2473,6 +2512,8 @@ class AnalysisWindow:
             sub = _("do nível · %s XP") % full(round(est["xp"]))
             if est.get("party") == "leituras":
                 sub += " · " + _("pelas suas leituras")
+            elif est.get("party") == "subidas":
+                sub += " · " + _("pelas suas subidas de nível")
             elif est.get("party") == "vistos":
                 sub += " · " + _("só os abates vistos")
             if est["quests"]:
@@ -3314,7 +3355,7 @@ class AnalysisWindow:
         self.bf_chart.pack(fill="x", padx=12, pady=(6, 0))
         self.bf_chart.bind("<Configure>", lambda e: self.draw_contrib())
         self.bf_rows = []
-        self.bf_note = self.label(tab, "", "small", "muted", "panel", anchor="w", justify="left", wraplength=1150)
+        self.bf_note = self.label(tab, "", "small", "muted", "panel", anchor="w", justify="left", wraplength=1060)
         self.bf_note.pack(fill="x", padx=12, pady=(4, 2))
         self.bf_mode_changed(redraw=False)
         pw = ttk.PanedWindow(tab, orient="horizontal", style="An.TPanedwindow")
@@ -3351,7 +3392,7 @@ class AnalysisWindow:
         if key is not None:
             sig = (id(c), c.version, key, self.rng)
             if self.bf_ctx[0] != sig:
-                self.bf_ctx = (sig, dd.Ctx(c, key, self.rng))
+                self.bf_ctx = (sig, dd.Ctx(c, key, self.rng, judge=True))
             x = self.bf_ctx[1]
             if len(x.phases) > 1:
                 for p in x.phases:
@@ -3373,12 +3414,16 @@ class AnalysisWindow:
         if self.bf_player.get() not in self.bf_players:
             self.bf_player.set(_("Todos"))
         aid = self.bf_players.get(self.bf_player.get())
-        sig = (id(c), c.version, key, aid, rng)
+        gearstats.start()                     # os bônus dos equipamentos de quem gravou (numa thread)
+        geared = gearstats.ready()
+        if not geared and gearstats.loading():
+            self.refresh_when("gearstats", "buffs", lambda: not gearstats.loading(), 400)
+        sig = (id(c), c.version, key, aid, rng, geared)
         if self.bf_cache[0] != sig:
             self.bf_cache = (sig, contrib.fight(c, key, rng, aid) if key is not None else ([], 0))
         rows, total = self.bf_cache[1]
         self.bf_rows = rows
-        csig = (id(c), c.version, key, rng)
+        csig = (id(c), c.version, key, rng, geared)
         if self.bf_mode.get() == "jogador" and getattr(self, "bf_credit_sig", None) != csig:
             self.bf_credit_sig = csig
             self.bf_credit = contrib.credit(c, key, rng) if key is not None else ([], 0)
@@ -3408,16 +3453,25 @@ class AnalysisWindow:
             if self.rng:
                 buff_rng = (max(buff_rng[0], self.rng[0]), min(buff_rng[1], self.rng[1]))
         brows, btotal = an.buff_uptime(c, who, buff_rng)
-        est = {r["efst"]: r for r in rows if r["where"] in ("me", "given")}
+        est = {r["efst"]: r for r in rows if r["where"] in ("me", "given", "own")}
         out = []
         for r in brows:
             e = est.pop(r.get("efst"), None)
             now = ""
             if r["active"]:
                 now = (_("ativo · %s") % dur(r["left"])) if r["left"] is not None else _("ativo")
-            out.append(dict(key=r["name"], name=r["name"], contrib=e["contrib"] if e else None,
-                            share=e["share"] if e else None, uptime=r["uptime"], kind_txt=_(r["kind"]), now_txt=now,
-                            kind=r["kind"], desc=e["rule"] if e else an.buff_desc(r), tf=r.get("mob") is not None))
+            got, desc = e["contrib"] if e else None, e["rule"] if e else an.buff_desc(r)
+            if e and r.get("efst") == meter.RING_EFST:
+                # o Anel: o que saiu no sorteio nesta luta; sem nenhum bônus de dano, não há o que estimar
+                span = buff_rng or (0, float("inf"))
+                drawn = {c.ring_val.get((a, s)) for a, ef, s, end in c.statuses(who)
+                         if ef == meter.RING_EFST and s <= span[1] and end >= span[0]} - {None}
+                if drawn:
+                    desc = _("saiu %s") % ", ".join(meter.ring_effect(n) for n in sorted(drawn)) + " · " + desc
+                got = got or None
+            out.append(dict(key=r["name"], name=e["name"] if e else r["name"], contrib=got,
+                            share=e["share"] if got else None, uptime=r["uptime"], kind_txt=_(r["kind"]), now_txt=now,
+                            kind=r["kind"], desc=desc, tf=r.get("mob") is not None))
         for e in est.values():
             out.append(dict(key=e["name"], name=e["name"], contrib=e["contrib"], share=e["share"], uptime=e["uptime"],
                             kind_txt=e.get("kind_txt", ""), now_txt="", kind="", desc=e["rule"]))
@@ -3441,14 +3495,16 @@ class AnalysisWindow:
             text = _("Creditado = a parte do dano que é do próprio jogador (os golpes dele sem os efeitos dos outros) "
                      "mais o que os efeitos que ele pôs renderam nos golpes de todos: Cometa, Pólen, Garra Sombria, "
                      "Avanço Sísmico, Lex Aeterna... Quando vários efeitos valem no mesmo golpe, o ganho é dividido "
-                     "entre eles, então tudo soma 100%. Ficam de fora os buffs cujo ganho depende de atributos que o "
-                     "replay não mostra (Competentia, Benedictum, Bênção, Agilidade...). É estimativa, e só conta o que "
-                     "aparece no replay.")
+                     "entre eles, então tudo soma 100%. Os talismãs e a Reencarnação do Asceta das Almas, Competentia, "
+                     "Religio, Benedictum e o Anel dos Nibelungos só contam nos golpes de quem gravou: dos outros o "
+                     "jogo não mostra atributos nem equipamentos. Presens Acies, Argutus, Bênção e Agilidade ficam de "
+                     "fora. É estimativa, e só conta o que aparece no replay.")
         else:
             text = _("Rendeu = quanto o dano cairia sem o efeito, pela fórmula de cada um (rAthena e textos do "
-                     "jogo), golpe a golpe e só onde ele vale (fogo, físico, corpo a corpo...). É estimativa: os "
-                     "buffs cujo ganho depende de atributos que o replay não mostra (Competentia, Benedictum, Bênção, "
-                     "Agilidade...) aparecem só com o tempo ativo.")
+                     "jogo), golpe a golpe e só onde ele vale (fogo, físico, corpo a corpo...). É estimativa. Os "
+                     "talismãs e a Reencarnação do Asceta das Almas, Competentia, Religio, Benedictum e o Anel dos "
+                     "Nibelungos usam os atributos e os equipamentos de quem gravou, então só contam nos golpes dele. "
+                     "Presens Acies, Argutus, Bênção e Agilidade aparecem só com o tempo ativo.")
         self.bf_note.configure(text=text)
         if redraw:
             self.refresh(force=True)
@@ -3544,7 +3600,7 @@ class AnalysisWindow:
                            text=_("%s do dano · %s · %s") % (
                                dec("%.1f%%" % (100 * r["share"])), full(round(r["contrib"])),
                                (_("ativo %s") % dec("%.0f%%" % (100 * r["uptime"]))) if r["uptime"] is not None
-                               else _("%d golpes dobrados") % r["hits"]))
+                               else _("golpes dobrados: %d") % r["hits"]))
 
     # ------------------------------------------------------------ mortes
 

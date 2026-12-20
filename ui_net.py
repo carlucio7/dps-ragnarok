@@ -7,6 +7,7 @@ jeito que segue uma gravação do jogo. Com a captura ligada, a sessão da rede 
 o jogo esteja fazendo ao mesmo tempo.
 """
 
+import json
 import os
 import shutil
 import threading
@@ -37,8 +38,9 @@ def init(app, cfg_dir, auto=True):
     # client: o jogo aberto (processo) que o widget segue, de sessão em sessão; auto: a pessoa escolheu "o mais
     # ativo"; asked: a lista de personagens já foi respondida; stopping: mandou parar e o processo ainda está
     # fechando (até quando esperar); again: ligar de novo assim que ele acabar; clicked: o último clique no botão
+    # soft: o jogo escolhido foi só o único aberto (follow): o personagem guardado de outra vez passa na frente dele
     app.net = dict(dir=cfg_dir, st=None, at=0.0, starting=0.0, msg="", choice=None, busy="", client=None, auto=False,
-                   asked=False, stopping=0.0, again=False, clicked=0.0, heals=0)
+                   asked=False, stopping=0.0, again=False, clicked=0.0, heals=0, soft=False)
     if auto and app.cfg.get("net_on"):
         start(app, ask=False)
 
@@ -71,6 +73,14 @@ def follow(n, want, st, live):
     3. Sem escolha: o personagem guardado de outra vez, se está aberto, ou o único jogo aberto; o jogo dele passa a
        ser o escolhido. Com mais de um e nenhuma escolha, a lista aparece (picker); até lá, o que já estava."""
     held = n.get("client")
+    if held is not None and n.get("soft") and want:
+        # o jogo foi escolhido só por ser o único aberto (ou o primeiro que a captura reconheceu depois de religar):
+        # o personagem guardado de outra vez, quando aparece em outro jogo, passa na frente. Antes o widget ficava
+        # preso no primeiro, sem perguntar (a lista não aparece com o personagem guardado aberto)
+        saved = next((s for s in live.values() if s.get("name") == want and ckey(s) != held), None)
+        if saved is not None:
+            held = n["client"] = ckey(saved)
+            n["soft"], n["asked"], n["gone"] = False, True, 0
     if held is not None:
         mine = [s for s in live.values() if ckey(s) == held]
         if mine:
@@ -86,6 +96,7 @@ def follow(n, want, st, live):
         n["client"] = None                        # o jogo fechou: quem seguir volta a ser pergunta
         n["asked"] = False
         n["gone"] = 0
+        n["soft"] = False
     if not live:
         return n["choice"]
     cur = live.get(os.path.normcase(n["choice"])) if n["choice"] else None
@@ -96,8 +107,10 @@ def follow(n, want, st, live):
     named = next((s for s in live.values() if want and s.get("name") == want), None)
     if named is not None:
         n["asked"] = True                         # a escolha de outra vez vale: não pergunta de novo
+        n["soft"] = False
     elif len(live) == 1:
         named = next(iter(live.values()))
+        n["soft"] = True                          # provisória: vale até o personagem guardado aparecer
     if named is not None:
         n["client"] = ckey(named)
         return named["path"]
@@ -362,6 +375,7 @@ def choose(app, key):
     n = app.net
     s = next((x for x in sessions(app) if os.path.normcase(x["path"]) == key), None) if key else None
     n["client"] = ckey(s) if s is not None else None
+    n["soft"] = False
     n["auto"] = s is None
     if s is not None:
         n["choice"] = s["path"]
@@ -384,6 +398,11 @@ def pick_menu(app, parent=None):
         m.add_separator()
         m.add_command(label=_("Sessão parcial: a captura começou com o jogo já aberto."), state="disabled")
         m.add_command(label=_("Para a XP ser conferida, entre de novo com o personagem."), state="disabled")
+    # o widget segue um personagem; os avisos (venda, Rodex, mensagem particular) vêm de todos os jogos abertos (o
+    # usuário, 2026-12-19: "naquela opção ali onde que você pode travar em um personagem ... uma opção para multi-client")
+    import ui_multi                   # (aqui dentro: o ui_multi também olha a captura)
+    m.add_separator()
+    m.add_cascade(label=_("Avisos dos jogos abertos"), menu=ui_multi.menu(app, m))
     m.add_separator()
     m.add_command(label=_("Parar a leitura pela rede"), command=lambda: stop(app))
     return m
@@ -473,13 +492,13 @@ def menu(app, parent):
     m.add_separator()
     m.add_command(label=_("Relatório completo desta sessão…"), command=lambda: report(app))
     m.add_command(label=_("Salvar cópia para compartilhar…"), command=lambda: export(app, False))
-    m.add_command(label=_("Salvar cópia como o jogo grava (para tentar abrir no jogo)…"),
-                  command=lambda: export(app, True))
+    m.add_command(label=_("Salvar cópia para assistir no jogo…"), command=lambda: export(app, True))
     m.add_command(label=_("Converter captura do Wireshark (.pcapng)…"), command=lambda: convert(app))
     m.add_separator()
     m.add_command(label=_("Relatório de teste (XP) desta sessão agora"), command=lambda: test_now(app))
     m.add_command(label=_("Abrir a pasta dos relatórios de teste"), command=lambda: open_tests(app))
     m.add_separator()
+    m.add_command(label=_("Abrir sessão de rede…"), command=lambda: sessions_window(app))
     m.add_cascade(label=_("Sessões gravadas"), menu=recent_menu(app, m))
     cm = app.new_menu(m)
     cvar = app.keep(tk.StringVar(app.root, app.cfg.get("net_clean") or "padrao"))
@@ -568,58 +587,144 @@ def session_places(app, name):
 
 
 RECENT = 15                   # sessões listadas no menu "Sessões gravadas"
+# A sessão "sem atividade": nenhum abate e menos que isto de gravação. É a que nasce ao trocar de personagem e a do
+# personagem parado (o usuário, 2026-12-15: elas "tomam o espaço de sessões onde de fato ocorreu alguma coisa").
+# Medido na pasta dele nesse dia: de 659 sessões, 527 não tinham abate, e 476 dessas tinham menos de 300 KB; com
+# abate a mediana é 1 MB; as 17 sem abate com 1 MB ou mais eram sessões de criação de 15 a 100 min (essas contam).
+QUIET_BYTES = 1024 * 1024
+ZIP_RATIO = 4.5               # a sessão compactada pela limpeza fica 4 a 5 vezes menor (netclean)
+REPORT_AGAIN_S = 60.0         # o relatório que ainda não existe (ou é de sessão aberta) é procurado de novo depois disso
+_REPORTS = {}                 # caminho do relatório de teste -> (o bloco "session" dele ou None, quando olhar de novo)
+_SECRET = {}                  # pasta da configuração -> (o sorteio das marcas dos relatórios, quando foi lido)
 
 
-def recent(app, limit=RECENT):
-    """As últimas sessões que a captura gravou, a mais nova primeiro (o usuário, 2026-12-07: "Quando eu esqueço de
-    salvar uma sessão de rede em replay como eu a vejo novamente?"): [dict(name (o .rrf), when (do nome do arquivo:
-    "07/12 00:26"), who (o personagem, do nome do arquivo), packed, live, farm (o resumo dela no Histórico, se
-    houver))]. Só o nome dos arquivos é lido."""
-    folder = netrun.out_dir(app.net["dir"])
+def _report(path, now=None):
+    """O bloco "session" do relatório de teste de uma sessão (nettest: minutos, abates, mapas, classe, níveis), ou
+    None se ela ainda não tem relatório. Fica guardado: o de uma sessão encerrada não muda mais."""
+    now = time.time() if now is None else now
+    hit = _REPORTS.get(path)
+    if hit is not None and (hit[1] is None or now < hit[1]):
+        return hit[0]
+    ses = None
     try:
-        names = os.listdir(folder)
+        with open(path, encoding="utf-8") as f:
+            ses = json.load(f).get("session")
+    except (OSError, ValueError, AttributeError):
+        pass
+    ses = ses if isinstance(ses, dict) else None
+    _REPORTS[path] = (ses, None if ses is not None and ses.get("finished") else now + REPORT_AGAIN_S)
+    return ses
+
+
+def _secret(cfg_dir):
+    import nettest
+    hit = _SECRET.get(cfg_dir)
+    if hit is None or time.time() - hit[1] > 300:
+        hit = _SECRET[cfg_dir] = (nettest.secret_of(cfg_dir), time.time())
+    return hit[0]
+
+
+def session_busy(r):
+    """Aconteceu alguma coisa nesta sessão? A que segue aberta conta; a que teve abate (pelo resumo do Histórico ou
+    pelo relatório de teste) conta; sem abate, só a que tem QUIET_BYTES ou mais de gravação (criação de itens, uma
+    instância como suporte)."""
+    if r["live"] or ((r["farm"] or {}).get("kills") or 0) > 0 or ((r["rep"] or {}).get("kills") or 0) > 0:
+        return True
+    return r["size"] >= QUIET_BYTES
+
+
+def session_rows(folder, secret, live=(), farm=None, limit=None, quiet=True):
+    """As sessões que a captura gravou na pasta, a mais nova primeiro: [dict(name (o .rrf), stem, when ("07/12 00:26"),
+    day ("07/12/26"), who (o personagem, do nome do arquivo), packed, live, size (bytes de gravação; o da compactada é
+    estimado), farm (o resumo dela no Histórico, se houver), rep (o bloco "session" do relatório de teste, ou None),
+    busy)]. `quiet=False` deixa de fora as sem atividade (session_busy); `limit` para ao juntar tantas. Lê só o nome
+    e o tamanho dos arquivos e os relatórios de teste (pequenos, guardados na memória)."""
+    import nettest
+    try:
+        with os.scandir(folder) as it:
+            found = [(e.name, e.stat().st_size) for e in it if e.name.startswith("Rede_") and e.is_file()]
     except OSError:
         return []
-    live = {os.path.normcase(os.path.basename(p)) for p in app.watcher.net_live}
-    store = getattr(app, "farm_history", None)
-    farm = {r.get("file"): r for r in (store.records if store is not None else []) if r.get("file")}
+    live = {os.path.normcase(os.path.basename(p)) for p in live}
+    farm = farm or {}
+    tests = nettest.out_dir(folder)
     seen, rows = set(), []
-    for n in sorted(names, reverse=True):
+    for n, size in sorted(found, reverse=True):
         stem, ext = os.path.splitext(n)
+        ext = ext.lower()
         parts = stem.split("_", 3)
-        if ext.lower() not in (".rrf", ".zip") or len(parts) < 4 or parts[0] != "Rede" or stem in seen:
+        if ext not in (".rrf", ".zip") or len(parts) < 4 or stem in seen:
             continue
-        seen.add(stem)
         day, clock = parts[1].split("-"), parts[2].split("-")
         if len(day) != 3 or len(clock) != 3:
             continue
-        rows.append(dict(name=stem + ".rrf", when="%s/%s %s:%s" % (day[2], day[1], clock[0], clock[1]),
-                         who=parts[3], packed=ext.lower() == ".zip",
-                         live=os.path.normcase(stem + ".rrf") in live, farm=farm.get(stem + ".rrf")))
-        if len(rows) >= limit:
+        seen.add(stem)
+        name = stem + ".rrf"
+        r = dict(name=name, stem=stem, when="%s/%s %s:%s" % (day[2], day[1], clock[0], clock[1]),
+                 day="%s/%s/%s" % (day[2], day[1], day[0][-2:]), who=parts[3], packed=ext == ".zip",
+                 live=os.path.normcase(name) in live, size=int(size * ZIP_RATIO) if ext == ".zip" else size,
+                 farm=farm.get(name), rep=None)
+        if not (r["live"] or ((r["farm"] or {}).get("kills") or 0) > 0) or quiet:
+            # (a sessão que já conta pelo Histórico não precisa do relatório para entrar no menu das recentes)
+            r["rep"] = _report(os.path.join(tests, nettest.report_name(name, secret)))
+        r["busy"] = session_busy(r)
+        if not quiet and not r["busy"]:
+            continue
+        rows.append(r)
+        if limit and len(rows) >= limit:
             break
     return rows
+
+
+def _session_args(app):
+    """O que session_rows precisa do programa: (pasta das sessões, sorteio das marcas, sessões abertas, resumos do
+    Histórico por arquivo)."""
+    store = getattr(app, "farm_history", None)
+    farm = {r.get("file"): r for r in (store.records if store is not None else []) if r.get("file")}
+    return netrun.out_dir(app.net["dir"]), _secret(app.net["dir"]), list(app.watcher.net_live), farm
+
+
+def recent(app, limit=RECENT):
+    """As últimas sessões da captura em que aconteceu alguma coisa, a mais nova primeiro (o usuário, 2026-12-07:
+    "Quando eu esqueço de salvar uma sessão de rede em replay como eu a vejo novamente?"; 2026-12-15: as curtas, de
+    trocar de personagem, não tomam o lugar das outras). Se nenhuma teve atividade, as últimas como estão."""
+    folder, secret, live, farm = _session_args(app)
+    return (session_rows(folder, secret, live, farm, limit, quiet=False)
+            or session_rows(folder, secret, live, farm, limit))
+
+
+def session_numbers(r):
+    """(duração em ms, abates) de uma sessão, do resumo do Histórico ou do relatório de teste; (None, None) sem
+    nenhum dos dois."""
+    f, rep = r["farm"], r["rep"]
+    if f:
+        return f.get("dur") or 0, f.get("kills") or 0
+    if rep:
+        return int((rep.get("mins") or 0) * 60000), rep.get("kills") or 0
+    return None, None
 
 
 def open_session(app, name):
     path = find_session(app, name)
     if path is None:
         messagebox.showerror(_("Sessões gravadas"), _("Não consegui abrir esse arquivo."), parent=app.root)
-        return
+        return False
     app.open_recording(path)
+    return True
 
 
 def recent_menu(app, parent):
-    """O menu das sessões gravadas: um clique abre a sessão no widget (a compactada é extraída sozinha)."""
+    """O menu das sessões gravadas: um clique abre a sessão no widget (a compactada é extraída sozinha). Só as que
+    tiveram atividade; as outras ficam na janela de todas as sessões."""
     import meter
     from fmt import dur, full
     m = app.new_menu(parent)
     rows = recent(app)
     for r in rows:
         text = r["when"] if meter.HIDE_NAMES else "%s · %s" % (r["when"], r["who"])
-        f = r["farm"]
-        if f:
-            text += " · %s · %s" % (dur(f.get("dur") or 0), _("%s abates") % full(f.get("kills") or 0))
+        ms, kills = session_numbers(r)
+        if ms is not None:
+            text += " · %s · %s" % (dur(ms), _("%s abates") % full(kills))
         if r["live"]:
             text += " · " + _("aberta agora")
         elif r["packed"]:
@@ -628,9 +733,260 @@ def recent_menu(app, parent):
     if not rows:
         m.add_command(label=_("Nenhuma sessão gravada ainda."), state="disabled")
     m.add_separator()
+    m.add_command(label=_("Todas as sessões…"), command=lambda: sessions_window(app))
     m.add_command(label=_("Abrir a pasta das sessões"), command=lambda: open_folder(app))
     m.add_command(label=_("Abrir sessão compactada (.zip)…"), command=lambda: open_packed(app))
     return m
+
+
+# ------------------------------------------------------------------ a janela "Sessões de rede"
+
+WIN_ROWS = 18                 # linhas da lista à vista
+# as colunas: (título, largura em letras "0" da fonte)
+WIN_COLS = (("Quando", 15), ("Personagem", 19), ("Classe", 28), ("Mapa", 24), ("Duração", 9), ("Abates", 8), ("", 13))
+
+
+def session_cells(r, hide=False):
+    """O texto de cada coluna da janela para uma sessão: quando, personagem (ou "—" com os nomes escondidos), classe e
+    nível, mapa, duração, abates e o estado ("aberta agora", "compactada")."""
+    import meter
+    import xp
+    from fmt import dur, full
+    rep = r["rep"] or {}
+    job = meter.job_name(rep["job"]) if rep.get("job") else ""
+    lvl = rep.get("level1") or rep.get("level0")
+    maps = [str(m) for m in (rep.get("maps") or []) if m] or ([str(r["farm"]["map"])] if (r["farm"] or {}).get("map")
+                                                              else [])
+    place = (xp.map_title(maps[0]) or maps[0]) if maps else ""
+    if len(maps) > 1:
+        place += " +%d" % (len(maps) - 1)
+    ms, kills = session_numbers(r)
+    return ["%s %s" % (r["day"], r["when"][-5:]), "—" if hide else r["who"],
+            ("%s %s" % (job, _("nv %d") % lvl) if lvl else job).strip(), place,
+            dur(ms) if ms is not None else "", full(kills) if kills is not None else "",
+            _("aberta agora") if r["live"] else (_("compactada") if r["packed"] else "")]
+
+
+def session_match(rows, text, quiet, hide=False):
+    """As sessões da janela que passam pelo filtro: todas as palavras digitadas em alguma coluna (sem acento nem
+    maiúscula; também o nome técnico do mapa), e só as com atividade quando `quiet` está desligado."""
+    import itemping
+    words = itemping.norm(text or "").split()
+    out = []
+    for r in rows:
+        if not quiet and not r["busy"]:
+            continue
+        if words:
+            hay = r.get("hay")
+            if hay is None:
+                hay = r["hay"] = itemping.norm(" ".join(session_cells(r, hide) + [
+                    str(m) for m in ((r["rep"] or {}).get("maps") or [])]))
+            if not all(w in hay for w in words):
+                continue
+        out.append(r)
+    return out
+
+
+def sessions_window(app):
+    """A janela "Sessões de rede" (o usuário, 2026-12-15: "Não é nada óbvio como abrir uma sessão de rede antiga no
+    programa. Deixe abrir sessão de rede separado de abrir replay."): todas as sessões que a captura gravou, a mais
+    nova primeiro, com quando, personagem, classe, mapa, duração e abates; as sem atividade ficam escondidas até
+    marcar a caixa; a busca filtra; duplo clique abre a sessão no widget. Não trava o widget. Devolve as partes da
+    janela (para os testes)."""
+    import tkinter.font as tkfont
+    import meter
+    old = app.net.get("sessions_win")
+    if old is not None:
+        old["close"]()
+    th, s = app.theme(), app.s
+    f_text, f_small = app.fonts["text"], app.fonts["small"]
+    font = tkfont.Font(font=f_text)
+    unit = font.measure("0")
+    win = tk.Toplevel(app.root)
+    win.title(_("Sessões de rede"))
+    win.configure(bg=th["bg"])
+    win.resizable(False, True)
+    try:
+        win.attributes("-topmost", True)
+    except tk.TclError:
+        pass
+    box = tk.Frame(win, bg=th["bg"], padx=int(14 * s), pady=int(12 * s))
+    box.pack(fill="both", expand=True)
+    tk.Label(box, text=_("As sessões que a captura de rede gravou. Duplo clique abre a sessão no widget."),
+             bg=th["bg"], fg=th["fg"], font=f_text, anchor="w", justify="left").pack(fill="x")
+    top = tk.Frame(box, bg=th["bg"])
+    top.pack(fill="x", pady=(int(8 * s), int(6 * s)))
+    tk.Label(top, text=_("Buscar:"), bg=th["bg"], fg=th["muted"], font=f_small).pack(side="left")
+    var = tk.StringVar(win, "")
+    ent = tk.Entry(top, textvariable=var, width=28, font=f_text, bg=th["btn"], fg=th["fg"], relief="flat",
+                   insertbackground=th["fg"])
+    ent.pack(side="left", padx=(int(6 * s), int(14 * s)), ipady=int(2 * s))
+    quiet = tk.BooleanVar(win, False)
+    chk = tk.Checkbutton(top, text=_("Mostrar também as sessões sem atividade"), variable=quiet, bg=th["bg"],
+                         fg=th["fg"], selectcolor=th["btn"], activebackground=th["bg"], activeforeground=th["fg"],
+                         font=f_small, highlightthickness=0, bd=0)
+    chk.pack(side="left")
+    stops, x = [], 0
+    for _title, chars in WIN_COLS[:-1]:
+        x += chars * unit
+        stops.append(x)
+    width = x + WIN_COLS[-1][1] * unit
+    head = tk.Text(box, height=1, wrap="none", font=f_small, bg=th["bg"], fg=th["muted"], relief="flat",
+                   highlightthickness=0, cursor="arrow", tabs=stops, padx=int(6 * s), takefocus=0)
+    head.insert("1.0", "\t".join(_(t) if t else "" for t, _c in WIN_COLS))
+    head.configure(state="disabled")
+    head.pack(fill="x")
+    mid = tk.Frame(box, bg=th["bg"])
+    mid.pack(fill="both", expand=True)
+    bar = tk.Scrollbar(mid, orient="vertical")
+    txt = tk.Text(mid, height=WIN_ROWS, wrap="none", font=f_text, bg=th["btn"], fg=th["fg"], relief="flat",
+                  highlightthickness=0, cursor="arrow", tabs=stops, padx=int(6 * s), pady=int(4 * s),
+                  spacing1=int(2 * s), spacing3=int(2 * s), yscrollcommand=bar.set, takefocus=0,
+                  insertwidth=0, exportselection=False)
+    bar.configure(command=txt.yview)
+    txt.pack(side="left", fill="both", expand=True)
+    bar.pack(side="left", fill="y")
+    txt.tag_configure("quiet", foreground=th["muted"])
+    # (a marca própria, e não a "sel" do Tk: essa só aparece com o foco no texto)
+    txt.tag_configure("pick", background=th["accent"], foreground=th["bg"])
+    txt.tag_raise("pick")
+    # a largura da janela é a das colunas (o Text mede em letras da própria fonte)
+    txt.configure(width=max(40, width // max(1, unit) + 2))
+    info = tk.Label(box, text=_("Lendo as sessões…"), bg=th["bg"], fg=th["muted"], font=f_small, anchor="w",
+                    justify="left")
+    info.pack(fill="x", pady=(int(6 * s), 0))
+    btns = tk.Frame(box, bg=th["bg"])
+    btns.pack(fill="x", pady=(int(8 * s), 0))
+    p = app.net["sessions_win"] = dict(win=win, var=var, quiet=quiet, text=txt, info=info, rows=None, shown=[],
+                                       sel=None, loaded=None, hide=bool(meter.HIDE_NAMES))
+
+    def close(_e=None):
+        if app.net.get("sessions_win") is p:
+            app.net["sessions_win"] = None
+        try:
+            win.destroy()
+        except tk.TclError:
+            pass
+
+    def clip(text, chars):
+        """O texto cortado para caber na coluna (as letras têm larguras diferentes: mede de verdade)."""
+        room = (chars - 1) * unit
+        if font.measure(text) <= room:
+            return text
+        while text and font.measure(text + "…") > room:
+            text = text[:-1]
+        return text + "…"
+
+    def select(i, see=True):
+        txt.tag_remove("pick", "1.0", "end")
+        p["sel"] = i if p["shown"] and i is not None and 0 <= i < len(p["shown"]) else None
+        if p["sel"] is not None:
+            txt.tag_add("pick", "%d.0" % (p["sel"] + 1), "%d.0" % (p["sel"] + 2))
+            if see:
+                txt.see("%d.0" % (p["sel"] + 1))
+
+    def fill(*_a):
+        rows = p["rows"]
+        if rows is None:
+            return
+        keep = p["shown"][p["sel"]]["name"] if p["sel"] is not None else None
+        p["shown"] = session_match(rows, var.get(), quiet.get(), p["hide"])
+        txt.configure(state="normal")
+        txt.delete("1.0", "end")
+        for r in p["shown"]:
+            cells = session_cells(r, p["hide"])
+            line = "\t".join(clip(c, WIN_COLS[i][1]) for i, c in enumerate(cells)) + "\n"
+            txt.insert("end", line, () if r["busy"] else ("quiet",))
+        txt.configure(state="disabled")
+        select(next((i for i, r in enumerate(p["shown"]) if r["name"] == keep), None), see=keep is not None)
+        hidden = sum(1 for r in rows if not r["busy"])
+        chk.configure(text=_("Mostrar também as sessões sem atividade (%d)") % hidden)
+        if not rows:
+            info.configure(text=_("Nenhuma sessão gravada ainda. Elas aparecem aqui quando a captura de rede grava o jogo."))
+        else:
+            info.configure(text=_("%d de %d sessões") % (len(p["shown"]), len(rows)))
+
+    def row_at(event):
+        if not p["shown"]:
+            return None
+        i = int(txt.index("@%d,%d" % (event.x, event.y)).split(".")[0]) - 1
+        return i if 0 <= i < len(p["shown"]) else None
+
+    def click(event):
+        select(row_at(event), see=False)
+        return "break"
+
+    def open_sel(_e=None):
+        if p["sel"] is not None:
+            open_session(app, p["shown"][p["sel"]]["name"])
+        return "break"
+
+    def double(event):
+        select(row_at(event), see=False)
+        return open_sel()
+
+    def move(step):
+        if p["shown"]:
+            select(max(0, min(len(p["shown"]) - 1, (p["sel"] if p["sel"] is not None else -1) + step)))
+        return "break"
+
+    def load():
+        try:
+            folder, secret, live, farm = args
+            p["loaded"] = session_rows(folder, secret, live, farm)
+        except Exception:  # noqa: BLE001 - a lista é um extra: sem ela a janela diz que não há sessões
+            p["loaded"] = []
+
+    def poll():
+        if app.net.get("sessions_win") is not p:
+            return
+        if p["loaded"] is None:
+            win.after(60, poll)
+            return
+        p["rows"], p["loaded"] = p["loaded"], None
+        fill()
+
+    def reload(_e=None):
+        """Lê a pasta de novo (os relatórios já lidos ficam na memória: é rápido)."""
+        nonlocal args
+        args = _session_args(app)
+        info.configure(text=_("Lendo as sessões…"))
+        threading.Thread(target=load, daemon=True).start()
+        win.after(60, poll)
+
+    for text, cmd, accent, side in ((_("Abrir no widget"), open_sel, True, "right"), (_("Fechar"), close, False, "right"),
+                                    (_("Abrir a pasta das sessões"), lambda: open_folder(app), False, "left"),
+                                    (_("Atualizar"), reload, False, "left")):
+        tk.Button(btns, text=text, command=cmd, font=f_small, relief="flat", cursor="hand2", padx=int(12 * s),
+                  bg=th["accent"] if accent else th["btn"], fg=th["bg"] if accent else th["fg"],
+                  activebackground=th["accent"] if accent else th["btn"]).pack(
+                      side=side, padx=(0, int(6 * s)) if side == "left" else (int(6 * s), 0))
+    var.trace_add("write", fill)
+    quiet.trace_add("write", fill)
+    txt.bind("<Button-1>", click)
+    txt.bind("<Double-Button-1>", double)
+    win.bind("<Down>", lambda e: move(1))
+    win.bind("<Up>", lambda e: move(-1))
+    win.bind("<Next>", lambda e: move(WIN_ROWS - 1))
+    win.bind("<Prior>", lambda e: move(-(WIN_ROWS - 1)))
+    win.bind("<Return>", open_sel)
+    win.bind("<Escape>", close)
+    win.protocol("WM_DELETE_WINDOW", close)
+    args = None
+    p.update(close=close, fill=fill, select=select, open=open_sel, reload=reload, poll=poll, load=load)
+    reload()
+    win.update_idletasks()
+    # ao lado do widget (do lado que couber na tela)
+    x = app.root.winfo_x() + app.root.winfo_width() + 8
+    if x + win.winfo_width() > app.root.winfo_screenwidth():
+        x = max(0, app.root.winfo_x() - win.winfo_width() - 8)
+    y = min(app.root.winfo_y(), max(0, app.root.winfo_screenheight() - win.winfo_height() - 60))
+    win.geometry("+%d+%d" % (max(0, x), max(0, y)))
+    try:
+        ent.focus_force()
+    except tk.TclError:
+        pass
+    return p
 
 
 def npcap_state():
@@ -865,7 +1221,8 @@ def report(app):
 
 def export(app, like_game):
     """Salva uma cópia da sessão aberta. `like_game`: só com os pacotes que o gravador do jogo escreve (sem os que
-    só a rede traz), para tentar abrir no jogo; senão, a cópia inteira (Replay Master, Ragna Recap)."""
+    só a rede traz), para assistir no jogo (o usuário testou: o jogo abre); senão, a cópia inteira (Replay Master,
+    Ragna Recap)."""
     import rrfwrite
     f = app.watcher.file
     if f is None or not f.ready:
@@ -882,8 +1239,8 @@ def export(app, like_game):
             import netcap
             kept, dropped = rrfwrite.export_like_game(f.path, path, netcap.PacketTable().recorded)
             messagebox.showinfo(_("Salvar cópia"), _("Cópia salva com %d pacotes; %d que só a rede traz ficaram de "
-                                                     "fora.\n\nAbrir no jogo é uma tentativa: ponha o arquivo na "
-                                                     "pasta Replay do jogo e conte se abriu.") % (kept, dropped),
+                                                     "fora.\n\nPara assistir no jogo, ponha o arquivo na pasta "
+                                                     "Replay do jogo.") % (kept, dropped),
                                 parent=app.root)
         else:
             shutil.copyfile(f.path, path)

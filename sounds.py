@@ -100,8 +100,10 @@ def wav(key=DEFAULT, tone="medio", volume=40):
 
 # ------------------------------------------------------------------ sons da pasta da pessoa
 #
-# A pessoa escolhe uma pasta; os .wav e .mp3 que estão nela (não nas subpastas) viram sons para os efeitos
-# acompanhados e para os itens marcados. Limites: até CUSTOM_MAX_BYTES por arquivo e no máximo CUSTOM_MAX_S tocando
+# A pessoa escolhe uma pasta; os .wav e .mp3 que estão nela e nas subpastas dela (até CUSTOM_DEPTH níveis: a pasta de
+# sons exportada do jogo tem a effect\) viram sons para os efeitos acompanhados e para os itens marcados. A pasta
+# pode ser grande (a do jogo tem perto de 3 mil sons): com mais de SHORT_LIST, os menus e as caixas mostram só os
+# que estão em uso e a janela de busca (ui_sounds) mostra todos. Limites: até CUSTOM_MAX_BYTES por arquivo e no máximo CUSTOM_MAX_S tocando
 # (um aviso comprido atropela o próximo); o volume do programa vale para eles, o tom não (é o som da pessoa). O WAV é
 # lido aqui (PCM de 8, 16, 24 ou 32 bits, ou ponto flutuante de 32) e o MP3 é decodificado pelo codec do próprio
 # Windows (ACM); os dois tocam da memória, como os sons gerados, com o volume aplicado nas amostras e levados ao nível
@@ -112,9 +114,12 @@ def wav(key=DEFAULT, tone="medio", volume=40):
 CUSTOM_EXT = (".wav", ".mp3")
 CUSTOM_MAX_BYTES = 10 * 1024 * 1024
 CUSTOM_MAX_S = 10.0
-CUSTOM_MAX_FILES = 200
+CUSTOM_MAX_FILES = 20000      # só uma trava (até a 2.4.0 eram 200, e a pasta de sons do jogo ficava cortada no "a")
+CUSTOM_DEPTH = 3              # níveis de subpasta lidos
+CUSTOM_MAX_DIRS = 200
+SHORT_LIST = 40               # até tantos sons a pasta cabe inteira num menu ou numa caixa de escolha
 CUSTOM_PREFIX = "file:"
-_FILES = {}                   # pasta -> (marca da pasta, [(chave, nome)])
+_FILES = {}                   # pasta -> (marca das pastas, [(chave, nome)], [subpastas lidas])
 _CUSTOM_WAV = {}              # (caminho, tamanho, data, volume) -> WAV pronto
 _CUSTOM_PCM = {}              # (caminho, tamanho, data) -> (canais, taxa, amostras, cortado, nível, pico) ou False
 LEVEL_BLOCK_S, LEVEL_BLOCKS = 0.05, 6     # o nível de um som: o trecho de 0,3 s mais forte dele
@@ -139,48 +144,90 @@ def label(key):
     return NAMES.get(key, NAMES[DEFAULT])
 
 
+def _mark(folder, subs):
+    """A marca da pasta e das subpastas lidas (a data de cada uma): muda quando entra ou sai um arquivo."""
+    try:
+        mark = [os.stat(folder).st_mtime_ns]
+    except OSError:
+        return None
+    for rel in subs:
+        try:
+            mark.append(os.stat(os.path.join(folder, rel)).st_mtime_ns)
+        except OSError:
+            mark.append(0)
+    return tuple(mark)
+
+
 def custom_sounds(folder):
-    """[(chave, nome)] dos sons da pasta, em ordem alfabética (no máximo CUSTOM_MAX_FILES). Arquivos grandes demais
-    ficam de fora. A lista é refeita só quando a pasta muda."""
+    """[(chave, nome)] dos sons da pasta e das subpastas dela (a chave leva o caminho dentro da pasta, com "/":
+    "file:effect/ef_bash.wav"), os da pasta primeiro, cada grupo em ordem alfabética. Arquivos grandes demais ficam
+    de fora. A lista é refeita só quando a pasta (ou uma subpasta) muda."""
     if not folder:
         return []
-    try:
-        mark = os.stat(folder).st_mtime_ns
-    except OSError:
-        return []
     hit = _FILES.get(folder)
-    if hit and hit[0] == mark:
-        return hit[1]
-    out = []
-    try:
-        names = sorted(os.listdir(folder), key=lambda n: n.lower())
-    except OSError:
-        names = []
-    for name in names:
-        if not name.lower().endswith(CUSTOM_EXT):
-            continue
-        path = os.path.join(folder, name)
+    if hit:
+        mark = _mark(folder, hit[2])
+        if mark is None:
+            return []
+        if hit[0] == mark:
+            return hit[1]
+    names, subs, todo = [], [], [("", 0)]
+    while todo and len(names) < CUSTOM_MAX_FILES:
+        rel, depth = todo.pop(0)
         try:
-            if not os.path.isfile(path) or os.path.getsize(path) > CUSTOM_MAX_BYTES:
-                continue
+            with os.scandir(os.path.join(folder, rel) if rel else folder) as it:
+                entries = list(it)
         except OSError:
+            if not rel:
+                return []
             continue
+        for e in entries:
+            try:
+                if e.is_dir():
+                    if depth < CUSTOM_DEPTH and len(subs) < CUSTOM_MAX_DIRS and not e.name.startswith("."):
+                        subs.append(rel + e.name)
+                        todo.append((rel + e.name + "/", depth + 1))
+                elif e.name.lower().endswith(CUSTOM_EXT) and e.stat().st_size <= CUSTOM_MAX_BYTES:
+                    names.append(rel + e.name)
+            except OSError:
+                continue
+    names.sort(key=lambda n: ("/" in n, n.lower()))
+    out = []
+    for name in names[:CUSTOM_MAX_FILES]:
         key = CUSTOM_PREFIX + name
         out.append((key, label(key)))
-        if len(out) >= CUSTOM_MAX_FILES:
-            break
-    _FILES[folder] = (mark, out)
+    _FILES[folder] = (_mark(folder, subs), out, subs)
     return out
+
+
+def stamp(folder):
+    """Uma marca barata da lista de sons da pasta (para as telas saberem quando refazer as caixas de escolha)."""
+    n = len(custom_sounds(folder))
+    hit = _FILES.get(folder) if folder else None
+    return (n, hit[0] if hit else None)
+
+
+def short_list(folder, used=()):
+    """Os sons da pasta que cabem num menu ou numa caixa de escolha, e quantos a pasta tem: ([(chave, nome)], total).
+    Até SHORT_LIST vão todos; com mais, só os que estão em uso (`used`: chaves), e quem chama põe a entrada que abre
+    a janela de busca com todos (ui_sounds)."""
+    mine = custom_sounds(folder)
+    if len(mine) <= SHORT_LIST:
+        return mine, len(mine)
+    want = {k for k in used if is_custom(k)}
+    return [(k, n) for k, n in mine if k in want], len(mine)
 
 
 def custom_path(folder, key):
     """O caminho do arquivo de um som da pasta, ou None se ele não está mais lá (ou é grande demais)."""
     if not folder or not is_custom(key):
         return None
-    name = key[len(CUSTOM_PREFIX):]
-    if os.path.basename(name) != name:           # só arquivos de dentro da pasta escolhida
+    parts = key[len(CUSTOM_PREFIX):].split("/")
+    # só arquivos de dentro da pasta escolhida: cada parte é um nome simples (sem "..", sem barra, sem unidade)
+    if len(parts) > CUSTOM_DEPTH + 1 or any(p in ("", ".", "..") or os.path.basename(p) != p or ":" in p
+                                            for p in parts):
         return None
-    path = os.path.join(folder, name)
+    path = os.path.join(folder, *parts)
     try:
         if os.path.isfile(path) and os.path.getsize(path) <= CUSTOM_MAX_BYTES:
             return path

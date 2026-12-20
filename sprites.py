@@ -13,6 +13,7 @@ Os formatos .spr e .act seguem o que a comunidade documentou (roBrowser, ferrame
 """
 
 import base64
+import bisect
 import math
 import os
 import re
@@ -95,6 +96,22 @@ JOB_SPRITE.update({4278: "wolf_windhawk", 4279: "meister_madogear1", 4280: "drag
                    4305: "shiranui", 4306: "night_watch", 4307: "hyper_novice", 4308: "spirit_handler",
                    4316: "sky_emperor2"})
 DORAM_JOBS = {4218, 4220, 4308}
+# As cores do Doram ficam numa pasta só dele: data\\palette\\도람족\\머리 (cabelo) e ...\\body (roupa). Na pasta comum
+# não há a cor de roupa dele, e a de cabelo de mesmo número é a do humano (a cabeça saía com as cores erradas).
+PAL_DORAM = PAL + "도람족\\"
+DORAM_CLOTH = {"summoner": "묘족", "cart_summoner": "고양이카트"}    # o nome das cores nem sempre é o do sprite
+
+
+def cloth_pal(race, job, sex, color):
+    """O arquivo da cor de roupa `color` do corpo `job`."""
+    if race == DORAM:
+        return "%sbody\\%s_%s_%d.pal" % (PAL_DORAM, DORAM_CLOTH.get(job, job), sex, color)
+    return "%s몸\\%s_%s_%d.pal" % (PAL, job, sex, color)
+
+
+def hair_pal(race, hair, sex, color):
+    """O arquivo da cor `color` do cabelo `hair`."""
+    return "%s머리\\머리%d_%s_%d.pal" % (PAL_DORAM if race == DORAM else PAL, hair, sex, color)
 FLYING = 0x8000                       # OPTION_FLYING: Imperador Celeste em voo (sky_emperor2)
 MADOGEAR = 0x400000
 FLYING_SPRITE = {4302: "sky_emperor2", 4047: "권성융합", 4239: "성제융합"}
@@ -1123,12 +1140,12 @@ class Wardrobe:
                 job = gear = "초보자"
         cloth = look.get("cloth_color", 0)
         body = self.part("corpo", "%s몸통\\%s\\%s_%s" % (race, sex, job, sex),
-                         "%s몸\\%s_%s_%d.pal" % (PAL, job, sex, cloth) if cloth else None, anchored=False)
+                         cloth_pal(race, job, sex, cloth) if cloth else None, anchored=False)
         if body is None:
             return [], None, missing + ["corpo"]
         hair, hcol = look.get("hair", 1) or 1, look.get("hair_color", 0)
         head = self.part("cabeça", "%s머리통\\%s\\%d_%s" % (race, sex, hair, sex),
-                         "%s머리\\머리%d_%s_%d.pal" % (PAL, hair, sex, hcol) if hcol else None)
+                         hair_pal(race, hair, sex, hcol) if hcol else None)
         if head is None:
             missing.append("cabeça")
         hats = []                         # (camada, parte), da camada menor para a maior
@@ -1484,6 +1501,7 @@ LOADER = Loader()
 ITEM_ART = "data\\texture\\유저인터페이스\\collection\\"   # ilustrações grandes dos itens (fundo branco)
 TRAP_ART = "트랩.bmp"                                       # o item Armadilha: uma armadilha de urso
 ITEM_ICON = "data\\texture\\유저인터페이스\\item\\"         # ícones pequenos (24 × 24) dos itens
+SKILL_NAME_CUT = 23            # o nome interno de uma habilidade chega cortado neste tamanho (pacote da lista)
 CARD_ART = "data\\texture\\유저인터페이스\\cardbmp\\"      # as ilustrações das cartas (300 × 400, a carta inteira)
 CARD_TABLE = "data\\num2cardillustnametable.txt"          # carta -> nome do arquivo da ilustração ("4147#바포메트카드#")
 # texturas soltas de efeito do jogo, do cartão "Nível máximo": o anjo da subida de nível, o anel difuso (a aura), a
@@ -1721,14 +1739,38 @@ class Bestiary:
             self.cache[key] = img
         return self.cache[key]
 
+    def icon_file(self, art):
+        """O nome do arquivo do ícone `art` na pasta dos ícones pequenos, ou None. O ícone de uma habilidade tem o
+        nome interno dela, que a gravação traz cortado em 23 letras (SOA_CIRCLE_OF_DIRECTION por
+        ..._DIRECTIONS_AND_ELEMENTALS): sem o arquivo exato, vale o único que começa com o nome cortado."""
+        if not art:
+            return None
+        if self.grf.has(ITEM_ICON + art + ".bmp"):
+            return art
+        if len(art) < SKILL_NAME_CUT:
+            return None
+        key = ("icon_file", art.lower())
+        if key not in self.cache:
+            names = self.cache.get(("icon_names",))
+            if names is None:                  # os nomes da pasta, em ordem: feito uma vez, na primeira busca
+                pre, n = _key(ITEM_ICON), len(_key(ITEM_ICON))
+                names = self.cache[("icon_names",)] = sorted(
+                    k[n:-4] for k in self.grf.index if k.startswith(pre) and k.endswith(b".bmp"))
+            want = _key(art)
+            i = bisect.bisect_left(names, want)
+            got = [k for k in names[i:i + 2] if k.startswith(want)]
+            self.cache[key] = got[0].decode("cp949", "replace") if len(got) == 1 else None
+        return self.cache[key]
+
     def has_icon(self, art):
-        return bool(art) and self.grf.has(ITEM_ICON + art + ".bmp")
+        return bool(self.icon_file(art))
 
     def icon(self, art):
         """O ícone pequeno (24 × 24) de um item, pelo nome do arquivo: (w, h, pixels) ou None."""
         key = ("icon", art)
         if key not in self.cache:
             img = None
+            art = self.icon_file(art)
             data = self.grf.read(ITEM_ICON + art + ".bmp") if art else None
             if data:
                 try:

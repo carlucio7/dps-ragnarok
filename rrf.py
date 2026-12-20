@@ -650,6 +650,13 @@ def parse_efst_enter(d):
 
 
 PET_PACKETS = frozenset((0x01A2, 0x01A3, 0x01A4))   # o mascote de quem grava: a ficha, a alimentação e os avisos (pet.py)
+# os avisos dos jogos abertos (multi.py): a venda na loja de quem grava e a loja aberta (só na captura de rede), o
+# aviso de carta não lida no Rodex e a mensagem particular recebida
+P_SHOP_SOLD = 0x09E5       # um item da loja foi vendido: índice no carrinho, quantidade, comprador, data, zeny
+P_SHOP_MINE = 0x0B40       # a loja aberta: 8 bytes e 58 por item (preço, índice, quantidade, tipo, item...)
+P_MAIL_UNREAD = 0x09E7     # Rodex: há carta não lida (na entrada e a cada 10 min enquanto houver)
+P_WHISPER = 0x09DE         # mensagem particular recebida: tamanho, id, nome (24 bytes) e o texto
+ALERT_PACKETS = frozenset((P_SHOP_SOLD, P_SHOP_MINE, P_MAIL_UNREAD, P_WHISPER))
 
 WANTED = NET_PACKETS | STAT_PACKETS | DAMAGE_PACKETS | SPAWN_PACKETS | SKILL_USE_PACKETS | CAST_PACKETS | STATUS_PACKETS | POSITION_PACKETS | ITEM_PACKETS | {
     P_VANISH, P_MAPMOVE, P_SERVERMOVE, P_SERVERMOVE_OLD, P_GROUND_UNIT, P_HP_INFO, 0x010F, P_PARAM, P_PARTY_HP, P_WEAR, P_TAKEOFF, P_ITEM_ADD,
@@ -657,7 +664,7 @@ WANTED = NET_PACKETS | STAT_PACKETS | DAMAGE_PACKETS | SPAWN_PACKETS | SKILL_USE
     P_GROUND_SKILL, P_BROADCAST, P_QUEST_ADD, P_ITEM_DEL, P_NPC_SAY, P_MONSTER_INFO, P_DEVOTION, P_GROUP_EXP,
     P_GROUP_EXP2, P_PARTY_MEMBER, P_PARTY_LIST, P_PARTY_POS, P_PARTY_LEAVE, P_MVP_EXP, P_MSG, P_MSG_VALUE, P_NAME_ALL, P_LOOK,
     P_HP_PCT, P_EQUIP_DAMAGED, P_SKILL_ENTRY_OLD, P_BOSS_INFO, P_UI, P_CHAT_SELF, P_ITEM_THROW, P_QUEST_LIST,
-    P_QUEST_GOALS} | CRAFT_PACKETS | PET_PACKETS | INV_PACKETS
+    P_QUEST_GOALS} | CRAFT_PACKETS | PET_PACKETS | INV_PACKETS | ALERT_PACKETS
 
 
 def parse_boss_info(d):
@@ -1459,6 +1466,17 @@ def parse_pickup_action(pid, d):
         return None
 
 
+def parse_pose(pid, d):
+    """Sentar (ação 2) ou levantar (3), no mesmo pacote do ataque: (quem, ação) ou None."""
+    try:
+        act = d[ACT_OFFSET[pid]]
+        if act not in (2, 3):
+            return None
+        return struct.unpack_from("<I", d, 2)[0], act
+    except (KeyError, IndexError, struct.error):
+        return None
+
+
 def inv_list(cur, pid, d):
     """A lista da bolsa que chega no meio da gravação (INV_PACKETS), pacote a pacote: `cur` é a lista em montagem
     ({slot: [item, quantidade]}) ou None; devolve (lista em montagem, lista pronta ou None). Só a do tipo 0 (a bolsa);
@@ -1571,6 +1589,17 @@ def parse_option(d):
     try:
         aid = struct.unpack_from("<I", d, 2)[0]
         return aid, struct.unpack_from("<I", d, 10)[0]
+    except struct.error:
+        return None
+
+
+HEALTH_BAD = 0x0097           # healthState: veneno 0x01, maldição 0x02, silêncio 0x04, escuridão 0x10, veneno mortal 0x80
+
+
+def parse_health(d):
+    """0x0229: o healthState da unidade (os estados negativos que todos veem), ou None."""
+    try:
+        return struct.unpack_from("<H", d, 8)[0]
     except struct.error:
         return None
 

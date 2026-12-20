@@ -11,11 +11,17 @@ Duas listas:
     acompanhado pelo item (o nome que a pessoa conhece): o contador começa quando ela usa e segue os efeitos que o
     item ligou.
 
+O chefe em tempo real (2.5.0-teste8; as contas estão em bosslive.py) entra pela mesma lista: três linhas do tipo
+"boss" (o HP estimado do chefe da luta, a precisão necessária dele com a chance de acerto de quem grava, e a chance
+de crítico) e as skills do chefe que a pessoa escolher ("bskill": a linha aparece quando o chefe conjura ou usa a
+skill, com som se ela quiser). Aparecem como qualquer efeito: contador, faixa fixa ou cartão.
+
 Só acompanha o que foi escolhido: sem nada na lista, nada é olhado a cada leitura.
 """
 
 import re
 
+import bosslive
 import clientdata
 import i18n
 import itemping
@@ -34,7 +40,7 @@ SYSTEM = [
     ("def_break", "A defesa caiu (Aquila)", "5 s de dano total", None),
     ("damage_heal", "Chefe se cura com o dano",
      "Por 30 s o dano físico, mágico ou especial vira cura no chefe (o Atroce do Laboratório)", None),
-    ("summary", "Resumo da luta contra chefe", "No fim da luta: tempo, sua parte do dano e o Dedo Duro", "fight_summary"),
+    ("summary", "Resumo da luta contra chefe", "No fim da luta: seu dano, o maior golpe, o MVP, o que caiu, as mortes e os erros graves", "fight_summary"),
     ("session", "Resumo da sessão", "Quando a gravação para: as informações que você escolher", "session_card"),
     ("prod", "Sessão de produção",
      "Ao criar com Preparar Poção, Culinária Avançada, Farmacologia Avançada ou Manipular Poção, e ao abrir um replay "
@@ -54,16 +60,18 @@ BOSS_KEYS = ("boss_element", "boss_size", "maxpain", "defense", "relief", "def_b
 MECH_KEY = {"maxpain_on": "maxpain", "maxpain_off": "maxpain", "defense": "defense", "relief": "relief",
             "def_break": "def_break", "heal_phys": "damage_heal", "heal_magic": "damage_heal",
             "heal_misc": "damage_heal"}
-GROUPS = ["Debuff no alvo", "Buff de grupo", "Buff de classe e outros", "Consumível", "Efeito de chão"]
+GROUPS = ["Debuff no alvo", "Buff de grupo", "Buff de classe e outros", "Consumível", "Efeito de chão", "Chefe",
+          "Skill do chefe"]
+# palavras a mais na busca das linhas do chefe (não aparecem)
+BOSS_WORDS = {bosslive.HP: "vida hp chefe boss mvp monstro", bosslive.HIT: "req hit acerto esquiva flee agi up chefe boss",
+              bosslive.CRIT: "critico crit chefe boss"}
 KIND_GROUP = {"Grupo/suporte": "Buff de grupo", "Consumível": "Consumível"}
 SUGGESTED = [730, 1142, 1183, 22, 1402]       # Garra Sombria, Cometa, Pólen, Lex Aeterna, Avanço Sísmico
-# como um efeito entra na lista quando a pessoa não escolheu: a Transformação Grand Pere da Carta Jitterbug dura 5 s
-# e vale ser vista na hora (cartão com o desenho do monstro e som ao começar: é quando soltar a skill forte)
-FIRST_CHOICE = {("status", meter.TRANSFORM_EFST): dict(show="card", sound="start")}
 # palavras a mais na busca (não aparecem): os jogadores chamam a Transformação Grand Pere de "piano"; o Anel dos
 # Nibelungos se chama Harmonic Lick / Fraseo armónico no jogo em inglês e espanhol
 RING_WORDS = "anel ring anillo nibelungos nibelungen"
-SEARCH_EXTRA = {meter.TRANSFORM_EFST: "piano carta jitterbug pere", meter.RING_EFST: RING_WORDS}
+SEARCH_EXTRA = {meter.RING_EFST: RING_WORDS}
+TRANSFORM_EXTRA = {meter.PIANO_MOB: "piano carta jitterbug pere"}
 # os bônus do Anel dos Nibelungos ("ring", 1 a 11): o de dano físico é o "bônus contra raças" (o usuário)
 RING_EXTRA = {meter.RING_PHYSICAL: "contra racas raca ataque fisico"}
 NO_TIMER = (9999,)            # "falta 9999 ms": o jogo não diz quanto falta
@@ -263,8 +271,9 @@ def _item_rows(g):
 
 
 def catalog():
-    """Tudo que dá para acompanhar: [dict(kind "status" | "area" | "ring" | "item", id, ids, name, group, norm)], sem
-    os status de sistema e de serviço. Status diferentes com o mesmo nome (níveis, versões) viram uma entrada só, e
+    """Tudo que dá para acompanhar: [dict(kind "status" | "area" | "ring" | "transform" | "item", id, ids, name,
+    group, norm)], sem os status de sistema e de serviço. Status diferentes com o mesmo nome (níveis, versões) viram
+    uma entrada só, e
     os itens de mesmo nome também. O efeito de consumível que tem o nome de um item ("Poção de Ouro") fica só como
     item na busca (quem já o acompanhava continua acompanhando)."""
     g = _gear()
@@ -279,8 +288,8 @@ def catalog():
         except ValueError:
             continue
         kind = meter.status_kind(efst)
-        if kind in ("Sistema", "Serviço"):
-            continue
+        if kind in ("Sistema", "Serviço") or efst == meter.TRANSFORM_EFST:
+            continue                               # (a transformação tem uma entrada por monstro, mais abaixo)
         name = meter.status_name(efst)
         if not name or name.startswith("Status ") or (kind == "Outro" and efst not in meter.MOB_DEBUFFS):
             continue
@@ -295,12 +304,35 @@ def catalog():
             row["ids"].append(efst)
             if efst in SUGGESTED:
                 row["id"] = efst
+    # o mesmo buff com dois códigos, em grupos diferentes, aparecia duas vezes na busca: "Aumentar Agilidade" é o do
+    # Noviço (de grupo) e também o que os monstros usam em si (classe e outros), e quem escolhia o segundo nunca via
+    # a skill do Noviço (o usuário, 2026-12-20). Os buffs de mesmo nome viram uma entrada só, no grupo que vem
+    # primeiro; os debuffs no alvo e os consumíveis seguem à parte (são outra coisa com o mesmo nome)
+    first = {}
+    for (name, group), row in sorted(merged.items(), key=lambda kv: GROUPS.index(kv[0][1])):
+        if group in ("Debuff no alvo", "Consumível"):
+            continue
+        keep = first.setdefault(name, row)
+        if keep is not row:
+            keep["ids"] += row["ids"]
+            if row["id"] in SUGGESTED and keep["id"] not in SUGGESTED:
+                keep["id"] = row["id"]
+            del merged[(name, group)]
     # cada bônus do Anel dos Nibelungos é um efeito à parte (o usuário: "a pessoa escolhe como vai aparecer"), para
     # dar para acompanhar só o que importa (o dano físico racial +20%); o Anel em si continua na lista e mostra qual
     # bônus veio
     rings = [dict(kind="ring", id=n, ids=[n], name=meter.ring_name(n), group="Buff de grupo",
                   norm=itemping.norm(" ".join((meter.ring_name(n), RING_WORDS, RING_EXTRA.get(n, "")))))
              for n in sorted(meter.RING_EFFECTS)]
+    # cada transformação de carta ou item é um efeito à parte, pelo monstro (o usuário, 2026-12-15: "gere
+    # acompanhamentos específicos para cada transformação"); a busca acha também pelo item que a dá
+    forms = []
+    for r in meter.transforms():
+        name = meter.transform_name(r["id"])
+        words = [name, r["name"], meter.monster_name(r["id"]) or "", TRANSFORM_EXTRA.get(r["id"], "")]
+        words += [meter.item_name(i) for i in r.get("items") or []]
+        forms.append(dict(kind="transform", id=r["id"], ids=list(r.get("ids") or [r["id"]]), name=name,
+                          group="Buff de classe e outros", norm=itemping.norm(" ".join(words))))
     effects = list(merged.values())
     items = _item_rows(g)
     taken = {r["norm"] for r in items}
@@ -313,15 +345,49 @@ def catalog():
             if plain in taken:
                 continue
         shown.append(r)
-    rows = sorted(shown + rings + items, key=lambda r: (GROUPS.index(r["group"]), r["norm"]))
+    rows = sorted(shown + rings + forms + items, key=lambda r: (GROUPS.index(r["group"]), r["norm"]))
     areas = []
     for skill in sorted(set(meter.AREA_SKILLS.values())):
         name = meter.skill_name(skill)
         areas.append(dict(kind="area", id=skill, ids=[skill], name=name, group="Efeito de chão",
                           norm=itemping.norm(name)))
     rows += areas
+    # o chefe em tempo real: o HP, a precisão necessária e o crítico (bosslive.ROWS), e as skills que um chefe usa
+    # (a tabela inteira de skills: os chefes usam as de monstro e as de jogador; as de mesmo nome viram uma só)
+    boss = [dict(kind="boss", id=i, ids=[i], name=_(name), group="Chefe",
+                 norm=itemping.norm(_(name) + " " + BOSS_WORDS.get(i, ""))) for i, name in bosslive.ROWS]
+    users = {}                                    # skill -> nomes dos chefes vistos usando (bosslive.boss_skills)
+    for mob, ids in bosslive.boss_skills().items():
+        who = meter.monster_name(mob)
+        for skill in ids if who else ():
+            users.setdefault(skill, set()).add(who)
+    named = {}
+    for k in meter.SKILLS:
+        try:
+            skill = int(k)
+        except ValueError:
+            continue
+        name = meter.skill_name(skill)
+        if not name or (meter.SKILLS[k] or {}).get("parent"):
+            continue
+        row = named.get(name)
+        if row is None:
+            row = named[name] = dict(kind="bskill", id=skill, ids=[skill], name=name, group="Skill do chefe",
+                                     users=set())
+        else:
+            row["ids"].append(skill)
+        row["users"] |= users.get(skill, set())
+    for row in named.values():
+        # a busca acha a skill também pelo nome do chefe que a usa ("betelgeuse" lista as dele)
+        row["users"] = sorted(row["users"])
+        row["norm"] = itemping.norm(" ".join([row["name"]] + row["users"]))
+        row["rare"] = not row["users"]            # nenhum chefe visto usando: só aparece na busca pelo nome
+    # na frente, as que algum chefe foi visto usando; depois o resto da tabela de skills
+    bskills = sorted(named.values(), key=lambda r: (not r["users"], itemping.norm(r["name"])))
+    rows += boss + bskills
     _CAT.update(key=key, rows=rows, guess=guess,
-                by={(r["kind"], i): r for r in effects + rings + items + areas for i in r["ids"]})
+                by={(r["kind"], i): r for r in effects + rings + forms + items + areas + boss + bskills
+                    for i in r["ids"]})
     return rows
 
 
@@ -331,6 +397,37 @@ def _named(efst):
         return True
     name = clientdata.NAMES.game_name("status", efst)
     return bool(name) and "%" not in name and not name.isupper()
+
+
+def first_choice(kind, ident=None):
+    """Como um efeito entra na lista quando a pessoa não escolheu: uma transformação de carta ou item (a do Grand
+    Pere, da Carta Jitterbug, dura 5 s) vale ser vista na hora: cartão com o desenho do monstro e som ao começar (é
+    quando soltar a skill forte). As linhas do chefe entram sem som (todo aviso novo nasce em silêncio). O resto
+    entra como contador, com o som padrão da aba."""
+    if kind in ("boss", "bskill"):
+        return dict(sound="off")
+    return dict(show="card", sound="start") if kind == "transform" else {}
+
+
+def migrate(cfg):
+    """A configuração de antes de cada transformação ter o acompanhamento dela: até a 2.4.0 havia um só ("Transformação
+    Grand Pere e outras", o status 665, que disparava em qualquer transformação; o usuário, 2026-12-15: "O e outras
+    gera confusão"). Quem o tinha acompanhava a da Carta Jitterbug: vira a Transformação Grand Pere, na lista e nos
+    fixados do widget."""
+    old, new = "fx:status:%d" % meter.TRANSFORM_EFST, "fx:transform:%d" % meter.PIANO_MOB
+    for t in cfg.get("trackers") or []:
+        if isinstance(t, dict) and t.get("kind") == "status" and t.get("id") == meter.TRANSFORM_EFST:
+            t["kind"], t["id"] = "transform", meter.PIANO_MOB
+            if t.get("where") not in where_choices("transform"):
+                t["where"] = "me"
+    pins = cfg.get("pins")
+    if isinstance(pins, list) and old in pins:
+        out = []
+        for p in pins:
+            p = new if p == old else p
+            if p not in out:
+                out.append(p)
+        cfg["pins"] = out
 
 
 def short_name(name):
@@ -355,6 +452,8 @@ def search(query, group=None, limit=None):
     for r in catalog():
         if group and r["group"] != group:
             continue
+        if not words and r.get("rare"):
+            continue                  # (a tabela inteira de skills não entra na lista sem busca: são 1.400 linhas)
         if all(w in r["norm"] for w in words):
             (first if head and r["norm"].startswith(head) else rest).append(r)
     return (first + rest)[:limit]
@@ -362,13 +461,16 @@ def search(query, group=None, limit=None):
 
 def default_where(kind, ident):
     """Onde olhar um efeito por padrão: os debuffs, no alvo; o resto (os bônus do Anel também), em quem grava."""
+    if kind in ("boss", "bskill"):
+        return "target"
     return "target" if kind == "status" and ident in meter.MOB_DEBUFFS else ("any" if kind == "area" else "me")
 
 
 def where_choices(kind):
-    """Onde dá para olhar um efeito: área no chão, de qualquer um ou só as suas; bônus do Anel, em você ou em qualquer
-    um do grupo; consumível, em você (é você quem usa); o resto, em você ou no alvo."""
-    return {"area": ("any", "me"), "ring": ("me", "any"), "item": ("me",)}.get(kind, ("me", "target"))
+    """Onde dá para olhar um efeito: área no chão, de qualquer um ou só as suas; bônus do Anel e transformação, em
+    você ou em qualquer um à vista; consumível, em você (é você quem usa); o resto, em você ou no alvo."""
+    return {"area": ("any", "me"), "ring": ("me", "any"), "transform": ("me", "any"),
+            "item": ("me",), "boss": ("target",), "bskill": ("target",)}.get(kind, ("me", "target"))
 
 
 def _int(v, lo, hi, default):
@@ -391,7 +493,18 @@ def tracked(cfg):
             kind, ident = t["kind"], int(t["id"])
         except (KeyError, TypeError, ValueError):
             continue
-        if kind not in ("status", "area", "ring", "item") or (kind, ident) in seen:
+        if kind == "status" and ident == meter.TRANSFORM_EFST:
+            kind, ident = "transform", meter.PIANO_MOB        # a configuração de até a 2.4.0 (ver migrate)
+        if kind == "transform":
+            row = meter.transform_row(ident)
+            if row is None:
+                continue
+            ident = row["id"]
+        if kind not in ("status", "area", "ring", "transform", "item", "boss", "bskill") or (kind, ident) in seen:
+            continue
+        if kind == "boss" and ident not in BOSS_WORDS:
+            continue
+        if kind == "bskill" and str(ident) not in meter.SKILLS:
             continue
         if kind == "ring" and ident not in meter.RING_EFFECTS:
             continue
@@ -399,7 +512,7 @@ def tracked(cfg):
             continue
         seen.add((kind, ident))
         where = t.get("where") if t.get("where") in ("me", "target", "any") else default_where(kind, ident)
-        if kind in ("ring", "item") and where not in where_choices(kind):
+        if kind in ("ring", "transform", "item", "boss", "bskill") and where not in where_choices(kind):
             where = default_where(kind, ident)
         out.append(dict(kind=kind, id=ident, where=where, show="card" if t.get("show") == "card" else "counter",
                         sound=t.get("sound") if t.get("sound") in SOUNDS else None,
@@ -496,7 +609,7 @@ def track(cfg, kind, ident, on=True, where=None, show=None, sound=_KEEP, before=
     if not on:
         new = [t for t in cur if not same(t)]
     else:
-        first = {} if old else FIRST_CHOICE.get((kind, e["id"] if e else ident), {})
+        first = {} if old else first_choice(kind, e["id"] if e else ident)
         item = dict(kind=kind, id=(e["id"] if e else ident),
                     where=where or old.get("where") or default_where(kind, ident),
                     show=show if show in ("counter", "card") else old.get("show", first.get("show", "counter")),
@@ -519,7 +632,11 @@ def name_of(t):
         return e["name"]
     if t["kind"] == "item":
         return item_base(meter.item_name(t["id"]))
-    return meter.skill_name(t["id"]) if t["kind"] == "area" else meter.status_name(t["id"])
+    if t["kind"] == "transform":
+        return meter.transform_name(t["id"])
+    if t["kind"] == "boss":
+        return _(dict(bosslive.ROWS).get(t["id"], ""))
+    return meter.skill_name(t["id"]) if t["kind"] in ("area", "bskill") else meter.status_name(t["id"])
 
 
 def where_text(t):
@@ -537,16 +654,18 @@ def live(c, trackers):
     want = {}
     areas = {}
     rings = {}                    # bônus do Anel dos Nibelungos acompanhados um a um (1 a 11)
+    forms = {}                    # transformações acompanhadas uma a uma: monstro que o servidor manda -> a dela
     items = [t for t in trackers if t["kind"] == "item"]         # consumíveis: pelo uso do item
+    bosses = [t for t in trackers if t["kind"] in ("boss", "bskill")]   # o chefe em tempo real (bosslive)
     for t in trackers:
-        if t["kind"] == "item":
+        if t["kind"] in ("item", "boss", "bskill"):
             continue
         e = entry(t["kind"], t["id"])
         ids = e["ids"] if e else [t["id"]]
         for i in ids:
-            {"area": areas, "ring": rings}.get(t["kind"], want)[i] = t
+            {"area": areas, "ring": rings, "transform": forms}.get(t["kind"], want)[i] = t
     best = {}
-    if want or rings:
+    if want or rings or forms:
         seen_at = getattr(c, "status_seen", {})
         ring_val = getattr(c, "ring_val", {})
         for (aid, efst), (start, total, left) in c.status_on.items():
@@ -555,6 +674,8 @@ def live(c, trackers):
             if efst == meter.RING_EFST:
                 ring = ring_val.get((aid, start))
                 picks.append(rings.get(ring))
+            elif efst == meter.TRANSFORM_EFST and forms:
+                picks.append(forms.get(c.status_val.get((aid, efst, start))))
             for t in picks:
                 row = _status_row(c, t, aid, efst, start, total, left, seen_at, ring) if t is not None else None
                 if row is None:
@@ -580,12 +701,102 @@ def live(c, trackers):
                                  since=c.now - a["t"], boss=False, mob=None)
     if items:
         _item_live(c, items, best)
+    if bosses:
+        try:
+            _boss_live(c, bosses, best)
+        except Exception as err:  # noqa: BLE001 - a linha do chefe é um extra: um erro nela não tira os outros contadores
+            c._bosslive_err = repr(err)
     return sorted(best.values(), key=_order)
+
+
+def _pct(v):
+    """62 · 9,4 (abaixo de 10, com uma casa)."""
+    from fmt import dec
+    return "%d" % round(v) if v >= 10 or v <= 0 else dec("%.1f" % v)
+
+
+def _boss_live(c, trackers, best):
+    """As linhas do chefe em tempo real: o HP, a precisão necessária e o crítico do chefe da luta (o MVP ou o chefe
+    menor em que o grupo bate), e as skills de chefe escolhidas."""
+    from fmt import num
+    live = bosslive.of(c)
+    tgt = live.target(c)
+    who = mob = st = None
+    if tgt is not None:
+        raw = tgt[1]
+        who = c.name_of(raw)
+        e = c.entities.get(raw)
+        log = c.sprite_log.get(raw)
+        mob = log[-1][1] if log else (e.job if e is not None else None)
+        st = bosslive.mob_stats(e.job) if e is not None else None
+        since = c.now - tgt[2]
+    for t in trackers:
+        k = "%s:%d" % (t["kind"], t["id"])
+        if t["kind"] == "bskill":
+            e = entry("bskill", t["id"])
+            got = max((g for g in (live.skill(i) for i in (e["ids"] if e else [t["id"]])) if g), default=None)
+            if got is None:
+                continue
+            t0, ms, by, ep = got
+            row = dict(key="%s:%d" % (k, ep), tk=k, name=name_of(t), via=None, where="target", target=c.name_of(by),
+                       boss=True, mob=None, noflash=True)
+            if ms and c.now < t0 + ms:             # ainda conjurando: o tempo que falta para sair
+                row.update(left=t0 + ms - c.now, total=ms, since=c.now - t0, via=_("conjurando"))
+            else:
+                secs = t.get("secs") or 0
+                keep = secs * 1000 if secs else bosslive.SKILL_SHOW_MS
+                gone = c.now - (t0 + ms)
+                if gone > keep:
+                    continue
+                row.update(left=keep - gone if secs else None, total=keep if secs else None, since=gone)
+            best[row["key"]] = row
+            continue
+        if tgt is None:
+            continue
+        row = dict(key=k, name=_(bosslive.SHORT[t["id"]]), via=None, where="target", target=who, left=None,
+                   total=None, since=since, boss=True, mob=mob, noflash=True, pos=t["id"])
+        if t["id"] == bosslive.HP:
+            v = live.hp_of(c, tgt)
+            if v is None:
+                continue
+            if v["over"]:                          # a vida cheia da base já foi toda e ele segue de pé: só o dano
+                row.update(text=_("? · %s de dano") % num(v["dmg"]), fill=0.0)
+            else:
+                text = "%s%% · %s" % (_pct(100.0 * v["frac"]), num(v["hp"]))
+                row.update(text=(_("até %s") % text) if v["upto"] else (text if v["exact"] else "~" + text),
+                           fill=v["frac"], via=v["label"] or None)
+        elif t["id"] == bosslive.HIT:
+            if st is None:
+                continue
+            up = live.agi_up(c, tgt)
+            inc = (tgt[1], bosslive.INC_AGI_EFST) in c.status_on
+            req = bosslive.req_hit(st, up > 0, inc)
+            hit = c.stat_at("hit", c.now)
+            if hit is None:
+                row.update(text="%d" % req, fill=1.0)
+            else:
+                chance = bosslive.hit_chance(hit, req)
+                row.update(text=_("%d · acerto %d%%") % (req, chance), fill=chance / 100.0,
+                           warn=chance < bosslive.WARN_HIT)
+            if up or inc:                          # com o Aumentar Agilidade: de quem é a culpa e quanto falta
+                row["via"] = meter.skill_name(bosslive.AGIUP)
+                if up:
+                    row["text"] += " · %d s" % round(up / 1000.0)
+        else:
+            crit = c.stat_at("crit", c.now)
+            if st is None or crit is None:
+                continue
+            chance = bosslive.crit_chance(crit, st)
+            row.update(text="%s%%" % _pct(chance), fill=chance / 100.0)
+        best[k] = row
 
 
 def _order(r):
     """A ordem dos contadores: o que acaba antes primeiro; depois os sem duração, o mais novo primeiro; por último as
-    quantidades na bolsa, pelo nome (ficam no lugar enquanto descem)."""
+    quantidades na bolsa, pelo nome (ficam no lugar enquanto descem). Na frente de tudo, as linhas do chefe em tempo
+    real (o HP, a precisão e o crítico), sempre na mesma ordem: são o cabeçalho da luta."""
+    if r.get("pos") is not None:
+        return (-1, r["pos"], "")
     if r.get("count") is not None:
         return (2, 0, r["name"])
     if r["left"] is None:
@@ -887,8 +1098,8 @@ class Watch:
         self.prev = cur
         self.gone = {k: v for k, v in self.gone.items() if now - v[1] < FLASH_S}
         out = list(rows)
-        if flash:
-            out += [dict(r, ended=now - when) for r, when in self.gone.values()]
+        if flash:                     # (as linhas do chefe em tempo real só somem: `noflash`)
+            out += [dict(r, ended=now - when) for r, when in self.gone.values() if not r.get("noflash")]
         return out, ended
 
 
@@ -932,6 +1143,8 @@ def sounds(cfg, trackers, watch, ended, prev_left):
 def soon(row):
     """A linha está no fim (fica amarela): faltam menos de 3 s ou, na de quantidade, restam `low` ou menos (o
     número do aviso "com N ou menos")."""
+    if row.get("warn"):
+        return True                    # a linha pede atenção (a precisão necessária do chefe acima da sua)
     if row.get("count") is not None:
         return row["count"] <= row.get("low", 0)
     left = row.get("left")
@@ -941,6 +1154,8 @@ def soon(row):
 def frac(row):
     """Quanto da barra da linha fica cheia, de 0 a 1: o tempo que falta sobre o total ou, na de quantidade, o que
     há na bolsa sobre o máximo que já houve; sem duração conhecida, cheia."""
+    if row.get("fill") is not None:                # a linha diz a barra dela (o HP do chefe, a chance de acerto)
+        return max(0.0, min(1.0, row["fill"]))
     if row.get("count") is not None:
         return max(0.0, min(1.0, row["count"] / float(row.get("peak") or row["count"] or 1)))
     if row.get("left") is not None and row.get("total"):
@@ -959,6 +1174,8 @@ def time_text(row):
     from fmt import dec, full
     if row.get("ended") is not None:
         return _("acabou")
+    if row.get("text") is not None:
+        return row["text"]                         # a linha diz o texto dela (o chefe em tempo real)
     if row.get("count") is not None:
         return "×%s" % full(row["count"])          # o item sem efeito que dura: quantos há na bolsa
     left = row.get("left")

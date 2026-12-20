@@ -13,6 +13,7 @@ import time
 
 import clientdata
 import i18n
+import multi
 import pet
 import production
 import rrf
@@ -49,6 +50,7 @@ MIRACLE_SAME_PROC_MS = 5000           # dois "ligou" em menos de 5 s são o mesm
 TRANSFORM_EFST = 665
 PIANO_MOB = 3073
 TRANSFORM_MS = {PIANO_MOB: 5000}      # duração medida por monstro, para o contador e o fim sem o aviso
+_TF = {}                      # as transformações do jogo (data/transforms.json), lidas na primeira consulta
 # Anel dos Nibelungos (dueto de Bardo e Odalisca): cada membro do grupo ganha um bônus sorteado, e o ícone do jogo só
 # diz "bônus aleatório". O servidor manda o sorteio no val2 do status (1 a 11), na ordem da lista das descrições da
 # skill em inglês e espanhol do próprio jogo. Conferido no replay da torre de 2026-12-01 com os atributos de quem
@@ -323,7 +325,8 @@ MOB_DEBUFFS.add(129)                  # Prisão de Teia: a base não nomeia o st
 # Status de sistema que não são buff de verdade (tempo de pós-conjuração, recarga de item...)
 SYSTEM_EFST = ("POSTDELAY", "REUSE_", "PLAYTIME", "HEAD_EQUIPMENT", "SPECIALZONE", "WEIGHTOVER", "_PLACE",
                "ACTIONDELAY", "ENSEMBLEFATIGUE", "ASSISTANT_VENDING", "MONSTER_TRANSFORM", "USE_SKILL_SP_SPA",
-               "GET_CNT_UNREAD", "STAR_MONSTER", "CLIENT_ONLY")     # CLIENT_ONLY_EQUIP_ARROW: a flecha equipada
+               "GET_CNT_UNREAD", "STAR_MONSTER", "DAILYSENDMAILCNT",      # (cartas mandadas no dia)
+               "CLIENT_ONLY")                    # CLIENT_ONLY_EQUIP_ARROW: a flecha equipada
 # status de serviço, fora do combate: bônus de XP e de drop (de período, da loja, de recompensa, exclusivos) e o
 # espaço a mais de memória do Portal (o usuário viu "Al Warp Addslot" e "Cash Receiveitem" entre os buffs do teste)
 SERVICE_EFST = ("AID_PERIOD_", "PERIOD_PLUSEXP", "PERIOD_RECEIVEITEM", "CASH_PLUS", "RECEIVEITEM", "PLUSEXP",
@@ -355,7 +358,7 @@ def status_name(efst):
     if efst == MIRACLE_EFST:
         return _("Milagre Solar, Lunar e Estelar")
     if efst == TRANSFORM_EFST:                     # o jogo não dá nome a este ícone; o de cada vez é transform_name
-        return _("Transformação Grand Pere e outras")
+        return _("Transformação")
     if i18n.LANG != "pt":
         name = clientdata.NAMES.game_name("status", efst) or BUNDLED_NAMES.get("status", {}).get(str(efst))
         if name and name.isupper():
@@ -438,8 +441,29 @@ def status_name_pt(efst):
     return "Status %d" % efst
 
 
+def transforms():
+    """As transformações de carta ou item que o jogo tem (tools/build_transforms.py): [dict(id (o monstro que o
+    servidor manda), ids (ele e os outros monstros de mesmo nome), name (como a descrição do item chama: "Celia
+    Alde"), items (os itens que dão), secs (o que as descrições dizem que dura))]. Cada uma tem o acompanhamento dela
+    nos efeitos acompanhados (o usuário, 2026-12-15)."""
+    if not _TF:
+        rows = [r for r in (_load("transforms.json").get("list") or []) if r.get("id") and r.get("name")]
+        _TF.update(rows=rows, by={i: r for r in rows for i in r.get("ids") or [r["id"]]})
+    return _TF["rows"]
+
+
+def transform_row(mob):
+    """A transformação (linha de `transforms`) de um monstro que o servidor mandou, ou None se não é das conhecidas."""
+    transforms()
+    return _TF["by"].get(mob)
+
+
 def transform_mob_name(mob):
-    """O monstro de uma transformação ("Grand Pere"), ou None."""
+    """O monstro de uma transformação ("Grand Pere"), ou None. As conhecidas levam o nome que a descrição do item usa
+    ("Celia Alde", e não "Feiticeira Celia", o nome do monstro); em inglês e espanhol, o nome do monstro no jogo."""
+    row = transform_row(mob) if mob else None
+    if row:
+        return game_name("monster", row["id"], row["name"])
     name = monster_name(mob) if mob else None
     return name or (_("Grand Pere") if mob == PIANO_MOB else None)
 
@@ -475,6 +499,10 @@ def transform_desc(mob):
     if mob == PIANO_MOB:
         return _("+200% de dano físico e mágico contra Neutro e cura de 2.000 HP ao começar; dura 5 s (a carta diz 6). "
                  "Vem da Carta Jitterbug com as Cartas Pere Cantante e Pere Dançante")
+    row = transform_row(mob)
+    names = [n for n in (item_name(i) for i in (row["items"] if row else [])[:3]) if n]
+    if names:
+        return _("Transformação de uma carta ou item ao atacar: o efeito é o do item. Vem de: %s") % ", ".join(names)
     return _("Transformação de uma carta ou item ao atacar: o efeito é o do item")
 
 
@@ -652,6 +680,17 @@ HIDE_NAMES = False            # ligado só enquanto se copia uma imagem sem nome
 BOSS_ALERT_HP = 50000000      # sem marca de MVP, só avisa de chefe com pelo menos isto de HP na tabela
 MVP_REPEAT_MS = 2000          # o aviso de MVP (0x010c) chega repetido, até 70 vezes em 8 ms: um só por MVP
 DEVOTION_MAX = 5              # o Sacrifício protege até 5 jogadores por Guardião Real
+HEALTH_MAX = 5000             # estados negativos guardados (para os indícios)
+POSES_MAX = 5000
+ACTS_MAX = 120000               # instantes de ação de quem grava lembrados (act_t)
+ACT_STEP_MS = 100               # ...um a cada tanto, no máximo
+# as skills que só deslocam quem usa (não batem em nada nem ajudam ninguém): na divisão do tempo da faixa "Até o
+# próximo nível" contam como andar, e não como bater (o usuário, 2026-12-20: o Passo Etéreo contava como "batendo").
+# Teleporte, Portal, Recuar, Passo Etéreo, Corrida, Salto (Taekwon), Salto das Sombras, Propulsão Traseira e
+# Dianteira, Salto Etéreo (o do Rebelde e do Night Watch) e Pulo do Gato
+MOVE_SKILLS = frozenset((26, 27, 150, 264, 411, 426, 529, 2264, 2265, 2564, 5023))
+PVP_HITS_MAX = 20000            # golpes de jogador em jogador lembrados (os indícios beta medem a reação)               # sentar/levantar guardados (o que passar disso sai do começo)
+PC_SPANS_MAX = 100            # trechos à vista guardados por jogador (a aba Dano lista quem esteve presente)
 
 
 def _setting_at(log, t):
@@ -765,6 +804,10 @@ class Combat:
         self.casts = []               # (t, fonte, fonte_original, alvo, skill, ms de conjuracao)
         self.deaths = {}              # AID -> quando morreu (a ultima vez)
         self.death_log = []           # (t, AID) de todas as mortes
+        # quando quem grava bateu, usou ou conjurou algo, em qualquer alvo (mesmo fora do filtro do dano): a faixa
+        # "Até o próximo nível" mostra com isto onde foi o tempo (rowinfo.time_split)
+        self.act_t = []
+        self.hop_t = []               # ...e quando usou uma skill que só desloca (MOVE_SKILLS): conta como andar
         # o jogo reaproveita o AID: o mesmo monstro ao renascer e, depois de trocar de mapa, outro monstro qualquer.
         # Na hora de cada morte fica anotado quem era: (t, AID) -> (tipo, id do monstro)
         self.death_who = {}
@@ -860,6 +903,11 @@ class Combat:
         self.sys_msgs = []            # (t, número da mensagem, valor): mensagens do sistema (tabela do jogo)
         self.name_info = {}           # aid -> (grupo, clã, cargo no clã, título): o nome completo (0x0a30)
         self.looks = {}               # aid -> dict(level, guild, sex, weapon, shield, head_*, robe) dos jogadores
+        # os jogadores à vista: aid -> [[entrou, saiu ou None, como saiu], ...] (o usuário, 2026-12-19: a aba Dano
+        # mostra também quem esteve presente no mapa e não causou dano). Como saiu: o tipo do aviso do jogo (0 andou
+        # para fora da tela, 1 morreu, 2 saiu do jogo, 3 teleportou) ou None (quem grava é que trocou de mapa ou
+        # teleportou). Cada um guarda os PC_SPANS_MAX trechos mais novos
+        self.pc_spans = {}
         self.hp_pct = collections.defaultdict(list)       # aid -> [(t, %)]: barra de HP dos monstros comuns
         self.broken = []              # (t, aid, posição): equipamento quebrado
         self.look_lost = []           # (t, aid, bit da posição): arma, escudo ou chapéu que saiu do visual de alguém
@@ -870,6 +918,7 @@ class Combat:
         self.bag = {}                 # slot da bolsa -> Item
         self.prod = production.Tracker(session.aid)       # criação de itens (aba Produtividade)
         self.pet = pet.Tracker()      # o mascote de quem grava: fome, lealdade, alimentações (modo Mascote)
+        self.multi = multi.Tracker()  # os avisos deste jogo: venda na loja, carta no Rodex, mensagem particular
         self.worn = {}                # bit do slot -> Item
         self.equip_log = [(0, {})]    # (t, {bit: Item}) a cada troca
         self.items_known = False      # a bolsa e o vestido já vieram (do cabeçalho ou da lista de uma carga de mapa)
@@ -885,6 +934,10 @@ class Combat:
         self.cooldowns = []           # (t, skill, ms) de cada recarga que o jogo mandou para quem grava
         self.post_delays = []         # (t, pós-conjuração de base em ms, depois das reduções em ms) de quem grava
         self.item_uses = []           # (t, quem usou, item) de cada item usado por alguém à vista
+        self.health = []              # (t, quem, estados negativos que começaram): veneno, maldição, silêncio...
+        self._health = {}             # quem -> o healthState atual
+        self.poses = []               # (t, quem, 2 = sentou ou 3 = levantou) de quem está à vista
+        self.pvp_hits = []            # (t, quem bateu, em quem, habilidade) de jogador em jogador: fora do dano
         self.item_left = []           # (t, item, quantos sobraram) de cada item que quem grava usou
         # as invocações de quem grava (SUMMON_SKILLS): monstro -> [começo, nível do uso (0 = não visto), aid ou None,
         # sumiu (t, "died" | "out" | "map") ou None]. Uma de cada por vez (a skill invoca "1 único")
@@ -1210,6 +1263,9 @@ class Combat:
             self.prod.feed(t, pid, d)
         if pid in rrf.PET_PACKETS:
             self.pet.feed(t, pid, d)
+        if pid in rrf.ALERT_PACKETS:
+            self.multi.feed(t, pid, d)
+            return
         if pid in rrf.DAMAGE_PACKETS:
             x = rrf.parse_damage(t, pid, d)
             if x is not None:
@@ -1225,7 +1281,14 @@ class Combat:
                     drop["by"] = r[0]                 # quem pegou (qualquer jogador visível)
                     if r[0] == self.me:
                         drop["mine"] = True
+                        self.note_act(t)              # pegar o item também é estar ocupado
                     self.version += 1
+                if r is None:
+                    pose = rrf.parse_pose(pid, d)     # sentar e levantar (a detecção beta mede a reação)
+                    if pose is not None:
+                        self.poses.append((t, pose[0], pose[1]))
+                        if len(self.poses) > POSES_MAX:
+                            del self.poses[:len(self.poses) - POSES_MAX]
         elif pid in rrf.SPAWN_PACKETS:
             e = rrf.parse_spawn(pid, d)
             if e is not None:
@@ -1266,6 +1329,7 @@ class Combat:
                         self.see(e.aid, t, True)
                 self.add_entity(e)
                 if e.kind == "pc":
+                    self.pc_in(e.aid, t)
                     self.set_option(e.aid, t, e.option)
                     # nível, clã e visual: na primeira vez e a cada entrada na tela (o andar repete o pacote a
                     # cada passo; as trocas de visual vêm pelo 0x01d7)
@@ -1348,6 +1412,15 @@ class Combat:
             r = rrf.parse_option(d)
             if r is not None:
                 self.set_option(r[0], t, r[1])
+                hs = rrf.parse_health(d)
+                old = self._health.get(r[0], 0)
+                if hs is not None and hs != old:
+                    # um estado negativo que começou (para os indícios: a cura que vem na hora)
+                    self._health[r[0]] = hs
+                    if hs & ~old & rrf.HEALTH_BAD:
+                        self.health.append((t, r[0], hs & ~old & rrf.HEALTH_BAD))
+                        if len(self.health) > HEALTH_MAX:
+                            del self.health[:HEALTH_MAX // 4]
         elif pid == rrf.P_GROUND_UNIT:
             r = rrf.parse_ground_unit(d)
             if r and r[0] != r[1]:
@@ -1376,6 +1449,8 @@ class Combat:
                 self._last_seen[key] = (t, cell)
                 if prev is None or prev[1] != cell or t - prev[0] > DEDUP_MS:
                     self.uses.append((t, self.actor(r[0], t), r[0], 0, r[1]))
+                    if self.uses[-1][1] == self.me:
+                        self.note_act(t, r[1])
                     self.ground_cells[(t, r[0], r[1])] = cell
                     self.version += 1
         elif pid in (rrf.P_MAPMOVE, rrf.P_SERVERMOVE, rrf.P_SERVERMOVE_OLD):
@@ -1395,6 +1470,7 @@ class Combat:
                 self.map_log[0] = (0, first)
             self.on_map(t, name)
             self.close_areas(t)
+            self.pc_out_all(t)                        # a tela é outra: quem continua por perto aparece de novo
             for rec in self.summons.values():         # a invocação vem atrás e reaparece (ou ficou para trás)
                 if rec[3] is None:
                     rec[3] = (t, "map")
@@ -1416,6 +1492,8 @@ class Combat:
                 aid = struct.unpack_from("<I", d, 2)[0]
                 e = self.entities.get(aid)
                 self._last_xy.pop(aid, None)
+                if aid in self.pc_spans:
+                    self.pc_out(aid, t, d[6])
                 if self.summons:
                     for rec in self.summons.values():
                         if rec[2] == aid and rec[3] is None:
@@ -1716,6 +1794,8 @@ class Combat:
             if r is not None and self.fresh(("u",) + r, t):
                 src = self.actor(r[0], t)
                 self.uses.append((t, src, r[0], self.alias.get(r[1], r[1]), r[2]))
+                if src == self.me:
+                    self.note_act(t, r[2])
                 self.version += 1
                 if r[0] == self.me and r[2] in production.CRAFT_SKILLS:
                     self.prod.use(t, r[2], rrf.skill_use_level(pid, d))
@@ -1744,6 +1824,8 @@ class Combat:
             if r is not None and self.fresh(("c",) + r[:3], t):
                 src = self.actor(r[0], t)
                 self.casts.append((t, src, r[0], self.alias.get(r[1], r[1]), r[2], r[3]))
+                if src == self.me:
+                    self.note_act(t, r[2])
                 self.version += 1
         elif pid == 0x010F:
             self.skill_aegis.update(skill_list_names(d))
@@ -2400,6 +2482,46 @@ class Combat:
     def in_party(self, aid):
         return aid == self.me or aid in self.party
 
+    # --- quem esteve à vista (a aba Dano lista também os presentes sem dano) ---
+
+    def pc_in(self, aid, t):
+        """Um jogador apareceu na tela. O andar repete o pacote a cada passo: só abre um trecho novo se ele não
+        estava à vista."""
+        spans = self.pc_spans.get(aid)
+        if spans is None:
+            self.pc_spans[aid] = [[t, None, None]]
+        elif spans[-1][1] is not None:
+            spans.append([t, None, None])
+            if len(spans) > PC_SPANS_MAX:
+                del spans[:len(spans) - PC_SPANS_MAX]
+
+    def pc_out(self, aid, t, how=None):
+        """O jogador saiu da tela; `how`: o tipo do aviso do jogo (0 andou para longe, 1 morreu, 2 saiu do jogo,
+        3 teleportou)."""
+        spans = self.pc_spans.get(aid)
+        if spans and spans[-1][1] is None:
+            spans[-1][1] = max(t, spans[-1][0])
+            spans[-1][2] = how
+
+    def pc_out_all(self, t):
+        """Quem grava trocou de mapa ou teleportou: ninguém da tela de antes continua à vista."""
+        for spans in self.pc_spans.values():
+            if spans[-1][1] is None:
+                spans[-1][1] = max(t, spans[-1][0])
+
+    def present(self, lo, hi):
+        """Os jogadores que estiveram à vista em algum momento depois de `lo` e até `hi` (ms), fora quem grava. Quem
+        saiu da tela exatamente em `lo` (a troca de mapa) não conta."""
+        out = []
+        for aid, spans in self.pc_spans.items():
+            for a, b, _how in reversed(spans):
+                if a > hi:
+                    continue
+                if b is None or b > lo:
+                    out.append(aid)
+                break                          # os trechos de antes acabaram mais cedo ainda
+        return out
+
     def statuses(self, aid=None):
         """Intervalos (aid, efst, início, fim); os ainda ativos terminam em `now`."""
         out = [s for s in self.status_log if aid is None or s[0] == aid]
@@ -2712,9 +2834,20 @@ class Combat:
         self.phases[aid] = 1
         return aid
 
+    def note_act(self, t, skill=None):
+        """Quem grava fez algo em t (golpe, habilidade, conjuração): um instante a cada ACT_STEP_MS, em ordem. A
+        skill que só desloca (MOVE_SKILLS) vai para a lista do deslocamento."""
+        a = self.hop_t if skill in MOVE_SKILLS else self.act_t
+        if not a or t - a[-1] >= ACT_STEP_MS:
+            a.append(t)
+            if len(a) > ACTS_MAX:
+                del a[:ACTS_MAX // 4]
+
     def on_damage(self, x):
         # golpes de dano 0 (ex.: chefe invencivel) contam como acerto, como no Ragna Recap
         src = self.resolve(x.src)
+        if src == self.me:
+            self.note_act(x.time)
         if not self.is_friendly(src):
             if self.is_friendly(x.dst) and (src in self.alias or src in self.entities):
                 # monstro batendo (ou uma unidade no chao dele): entra na analise e mantem a fase "viva"
@@ -2727,6 +2860,11 @@ class Combat:
         if self.is_friendly(x.dst):
             if x.src == x.dst and x.damage > 0:
                 self.self_hits.append((x.time, x.dst, x.damage, x.skill))
+            elif x.src != x.dst and x.damage > 0:
+                # jogador em jogador: fica fora do dano; os indícios (beta) medem a reação de quem bate e de quem senta
+                self.pvp_hits.append((x.time, x.src, x.dst, x.skill))
+                if len(self.pvp_hits) > PVP_HITS_MAX:
+                    del self.pvp_hits[:PVP_HITS_MAX // 4]
             return
         if not self.counts_target(x.dst):
             if x.damage > 0:                  # fora do filtro de dano, mas o abate continua valendo XP
@@ -3012,7 +3150,8 @@ class Combat:
             if label:
                 name = "%s: %s" % (label, name)
             skill_rows.append(dict(name=name, total=s.total, hits=s.hits, max_hit=s.max_hit,
-                                   share=s.total / (my_total or 1), dps=s.total * 1000.0 / dur))
+                                   share=s.total / (my_total or 1), dps=s.total * 1000.0 / dur,
+                                   key=(label, sid), crits=s.crits, active_ms=s.active_ms()))
         targets = sorted(enc.my_targets.items(), key=lambda kv: -kv[1])
         main_target = max(enc.by_target.items(), key=lambda kv: kv[1])[0] if enc.by_target else None
         return dict(
@@ -3397,6 +3536,8 @@ class ReplayFile:
                     for e in rrf.initial_entities(h, buf) + rrf.moving_entities(h, buf):
                         self.combat.add_entity(e)
                         self.combat.at_start.add(e.aid)
+                        if e.kind == "pc":
+                            self.combat.pc_in(e.aid, 0)
                         if e.job == rrf.TOMB_JOB and e.kind == "npc":     # o túmulo já à vista (testetumulo.rrf)
                             self.combat.tomb_seen(e.aid, 0, first_pos.get(e.aid))
                     # o nível e o visual de quem já estava na tela (o pacote de aparecer dele pode nunca vir)

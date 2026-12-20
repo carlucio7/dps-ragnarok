@@ -17,6 +17,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+import bosslive
 import cards
 import class_scenes
 import clientdata
@@ -25,10 +26,11 @@ import meter
 import session
 import sounds
 import sprites
+import ui_checklist
 import ui_parts
 import xp
 from analysis_ui import ScrollFrame, Table
-from fmt import num
+from fmt import full, num
 from i18n import _
 
 ALL = "Todos os tipos"
@@ -142,11 +144,12 @@ class CardPreview(tk.Canvas):
             if not self.winfo_exists():
                 return
             ses = self.what == ("system", "session")         # o resumo da sessão repete a animação do destaque
-            moving = ses or (self.what[0] == "trackers" and (self.rows or self.pinned or self.fx))
+            chk = self.what[0] == "checklist"                # o checklist marca um efeito de cada vez
+            moving = ses or chk or (self.what[0] == "trackers" and (self.rows or self.pinned or self.fx))
             if moving and self.visible():
                 self.p.phase = (self.p.phase + 1) % 8
                 self.redraw()
-            fast = ses and self.session_k() < self.mod.SESSION_FX_S
+            fast = (ses and self.session_k() < self.mod.SESSION_FX_S) or chk
             self._anim = self.after((self.mod.SESSION_FX_MS if fast else TICK_MS) if moving and self.visible()
                                     else IDLE_MS, step)
         self._anim = self.after(TICK_MS, step)
@@ -204,10 +207,12 @@ class CardPreview(tk.Canvas):
         if key == "damage_heal":
             return "boss", dict(name=self.mob_name(ATROCE, "Atroce"), mech="heal_phys", sprite=("mob", ATROCE))
         if key == "summary":
-            return "summary", dict(key=0, sprite=("mob", BETEL), name=betel, killed=True, ms=154000, share=0.231,
-                                   rank=2, players=7, grave=1, warn=2,
-                                   alerts=[(2, _("Atacou antes da Garra Sombria"), "Fenrir"),
-                                           (1, _("Atacou muito antes dos outros DPS"), "Bastion")])
+            return "summary", dict(key=0, sprite=("mob", BETEL), name=betel, killed=True, one=False, quick=False,
+                                   ms=154000, dmg=115500000, total=500000000, share=0.231, rank=2, players=7, party=12,
+                                   best=(38200000, meter.skill_name(5475 if meter.skill_name(5475) else 83)), mvp="Fenrir",
+                                   mvp_me=False, mvp_exp=0, prizes=[], drops=[(985, 2), (984, 1)], my_deaths=0,
+                                   deaths=2, more=2,
+                                   alerts=[(_("Atacou antes da Garra Sombria"), "Bastion")])
         if key == "session":
             return "session", dict(self.session_data or session.sample_card(self.p.cfg), c=None, cur=None, n0=0)
         if key == "ping":
@@ -328,6 +333,11 @@ class CardPreview(tk.Canvas):
             p.tracker_rows, p.fx_cards, p.pinned_fx = [], [], {}
         p.fx_closed = set()
         p.fx_now = p.fx_card_rows()
+        p.checklist = None
+        if kind == "checklist":
+            boss, names = key or (None, None)
+            names = names or [cards.short_name(cards.name_of(dict(kind="status", id=i))) for i in cards.SUGGESTED[:3]]
+            p.checklist = ui_checklist.sample(names, el / 1000.0, now, boss)
         pins = list(p.cfg.get("pins") or [])
         if self.extra_pin and "fx:" + self.extra_pin not in pins:
             pins = (pins + ["fx:" + self.extra_pin])[-self.mod.MAX_PINS:]
@@ -379,6 +389,8 @@ class CardPreview(tk.Canvas):
                 p.draw_fx_card()
             elif kind == "trackers":
                 p.draw_trackers()
+            elif kind == "checklist":
+                ui_checklist.draw(p)
             elif key == "miracle":
                 p.draw_miracle()
             elif shape == "death":
@@ -419,14 +431,17 @@ class CardsTab:
         self.page_sys = tk.Frame(self.pages, bg=c["tile"])
         self.page_fx = tk.Frame(self.pages, bg=c["tile"])
         self.page_ses = tk.Frame(self.pages, bg=c["tile"])
+        self.page_chk = tk.Frame(self.pages, bg=c["tile"])
         self.pages.add(self.page_sys, text=_("Cartões do programa"))
         self.pages.add(self.page_fx, text=_("Efeitos acompanhados"))
+        self.pages.add(self.page_chk, text=_("Checklist"))
         self.pages.add(self.page_ses, text=_("Resumo da sessão"))
         self.pages.bind("<<NotebookTabChanged>>", lambda e: self.page_changed())
         self.build_preview(tab)
         self.build_system(self.page_sys)
         self.build_effects(self.page_fx)
         self.build_session(self.page_ses)
+        self.chk = ui_checklist.Page(self, self.page_chk)      # o checklist de efeitos num chefe
         self.pv_what = ("trackers", None)
         self.mode_hover = None
         self.sig = None
@@ -726,8 +741,9 @@ class CardsTab:
     # ------------------------------------------------------------ páginas e prévia
 
     def show_page(self, name):
-        """Vai para uma das páginas: "system", "effects" ou "session"."""
-        page = {"system": self.page_sys, "effects": self.page_fx, "session": self.page_ses}.get(name)
+        """Vai para uma das páginas: "system", "effects", "checklist" ou "session"."""
+        page = {"system": self.page_sys, "effects": self.page_fx, "session": self.page_ses,
+                "checklist": self.page_chk}.get(name)
         if page is not None:
             self.pages.select(page)
 
@@ -736,12 +752,16 @@ class CardsTab:
             cur = self.pages.select()
         except tk.TclError:
             return "system"
-        return {str(self.page_sys): "system", str(self.page_fx): "effects", str(self.page_ses): "session"}.get(cur)
+        return {str(self.page_sys): "system", str(self.page_fx): "effects", str(self.page_ses): "session",
+                str(self.page_chk): "checklist"}.get(cur)
 
     def page_changed(self):
         name = self.page()
         if name == "session":
             self.show_preview(("system", "session"))
+        elif name == "checklist":
+            self.chk.refresh()
+            self.chk.preview()
         elif name == "effects":
             row = self.t_mine.selected()
             self.show_preview(("trackers", (row["kind"], row["id"]) if row else None))
@@ -757,9 +777,9 @@ class CardsTab:
         tr = list(cards.tracked(cfg))
         example = not tr
         if pick is not None and not cards.is_tracked(cfg, *pick):
-            # ainda fora da lista: como ele entraria (a Transformação Grand Pere entra como cartão)
+            # ainda fora da lista: como ele entraria (uma transformação entra como cartão)
             tr.insert(0, dict(kind=pick[0], id=pick[1], where=cards.default_where(*pick),
-                              show=cards.FIRST_CHOICE.get(tuple(pick), {}).get("show", "counter")))
+                              show=cards.first_choice(*pick).get("show", "counter")))
         elif pick is not None:
             e = cards.entry(*pick)
             ids = set(e["ids"]) if e else {pick[1]}
@@ -773,11 +793,13 @@ class CardsTab:
             total = None if area else (t.get("secs") or 0) * 1000 or 20000 + 10000 * (i % 3)
             lft = None if area else min(total, left[i % len(left)])
             name, mob, via = cards.name_of(t), BETEL if t["where"] == "target" else None, None
-            if t["kind"] == "status" and t["id"] == meter.TRANSFORM_EFST:
-                # o exemplo da transformação é a do Grand Pere (Carta Jitterbug): 5 s, com o desenho dele
-                name, mob = meter.transform_name(meter.PIANO_MOB), meter.PIANO_MOB
-                total = (t.get("secs") or 0) * 1000 or meter.TRANSFORM_MS[meter.PIANO_MOB]
-                lft = min(total, 3200)
+            if t["kind"] == "transform":
+                # a transformação: o desenho do monstro dela e o tempo que o item diz (a do Grand Pere, os 5 s medidos)
+                row = meter.transform_row(t["id"]) or {}
+                mob = t["id"]
+                total = ((t.get("secs") or 0) * 1000 or meter.TRANSFORM_MS.get(mob)
+                         or 1000 * min(row.get("secs") or [5]))
+                lft = min(total, max(1000, total * 16 // 25))
             elif t["kind"] == "ring" or (t["kind"] == "status" and t["id"] == meter.RING_EFST):
                 # o Anel dos Nibelungos: o bônus no nome e o Anel embaixo, com o minuto que ele dura (o exemplo do
                 # Anel em si é o de dano físico)
@@ -787,6 +809,20 @@ class CardsTab:
                 lft = min(total, 41000)
             more = {}
             mode = cards.item_mode(t)
+            if t["kind"] == "boss":
+                # o chefe em tempo real: números de exemplo (o HP estimado, a precisão necessária, o crítico)
+                total = lft = None
+                mob = BETEL
+                name = _(bosslive.SHORT.get(t["id"], name))         # (no widget a linha leva o nome curto)
+                more = {bosslive.HP: dict(text="~62% · 496M", fill=0.62),
+                        bosslive.HIT: dict(text=_("%d · acerto %d%%") % (661, 79), fill=0.79),
+                        bosslive.CRIT: dict(text="38%", fill=0.38)}.get(t["id"], {})
+                via = _("Nível 1") if t["id"] == bosslive.HP else None
+            elif t["kind"] == "bskill":
+                # a skill do chefe: sem temporizador, há quanto tempo ele usou; com ele, a contagem
+                total = (t.get("secs") or 0) * 1000 or None
+                lft = min(total, 9000) if total else None
+                mob = BETEL
             if mode == "stock":
                 # o item sem efeito que dura: a quantidade na bolsa, descendo
                 total = lft = None
@@ -831,6 +867,13 @@ class CardsTab:
         if what is None:
             return
         self.pv_what = what
+        if what[0] == "checklist":
+            # o cartão do checklist, de exemplo: os efeitos da lista escolhida sendo marcados um a um
+            self.pv_title.configure(text=_("Prévia: checklist (exemplo)"))
+            self.mode_bar.pack_forget()
+            self.mode_text.pack_forget()
+            self.preview.show(what)
+            return
         if what[0] == "system":
             _rows, pinned, _fx, _example, _extra = self.tracker_rows(None)
             name = next((_(n) for k, n, _t, _c in cards.SYSTEM if k == what[1]), "")
@@ -866,8 +909,6 @@ class CardsTab:
         else:
             e = cards.entry(*pick)
             name = cards.short_name(e["name"]) if e else pick[1]
-            if tuple(pick) == ("status", meter.TRANSFORM_EFST):
-                name = meter.transform_name(meter.PIANO_MOB)        # o exemplo da prévia é a do Grand Pere
             self.pv_title.configure(text=_("Prévia: %s") % name)
         self.show_modes(pick)
         self.preview.show(("trackers", None), rows, pinned, fx, extra_pin=extra)
@@ -882,8 +923,8 @@ class CardsTab:
             on = mode == cur
             b.configure(bg=c["accent"] if on else c["btn"], fg="#ffffff" if on else c["fg"],
                         cursor="hand2" if pick else "arrow")
-        # fora da lista: o modo em que ele entraria (a Transformação Grand Pere entra como cartão, cards.FIRST_CHOICE)
-        first = cards.FIRST_CHOICE.get(tuple(pick), {}).get("show") if pick else None
+        # fora da lista: o modo em que ele entraria (uma transformação entra como cartão, cards.first_choice)
+        first = cards.first_choice(*pick).get("show") if pick else None
         shown = self.mode_hover or cur or first or "counter"
         text = _(MODE_TEXT[shown])
         if not pick:
@@ -1111,10 +1152,20 @@ class CardsTab:
         self.sig = None
         self.refresh()
 
-    def sound_names(self):
-        """Os nomes da caixa "Som": os do programa e os da pasta da pessoa."""
-        return ([_(sounds.NAMES[k]) for k in sounds.KEYS]
-                + [name for _k, name in sounds.custom_sounds(self.cfg().get("sound_folder"))])
+    def sound_names(self, used=()):
+        """Os nomes da caixa "Som": os do programa e os da pasta da pessoa. A pasta grande não cabe na caixa: entram
+        só os sons em uso (`used`) e a entrada que abre a janela de busca."""
+        mine, total = sounds.short_list(self.cfg().get("sound_folder"), used)
+        return ([_(sounds.NAMES[k]) for k in sounds.KEYS] + [name for _k, name in mine]
+                + ([self.pick_entry(total)] if total > len(mine) else []))
+
+    @staticmethod
+    def pick_entry(total):
+        """A entrada da caixa "Som" que abre a janela de busca dos sons da pasta."""
+        return _("Escolher da pasta (%s)…") % full(total)
+
+    def is_pick_entry(self, name):
+        return name == self.pick_entry(len(sounds.custom_sounds(self.cfg().get("sound_folder"))))
 
     def sound_key(self, name):
         """A chave do som pelo nome mostrado na caixa "Som"."""
@@ -1145,7 +1196,11 @@ class CardsTab:
         for b in (self.play_btn, self.remove_btn):
             b.configure(state="normal")
         t = row["t"]
-        self.each_title.configure(text=_("Opções de %s") % row["name"])
+        title = _("Opções de %s") % row["name"]
+        if t["kind"] == "boss" and t["id"] == bosslive.HP:
+            # (o usuário, 2026-12-20: "ao setar aviso de hp do chefe avisar que é uma estimativa")
+            title += " · " + _("é uma estimativa: o jogo não informa o HP dos monstros")
+        self.each_title.configure(text=title)
         self.show_var.set(_(cards.SHOW_TEXT[row["show"]]))
         order = self.where_order(row)
         self.where_box.configure(values=[cards.where_text(dict(t, where=w)) for w in order])
@@ -1154,7 +1209,7 @@ class CardsTab:
         self.snd_var.set(_(cards.SOUND_TEXT[t["sound"]]) if t["sound"] else _("padrão da aba"))
         self.before_var.set(("%d" if stock else "%d s") % t["before"])
         self.before_box.configure(state="normal" if t["sound"] == "before" else "disabled")
-        self.kind_box.configure(values=self.sound_names())
+        self.kind_box.configure(values=self.sound_names((t["snd"],)))
         self.kind_var.set(_(sounds.NAMES[t["snd"]]) if t["snd"] in sounds.NAMES else sounds.label(t["snd"]))
         self.tone_var.set(_(self.tone_name(t["tone"])))
         self.tone_box.configure(state="disabled" if sounds.is_custom(t["snd"]) else "readonly")   # o som é o do arquivo
@@ -1204,6 +1259,13 @@ class CardsTab:
             return
         mode = next((m for m in cards.SOUNDS if _(cards.SOUND_TEXT[m]) == self.snd_var.get()), None)
         tone = next((t for t, _hz in itemping.TONES if _(self.tone_name(t)) == self.tone_var.get()), None)
+        if self.is_pick_entry(self.kind_var.get()):
+            # a pasta grande: a escolha é na janela de busca; a caixa volta ao som em uso até lá
+            t = row["t"]
+            self.kind_var.set(_(sounds.NAMES[t["snd"]]) if t["snd"] in sounds.NAMES else sounds.label(t["snd"]))
+            self.win.app.pick_sound(t["snd"], lambda key, r=row: self.sound_picked(r, key), parent=self.win.top,
+                                    tone=t["tone"])
+            return
         snd = self.sound_key(self.kind_var.get())
         before = cards.parse_secs(self.before_var.get(), 1, cards.MAX_BEFORE_S)
         if before is None:
@@ -1215,6 +1277,13 @@ class CardsTab:
         self.win.app.set_fx_option(row["kind"], row["id"], play=play or (mode not in (None, "off")
                                                                           and mode != row["t"]["sound"]),
                                    sound=mode, before=before, tone=tone, snd=snd)
+
+    def sound_picked(self, row, key):
+        """O som escolhido na janela de busca vale para o efeito que estava escolhido (e toca uma vez)."""
+        self.pv_what = ("trackers", (row["kind"], row["id"]))
+        self.sig = None
+        mode = row["t"]["sound"] or "end"            # com o padrão da aba, passa a tocar ao acabar (como na caixa)
+        self.win.app.set_fx_option(row["kind"], row["id"], play=True, sound=mode, snd=key)
 
     def play_selected(self):
         row = self.t_mine.selected()
@@ -1289,6 +1358,7 @@ class CardsTab:
 
     def refresh(self, c=None):
         cfg = self.cfg()
+        self.chk.refresh()                         # (tem a assinatura dela: só refaz quando as listas mudam)
         folder = cfg.get("sound_folder") or ""
         sig = (repr(cfg.get("trackers")), repr(cfg.get("cards_off")), tuple(cfg.get(s[3]) for s in cards.SYSTEM if s[3]),
                cfg.get("alert_boss"), cfg.get("tracker_rows"), cfg.get("tracker_flash"), cfg.get("tracker_sound"),

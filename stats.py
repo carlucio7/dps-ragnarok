@@ -23,11 +23,11 @@ from i18n import _
 # atributos mostrados, na ordem: (chave, nome, melhor quando "high" / "low" / None)
 SHOWN = [("aspd", "ASPD", "high"), ("atk", "ATQ", "high"), ("matk", "ATQM", "high"), ("patk", "P.ATQ", "high"),
          ("smatk", "S.ATQM", "high"), ("hit", "Precisão", "high"), ("crit", "Crítico", "high"),
-         ("crate", "C.Rate", "high"), ("flee", "Esquiva", "high"), ("def", "DEF", "high"), ("mdef", "DEFM", "high"),
-         ("res", "RES", "high"), ("mres", "RESM", "high"), ("hplus", "H.Plus", "high"),
+         ("crate", "T.CRIT", "high"), ("flee", "Esquiva", "high"), ("def", "DEF", "high"), ("mdef", "DEFM", "high"),
+         ("res", "TEN", "high"), ("mres", "TENM", "high"), ("hplus", "C.Mais", "high"),
          ("maxhp", "HP máx.", "high"), ("maxsp", "SP máx.", "high")]
 BASE = [("str", "FOR"), ("agi", "AGI"), ("vit", "VIT"), ("int", "INT"), ("dex", "DES"), ("luk", "SOR"),
-        ("pow", "POW"), ("sta", "STA"), ("wis", "WIS"), ("spl", "SPL"), ("con", "CON"), ("crt", "CRT")]
+        ("pow", "POD"), ("sta", "STA"), ("wis", "SAB"), ("spl", "FEI"), ("con", "CON"), ("crt", "CRV")]
 # atributos que a janela do jogo mostra somando duas partes (a que vem dos atributos + a do equipamento)
 PAIRS = {"atk": "atk2", "matk": "matk2", "def": "def2", "mdef": "mdef2", "flee": "flee2"}
 

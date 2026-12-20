@@ -357,6 +357,13 @@ def child(argv, load_config, version=""):
     if not path or not os.path.isfile(path):
         return 2
     cfg = load_config()
+    # a sessão fica na pasta da configuração, longe do jogo: sem dizer onde ele está, a lista de itens não carregava e
+    # gear_ready() dava pronto sem ela, e o relatório contava a lista sem o bônus de XP do que está vestido (o
+    # engenheiro do usuário, 13 e 14/12: Manopla e Escudo Sombrios de EXP, Medalha de Experiência e Balões da Família
+    # Poring = +55%; a XP real saía 1,2 a 1,37 × a lista em todo mapa, sozinho também)
+    import clientdata
+    for d in ([cfg.get("folder")] if cfg.get("folder") else []) + meter.find_replay_dirs():
+        clientdata.NAMES.use_folder(d)
     t0 = time.time()
     while not xp.gear_ready() and time.time() - t0 < 120:
         time.sleep(0.3)

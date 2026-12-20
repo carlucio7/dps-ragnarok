@@ -128,8 +128,9 @@ class Rule:
     """Um buff/debuff: status que contam, quem precisa, quem dá (classes) e o custo de renovar."""
 
     def __init__(self, ids, scope="all", core=True, only_seen=False, name=None, cost_from=(), cd_status=(),
-                 always=False, short=False, single=False, no_renew=False, split_death=False):
+                 always=False, short=False, single=False, no_renew=False, split_death=False, worth=None):
         self.ids = set(ids)
+        self.worth = worth            # debuff que só serve para um tipo de dano (Ctx.worth): elemento, "longe", "reflete"
         self.scope = scope            # quem precisa: all, W (físico) ou M (mágico)
         self.core = core              # dos principais: "nunca apareceu" vira atenção, não só informação
         self.only_seen = only_seen    # só para quem recebeu alguma vez (ex.: depende do tipo de arma)
@@ -220,15 +221,40 @@ GROUP_BUFFS = _rules([
     ((715,), dict(core=False))])
 # De proteção: aparecem na tabela, mas não viram alerta
 DEFENSE_BUFFS = _rules([((19,), {}), ((9,), {}), ((1121, 473, 110), {}), ((1204,), {})], core=False)
-# Debuffs no chefe
+# Debuffs no chefe. Ficaram de fora (o usuário, 2026-12-16: "estigma é uma skill que inicia um combo, o debuff que ela
+# aplica não é a mesma coisa de um vício mágico ou pólen"): Estigma (1230) e Estigma do Julgamento (1231), que só
+# liberam o golpe seguinte do Inquisidor; e os que o texto do jogo diz que não funcionam em chefes: Recital de Geffenia
+# (1259), Rapsódia do Minerador (1260), Geladinho (1381) e Gravitação (1382).
+# worth = só se cobra quando o grupo tem o que o debuff fortalece: um elemento, o físico à distância, ou o chefe que
+# reflete dano (Vazio das Sombras).
 BOSS_DEBUFFS = _rules([
     ((DARK_CLAW,), {}), ((FLORESCER, 1182, 1184), dict(
                                                        cost_from=(AG_CLIMAX,), cd_status=(CLIMAX,))),
-    ((1142,), {}), ((1402,), {}), ((1230,), {}), ((1231,), {}), ((655,), {}), ((VENOM_IMPRESS,), {}),
-    ((1190,), dict(core=False)), ((1125,), dict(core=False)), ((1319,), dict(core=False)),
-    ((1318,), dict(core=False)), ((1214,), dict(core=False)), ((395,), dict(core=False)),
-    ((330,), dict(core=False)), ((1259,), dict(core=False)), ((1260,), dict(core=False)),
-    ((1381,), dict(core=False)), ((1382,), dict(core=False))])
+    ((1142,), {}), ((1402,), {}), ((655,), dict(worth="reflete")), ((VENOM_IMPRESS,), {}),
+    ((1190,), dict(core=False, worth="longe")), ((1125,), dict(core=False, worth="Dark")),
+    ((1319,), dict(core=False, worth="longe")), ((1318,), dict(core=False, worth="Poison")),
+    ((1214,), dict(core=False, worth="Poison")), ((395,), dict(core=False)),
+    ((330,), dict(core=False, worth="Holy"))])
+# Buffs da própria classe que não ficam juntos: quem trocou um pelo outro não "perdeu" nada (o usuário, 2026-12-16: "eu
+# usei o outro mantra pra ter mais precisão perfeita"). Mantras e Auréolas do Inquisidor, Canções (Trovador e Musa),
+# duetos, coros, Posturas e Chakras do Mestre Estelar/Shura e os pares que o jogo troca.
+EXCLUSIVE = [{1160, 1161, 1162}, {1232, 1233, 1234}, {70, 71, 72, 73}, {74, 75, 76, 77}, set(range(78, 85)),
+             {434, 435, 436, 438, 439, 441, 448, 451, 452, 453, 454}, {1038, 1039, 1040, 1043}, {426, 427},
+             {437, 446}, {402, 405}, {59, 390}]
+EXCLUSIVE_OF = {efst: grp for grp in EXCLUSIVE for efst in grp}
+# Desencantar (SA_DISPELL e a versão em área dos chefes): o que ele tirou não é falta de ninguém até voltar
+DISPEL_SKILLS = {289, 746}
+DISPEL_MS = (-150, 700)       # o fim dos buffs em relação ao uso (na Valquíria Randgris, 15/12: no mesmo milésimo)
+QUICK_MS = MIN_WINDOW_MS      # luta mais curta que isso desde o 1º golpe: não houve tempo de preparar nada
+HARD_FIGHT_MS = 30000         # menos que isso de luta contra chefe comum: não se cobra o que tem recarga alta ou custa AP
+PAUSE_MS = 60000              # parada maior que isso (o MVP ficou sozinho) não entra no tempo da luta
+# O fim da luta em que o grupo já não lutava (idle_tail): a fase seguinte do chefe apareceu, ele seguiu vivo, levou menos
+# que IDLE_PHASE do HP e quem dá o dano bateu nele menos que IDLE_HITS vezes. 312dasdas (2026-12-17): um golpe de 122 mi
+# na fase 1, o grupo parou, e o homúnculo de um Cientista seguiu batendo no monstro da fase 2 (13 golpes, 699 de dano
+# em 21 s): a "Fase 2" virava 4 faltas graves. Nas 39 lutas de mais de uma fase guardadas (2026-12-19), a última fase
+# com o chefe vivo levou 0,06% do HP ou menos (5 lutas) ou 1,3% ou mais (12): nada entre os dois
+IDLE_PHASE = 0.005
+IDLE_HITS = 3
 _KNOWN = set().union(*(r.ids for r in GROUP_BUFFS + DEFENSE_BUFFS))
 _SKIP_KINDS = ("Sistema", "Consumível", "Serviço")
 
@@ -394,13 +420,50 @@ def fight_label(c, f):
                                        an._dur(f["first"]), an._dur(f["last"]), end)
 
 
-class Ctx:
-    """Tudo o que as regras precisam sobre uma luta."""
+def idle_tail(c, key, hits):
+    """As fases do fim da luta em que o grupo já não lutava, em ordem: [dict(aid, start, end, dmg, hits)], ou []. O
+    monstro da fase seguiu vivo, levou menos que IDLE_PHASE do HP do chefe e quem dá o dano (DPS_SHARE do dano da
+    luta) bateu nele menos que IDLE_HITS vezes: sobraram golpes soltos (um homúnculo, um ataque de passagem). O grupo
+    que apanha batendo num chefe invencível segue na luta (os atacantes estão batendo)."""
+    first, last = {}, {}
+    dmg, cnt, by = collections.Counter(), collections.Counter(), collections.Counter()
+    for h in hits:
+        a = h.dst_raw
+        first.setdefault(a, h.t)
+        last[a] = h.t
+        dmg[a] += h.dmg
+        cnt[a] += 1
+        by[h.src] += h.dmg
+    if len(first) < 2:
+        return []
+    order = sorted(first, key=first.get)
+    total = sum(dmg.values())
+    hp = an.boss_hp(c, key, total, False, hits[-1].t - hits[0].t)[0] or total
+    strong = {a for a, v in by.items() if v >= DPS_SHARE * total} if total else set()
+    out = []
+    while len(order) > 1:
+        a = order[-1]
+        if a in c.deaths or dmg[a] >= IDLE_PHASE * hp:
+            break
+        if sum(1 for h in hits if h.dst_raw == a and h.src in strong) >= IDLE_HITS:
+            break
+        out.append(dict(aid=a, start=first[a], end=last[a], dmg=dmg[a], hits=cnt[a]))
+        order.pop()
+    return out[::-1]
 
-    def __init__(self, c, key, rng):
+
+class Ctx:
+    """Tudo o que as regras precisam sobre uma luta. `judge`: para quem julga a luta (analyze), sem o fim em que o
+    grupo já não lutava (idle_tail, guardado em self.idle); a Linha do tempo e as contas de dano veem a luta inteira."""
+
+    def __init__(self, c, key, rng, judge=False):
         self.c = c
         self.key = key
         hits = [h for h in an.out_hits(c, rng) if h.dst == key]     # os golpes do recorte já ficam guardados
+        self.idle = idle_tail(c, key, hits) if judge else []
+        if self.idle:
+            gone = {p["aid"] for p in self.idle}
+            hits = [h for h in hits if h.dst_raw not in gone]
         self.hits = hits
         first, last = {}, {}
         for h in hits:
@@ -487,6 +550,50 @@ class Ctx:
         self.first_death = {}
         for t, a in c.death_log:
             self.first_death.setdefault(a, t)
+        self.solo = len(self.party) == 1
+        # sem cobrança: o chefe caiu (ou a luta acabou) antes de dar tempo de preparar, ou quase não apanhou (alguém
+        # acertou o MVP de passagem). Em 2026-12-16, 25 das 111 lutas contra MVP revistas duraram menos de 5 s
+        self.quick = self.end - self.start < QUICK_MS or (
+            not self.killed and not self.hp_table and self.total < CLIMAX_HP * (self.hp or 0))
+        stops = [b[0] - a[1] for a, b in zip(act, act[1:])]
+        # no chefe com tabela de dificuldade (Betelgeuse) a parada é o grupo voltando de um wipe: faz parte da luta
+        self.fight_ms = self.end - self.start - (0 if self.hp_table else sum(g for g in stops if g > PAUSE_MS))
+        self.short = not self.hp_table and _total(self.active) < HARD_FIGHT_MS
+        self.dispels = sorted({u[0] for u in c.uses if u[4] in DISPEL_SKILLS and not c.is_friendly(u[2])
+                               and lo <= u[0] <= self.end})
+        self._worth = None
+
+    def stripped(self, aid, ids):
+        """[(quando, até)] em que `aid` ficou sem o status porque o chefe usou Desencantar: do fim do status até ele ser
+        dado de novo (ou o fim da luta)."""
+        if not self.dispels:
+            return []
+        spans = self.spans(aid, ids)
+        out = []
+        for _s, e in spans:
+            if any(t + DISPEL_MS[0] <= e <= t + DISPEL_MS[1] for t in self.dispels):
+                out.append((e, min([s for s, _e in spans if s >= e] + [self.end + 1])))
+        return _merge(out)
+
+    def worth(self, rule, refl):
+        """O debuff serviria para alguma coisa nesta luta? Com worth de elemento ou "longe", quando o grupo fez
+        AREA_ELEMENT_MIN do dano do clímax desse tipo; "reflete", quando o chefe devolve dano."""
+        if rule.worth is None:
+            return True
+        if rule.worth == "reflete":
+            return refl["used"]
+        if self._worth is None:
+            import contrib                # contrib usa este módulo: importa só aqui
+            pset, dmg, total = set(self.party), collections.Counter(), 0
+            for h in self.hits:
+                if h.src not in pset or h.t < self.climax:
+                    continue
+                total += h.dmg
+                dmg[_hit_el(self, h)] += h.dmg
+                if (_skill(h.skill).get("t", "W") if h.skill else "W") == "W" and not contrib.melee(h.skill):
+                    dmg["longe"] += h.dmg
+            self._worth = {k: v / float(total) for k, v in dmg.items()} if total else {}
+        return self._worth.get(rule.worth, 0.0) >= AREA_ELEMENT_MIN
 
     def phase_name(self, p):
         return _("Fase %d") % p["n"] if self.multi or p.get("marked") else _("Clímax")
@@ -560,6 +667,9 @@ class Ctx:
         windows = self.alive(aid, windows)
         if until is not None:
             windows = an._subtract(windows, [(until, self.end + 1)])
+        gone = self.stripped(aid, ids)
+        if gone:
+            windows = an._subtract(windows, gone)       # o chefe tirou com Desencantar: não é falta de ninguém
         if _total(windows) < MIN_WINDOW_MS:
             return None
         unk = self.unknown(aid, ids)
@@ -606,6 +716,16 @@ def recharge_note(x, rule, p, spans):
     return txt + (_(" (depois do fim da fase)") if ready > p["end"] else "")
 
 
+def _strip_note(x, aid, ids, note=""):
+    """A nota da linha com a hora em que o chefe tirou o buff com Desencantar."""
+    gone = x.stripped(aid, ids)
+    if not gone:
+        return note
+    txt = _("o chefe tirou com Desencantar em %s") % ", ".join(an._dur(s) for s, _e in gone[:4]) + (
+        " …" if len(gone) > 4 else "")
+    return txt + (" · " + note if note else "")
+
+
 def _buff_rows(x, rules, kind, alerts):
     c = x.c
     rows = []
@@ -636,6 +756,7 @@ def _buff_rows(x, rules, kind, alerts):
                 note = _("sai ao morrer e custa AP demais: só conta até a 1ª morte (%s)") % an._dur(until)
             elif rule.always:
                 note = _("tem que ficar o tempo todo") + (" · " + note if note else "")
+            note = _strip_note(x, a, rule.ids, note)
             row = dict(key="%s|%d|%d" % (kind, min(rule.ids), a), aid=a, name=c.name_of(a),
                        job=meter.job_name(x.jobs[a]), buff=rule.name, kind=kind, me=a == c.me, note=note)
             _phase_cols(row, ups)
@@ -659,14 +780,16 @@ def _buff_rows(x, rules, kind, alerts):
             vals = [u for ups in all_ups.values() for u in ups if u is not None]
             if any(isinstance(u, float) for u in vals):
                 full = not any(_intersect(x.unknown(a, rule.ids), p["win"]) for a in want for p in x.phases)
-                absent.setdefault((rule.absent_sev(), who_gives, full), []).append(rule)
+                # sozinho, quem dá e quem recebe são a mesma pessoa: é escolha dela, não falta do grupo
+                sev = min(0 if x.short else 1, rule.absent_sev()) if x.solo else rule.absent_sev()
+                absent.setdefault((sev, who_gives, full), []).append(rule)
             continue
         if not seen_on:
             continue
         party_spans = [sp for a in x.party for sp in x.spans(a, rule.ids)]
         for (n, after), miss in sorted(per_phase.items()):
             p = x.phases[n]
-            sev = 1 if after else rule.miss_sev(c)
+            sev = (0 if x.short else 1) if x.solo else (1 if after else rule.miss_sev(c))
             k = (n, sev, after, who_gives, tuple(sorted(a for a, _u in miss)))
             m = merged.setdefault(k, [[], [], {}])
             m[0].append(rule.name)
@@ -691,9 +814,13 @@ def _buff_rows(x, rules, kind, alerts):
         else:
             why = (_("não apareceu em ninguém do grupo; no começo da gravação não dá para saber (buff dado antes "
                    "de gravar só aparece quando acaba)"))
+        costs = "".join(" · %s: %s" % (r.name, r.cost_note()) for r in lst if r.cost_note())
+        if x.solo:
+            _alert(alerts, sev, x.whole, _("Sem %s") % ", ".join(r.name for r in lst), who_gives,
+                   _("a própria classe tem a skill, mas o buff não apareceu na luta") + costs)
+            continue
         _alert(alerts, sev, x.whole, _("Ninguém do grupo recebeu ") + ", ".join(r.name for r in lst), who_gives,
-               _("a classe que dá está no grupo, mas ") + why + "".join(
-                   " · %s: %s" % (r.name, r.cost_note()) for r in lst if r.cost_note()))
+               _("a classe que dá está no grupo, mas ") + why + costs)
     for (n, sev, after, who_gives, _aids), (names, notes, worst) in merged.items():
         what = (_("Sem %s depois de morrer") if after else _("Faltou %s")) % ", ".join(names)
         detail = _("quem dá: %s") % who_gives
@@ -727,7 +854,13 @@ def _class_buffs(x, alerts):
                 continue
             longest = max((e - s for ef, s, e in x.st.get(a, ()) if ef == efst), default=0)
             burst = bool(rule.cd) and longest <= BURST_DUTY * rule.cd
-            note = rule.cost_note()
+            note = _strip_note(x, a, {efst}, rule.cost_note())
+            # os que não ficam juntos (um mantra tira o outro): com qualquer um do mesmo tipo ativo, não falta nada
+            swap = EXCLUSIVE_OF.get(efst)
+            if swap:
+                cover = [x.member_up(a, swap, p["win"]) for p in x.phases]
+                if max(known) < BAD and min((u for u in cover if isinstance(u, float)), default=0.0) >= BAD:
+                    continue                        # ficou com o outro na luta: nem na tabela este aparece como falta
             if burst:
                 note = _("de rajada: dura %s e tem recarga de %d s, não fica ativo o tempo todo") % (
                     _secs(longest), round(rule.cd / 1000))
@@ -735,14 +868,19 @@ def _class_buffs(x, alerts):
                        buff=rule.name, kind="da classe", me=a == c.me, note=note)
             _phase_cols(row, ups)
             rows.append(row)
-            if burst:
-                continue
+            if burst or x.short:
+                continue                            # luta curta contra chefe comum: não vale cobrar recarga ou AP
             best = max(known)
+            if swap:
+                if min((u for u in cover if isinstance(u, float)), default=0.0) >= 0.2:
+                    continue
             for p, u in zip(x.phases, ups):
                 if isinstance(u, float) and u < 0.2 and best >= BAD:
                     _alert(alerts, 1, x.phase_name(p), _("%s sumiu") % rule.name, c.name_of(a),
                            _("estava em %s de outra fase · %s") % (_pct(best), rule.cost_note()))
-            if best < 0.2 and x.role[a] != "S" and len(known) == len(ups):
+            # usou na luta de verdade: um buff que já vinha de antes e acabou no começo dela não foi gasto à toa
+            cast = any(ef == efst and x.start - 10000 <= s <= x.end for ef, s, _e in x.st.get(a, ()))
+            if best < 0.2 and cast and x.role[a] != "S" and len(known) == len(ups):
                 _alert(alerts, 1, x.whole, _("%s fora do clímax") % rule.name, c.name_of(a),
                        _("usou na luta, mas ficou ativo em no máximo %s do clímax · %s") % (_pct(best), rule.cost_note()))
     return rows
@@ -815,6 +953,7 @@ def pollen_cause(x, p):
 def _debuffs(x, alerts, refl, poisoned, gaps=()):
     c = x.c
     rows = []
+    never = []                                  # (debuff, quem dá) que ninguém pôs e é só informação: uma linha só
     for rule in BOSS_DEBUFFS:
         prov = x.providers(rule)
         if not prov:
@@ -822,6 +961,9 @@ def _debuffs(x, alerts, refl, poisoned, gaps=()):
         who_gives = x.who_gives(rule, prov)
         ups = [_uptime(x.boss_spans(rule.ids, p["aid"]), p["win"]) for p in x.phases]
         seen = bool(x.boss_spans(rule.ids))
+        worth = x.worth(rule, refl)
+        if not seen and not worth:
+            continue                            # não serviria para nada nesta luta
         claw = DARK_CLAW in rule.ids and refl["used"]
         venom = VENOM_IMPRESS in rule.ids
         pollen = FLORESCER in rule.ids
@@ -843,13 +985,15 @@ def _debuffs(x, alerts, refl, poisoned, gaps=()):
             notes.append(_("pelo golpe que acertou: o jogo não manda esse status"))
         row = dict(key="deb|%d" % min(rule.ids), debuff=rule.name, who=who_gives, note=" · ".join(notes), need=need)
         _phase_cols(row, ups)
-        row["bad"] = any(u is not None and u < need for u in ups) and not raid
+        row["bad"] = any(u is not None and u < need for u in ups) and not raid and worth
         rows.append(row)
-        if raid:
+        if raid or not worth:
             continue
         if venom and not poisoned:
             continue
         if not seen:
+            if RAID in rule.ids:
+                continue                        # o usuário pediu para ver o tempo coberto, não uma cobrança
             if claw:
                 _alert(alerts, 2, x.whole, _("Garra Sombria nunca apareceu no chefe"), who_gives,
                        _("o chefe usa Dor Máxima: %d golpes refletidos (%s de dano)") % (refl["hits"],
@@ -857,8 +1001,10 @@ def _debuffs(x, alerts, refl, poisoned, gaps=()):
             elif venom:
                 _alert(alerts, 1, x.whole, _("Potencializar Veneno nunca apareceu no chefe"), who_gives,
                        _("bateram com veneno na arma: %s") % _names(c, poisoned))
+            elif not rule.core or (rule.hard() and x.short):
+                never.append((rule, prov))
             else:
-                _alert(alerts, 1 if rule.core else 0, x.whole, _("%s nunca apareceu no chefe") % rule.name, who_gives,
+                _alert(alerts, 1, x.whole, _("%s nunca apareceu no chefe") % rule.name, who_gives,
                        _("pode ser imunidade do chefe ou a skill não foi usada")
                        + (" · " + rule.cost_note() if rule.cost_note() else ""))
             continue
@@ -885,11 +1031,18 @@ def _debuffs(x, alerts, refl, poisoned, gaps=()):
                 sev = 2 if u < 0.2 and rule.core else 1
             _alert(alerts, sev, x.phase_name(p), _("%s %s") % (rule.name, _("faltou") if u < 0.2 else _("durou pouco")),
                    _("chefe"), detail)
+    if never:
+        givers = sorted({a for _r, prov in never for a in prov})
+        _alert(alerts, 0, x.whole, _("Não apareceram no chefe: %s") % ", ".join(r.name for r, _p in never),
+               _names(c, givers), _("pode ser imunidade do chefe ou a skill não foi usada"))
     if refl["used"] and refl["no_claw_hits"]:
-        _alert(alerts, 2, x.whole, _("Dor Máxima refletiu sem Garra Sombria"),
-               ", ".join("%s %d×" % (c.name_of(a), n) for a, n in refl["victims"].most_common(4)),
-               _("%d golpes refletidos (%s de dano) com a Garra Sombria desligada") % (
-                   refl["no_claw_hits"], an._full(refl["no_claw_dmg"])))
+        # sem ninguém no grupo que tenha a Garra, não há de quem cobrar
+        able = any(JOB_SKILLS.get(x.jobs[a], set()) & DARK_CLAW_SKILLS for a in x.party)
+        if able or not x.solo:
+            _alert(alerts, 2 if able else 1, x.whole, _("Dor Máxima refletiu sem Garra Sombria"),
+                   ", ".join("%s %d×" % (c.name_of(a), n) for a, n in refl["victims"].most_common(4)),
+                   _("%d golpes refletidos (%s de dano) com a Garra Sombria desligada") % (
+                       refl["no_claw_hits"], an._full(refl["no_claw_dmg"])))
     return rows
 
 
@@ -1353,6 +1506,8 @@ def _elo(x, alerts, aids):
                        buff=name, kind="da classe", me=a == c.me, note=note)
             _phase_cols(row, ups)
             rows.append(row)
+        if x.short:
+            continue                                # 120 AP numa luta curta contra chefe comum: é escolha de quem joga
         for p, u in zip(x.phases, ups):
             if isinstance(u, float) and u < ALWAYS_MIN:
                 miss[p["i"]][a] = u
@@ -1512,8 +1667,8 @@ def _desync(x, alerts):
     c = x.c
     limit = STRONG_HIT * x.hp
     dps = [a for a in x.party if x.role.get(a) in ("W", "M")]
-    if limit <= 0 or len(dps) < 2:
-        return []
+    if limit <= 0 or len(dps) < 2 or x.short:
+        return []                           # chefe comum que cai logo: quem chega primeiro bate primeiro
     out = []
     for p in x.phases:
         wins = p["win"]
@@ -1711,6 +1866,8 @@ def _deaths(x, aids, alerts, party):
             for r in lost:
                 if r.hard() and not r.no_renew:
                     hard.setdefault((a, phase), {})[r.name] = r.cost_note()
+    if x.solo:
+        slow = {}                                   # sozinho, não havia quem ressuscitasse
     for (a, phase), lst in slow.items():
         what = _("Demorou para ressuscitar") + (_(" (%d×)") % len(lst) if len(lst) > 1 else "")
         _alert(alerts, 2, phase, what, c.name_of(a), _("ficou ") + ", ".join(
@@ -1900,7 +2057,7 @@ def _magus(x, alerts, flor):
 def analyze(c, key, rng=None):
     if not any(h.out and h.dst == key and an._in(rng, h.t) for h in c.hits):
         return None
-    x = Ctx(c, key, rng)
+    x = Ctx(c, key, rng, judge=True)
     alerts = []
     buffs = _buff_rows(x, GROUP_BUFFS, "grupo", alerts)
     buffs += _buff_rows(x, DEFENSE_BUFFS, "proteção", alerts)
@@ -1918,20 +2075,40 @@ def analyze(c, key, rng=None):
     _lex(x, alerts, debuffs)
     _erased(x, alerts)
     _hate(x, alerts, x.party)
+    prep = alerts
+    if x.quick:
+        # o chefe caiu antes de dar tempo de preparar qualquer coisa: nada disso é falta de ninguém
+        alerts, prep = [], []
+        if x.killed:
+            one = sum(1 for h in x.hits if h.dmg > 0) == 1
+            _alert(alerts, 0, x.whole, _("Luta rápida"), _("chefe"),
+                   _("o chefe morreu com 1 golpe: buffs, debuffs e áreas não são cobrados") if one else
+                   _("o chefe morreu em %s: buffs, debuffs e áreas não são cobrados") % _secs(max(100, x.end - x.start)))
+        else:
+            _alert(alerts, 0, x.whole, _("Quase não houve luta"), _("chefe"),
+                   _("o chefe não morreu e quase não apanhou: buffs, debuffs e áreas não são cobrados"))
+    if x.idle:
+        # o fim que ficou de fora da cobrança: o chefe seguiu vivo e quem dá o dano já não batia nele
+        _alert(alerts, 0, x.whole, _("Fim sem luta"), _("grupo"),
+               _("depois de %s o chefe só levou %d golpe(s) (%s de dano) nos %s seguintes: o grupo já não lutava, e "
+                 "esse trecho não é cobrado") % (an._dur(x.end), sum(p["hits"] for p in x.idle),
+                                                 num(sum(p["dmg"] for p in x.idle)),
+                                                 _secs(max(100, x.idle[-1]["end"] - x.end))))
     deaths = _deaths(x, x.party, alerts, True)
-    element, flor, defense = _elements(x, alerts, set(x.party), True)
-    _magus(x, alerts, flor)
-    risk = _risk(x, x.party, alerts)
-    desync = _desync(x, alerts)
+    element, flor, defense = _elements(x, prep, set(x.party), True)
+    _magus(x, prep, flor)
+    risk = _risk(x, x.party, prep)
+    desync = _desync(x, prep)
     o_alerts = []
-    o_risk = _risk(x, x.others, o_alerts)
     o_deaths = _deaths(x, x.others, o_alerts, False)
-    o_element, _f, _d = _elements(x, o_alerts, set(x.others), False)
-    o_claw, o_claw_execs = _claw(x, o_alerts, refl, x.others, False)
-    _before_claw(x, o_alerts, refl, x.others)
-    _elo(x, o_alerts, x.others)
-    _blessing(x, o_alerts, x.others)
-    _hate(x, o_alerts, x.others)
+    prep = [] if x.quick else o_alerts
+    o_risk = _risk(x, x.others, prep)
+    o_element, _f, _d = _elements(x, prep, set(x.others), False)
+    o_claw, o_claw_execs = _claw(x, prep, refl, x.others, False)
+    _before_claw(x, prep, refl, x.others)
+    _elo(x, prep, x.others)
+    _blessing(x, prep, x.others)
+    _hate(x, prep, x.others)
     total = x.total or 1
     party_rows = [dict(key=a, aid=a, name=c.name_of(a), job=meter.job_name(x.jobs[a]), me=a == c.me,
                        dmg=x.dmg.get(a, 0), share=x.dmg.get(a, 0) / total,
@@ -1945,6 +2122,12 @@ def analyze(c, key, rng=None):
                            dmg=x.dmg.get(a, 0), share=x.dmg.get(a, 0) / total, deaths=len(ds) or None,
                            dead_ms=max(((b if b is not None else x.end) - t for t, b, _x in ds), default=None)))
     others.sort(key=lambda r: -r["dmg"])
+    if x.short:
+        # luta curta contra chefe comum: nada ali é grave, menos a Oposição (regra de quem pediu, vale em qualquer chefe)
+        hate = (_("Oposição errada"), _("Oposição esquecida"))
+        for a in alerts + o_alerts:
+            if a["sev"] > 1 and a["what"] not in hate:
+                a.update(sev=1, sev_txt=SEV_TEXT[1])
     for lst in (alerts, o_alerts):
         lst.sort(key=lambda r: (-r["sev"], r["phase"] == x.whole, r["phase"], r["what"]))
         for i, r in enumerate(lst):
@@ -1957,7 +2140,8 @@ def analyze(c, key, rng=None):
                 claw=claw, claw_execs=claw_execs, o_claw=o_claw, o_claw_execs=o_claw_execs,
                 risk=risk, o_risk=o_risk, risk_phase=risk_phase(x) is not None, desync=desync,
                 defense=defense, best=best_elements(defense), late_start=x.start < UNSEEN_MS,
-                whole=x.whole, phase_names=[x.phase_name(p) for p in x.phases])
+                whole=x.whole, phase_names=[x.phase_name(p) for p in x.phases], quick=x.quick, solo=x.solo,
+                fight_ms=x.fight_ms, idle=len(x.idle))
 
 
 def phase_view(r, label):
